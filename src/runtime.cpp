@@ -1,0 +1,760 @@
+#include <ftools/api.h>
+#include "ui.hpp"
+#include "layout.hpp"
+#include "icons.hpp"
+#include "preview_data.hpp"
+#include "receipt_feed.hpp"
+#include "checkpoint.hpp"
+#include "sources/client_source.hpp"
+#include "mouse_ownership.hpp"
+#include "movement_keys.hpp"
+#include "generated/font.hpp"
+#include <backends/imgui_impl_dx9.h>
+#include <backends/imgui_impl_win32.h>
+#include <commctrl.h>
+#include <shlobj.h>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <memory>
+#include <chrono>
+#include <cstring>
+
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND,UINT,WPARAM,LPARAM);
+namespace ftools {
+namespace {
+struct ContextScope {
+    ImGuiContext* previous = ImGui::GetCurrentContext();
+    explicit ContextScope(ImGuiContext* context) { ImGui::SetCurrentContext(context); }
+    ~ContextScope() { ImGui::SetCurrentContext(previous); }
+};
+bool validSnapshot(const FToolsSnapshot* s) {
+    return s && s->size==sizeof *s && s->abiVersion==FTOOLS_ABI_VERSION &&
+        std::isfinite(s->damage) && s->damage>=0 && std::isfinite(s->experience) && s->experience>=0 &&
+        std::isfinite(s->activeSeconds) && s->activeSeconds>=0 && std::isfinite(s->levelProgress) &&
+        s->levelProgress>=0 && s->levelProgress<=1 && s->criticalHits<=s->hits &&
+        std::isfinite(s->peakHit) && s->peakHit>=0 && std::isfinite(s->experiencePercent) && s->experiencePercent>=0;
+}
+bool validGameplay(const FToolsGameplayTelemetry* d) {
+    if(!d || d->size!=sizeof *d || d->abiVersion!=FTOOLS_ABI_VERSION ||
+       d->base.size!=sizeof d->base || d->base.abiVersion!=FTOOLS_ABI_VERSION ||
+       !validSnapshot(&d->base.snapshot) || (d->base.capabilities&~FTOOLS_DETAIL_CAPABILITIES) ||
+       !std::isfinite(d->base.experienceToNextLevel) ||
+       (d->base.experienceToNextLevel<0 && d->base.experienceToNextLevel!=-1) || d->lootCount>128) return false;
+    const auto fields=d->base.capabilities;
+    auto known=[&](uint32_t bits){return (fields&bits)==bits;};
+    if(known(FTOOLS_HAS_INCOMING_HITS|FTOOLS_HAS_INCOMING_ATTEMPTS) && d->incomingHits>d->incomingAttempts) return false;
+    if(known(FTOOLS_HAS_DODGES|FTOOLS_HAS_INCOMING_ATTEMPTS) && d->dodges>d->incomingAttempts) return false;
+    if(known(FTOOLS_HAS_INCOMING_HITS|FTOOLS_HAS_DODGES|FTOOLS_HAS_INCOMING_ATTEMPTS) &&
+       d->incomingHits>d->incomingAttempts-d->dodges) return false;
+    if(known(FTOOLS_HAS_BLOCKS|FTOOLS_HAS_INCOMING_HITS) && d->blocks>d->incomingHits) return false;
+    for(uint32_t i=0;i<d->lootCount;++i) {
+        std::array<char,128> name{}; std::memcpy(name.data(),d->loot[i].name,name.size());
+        if(!d->loot[i].itemId || !validLootName(name)) return false;
+        for(uint32_t j=0;j<i;++j) if(d->loot[j].itemId==d->loot[i].itemId) return false;
+    }
+    return true;
+}
+class Runtime {
+public:
+    ImGuiContext* context = nullptr;
+    HWND window = nullptr;
+    IDirect3DDevice9* device = nullptr;
+    DWORD thread = 0;
+    Settings settings;
+    UiState ui;
+    Updater updater;
+    Icons icons;
+    std::filesystem::path settingsPath,historyPath;
+    bool lost = false, subclassed = false, dirty = false;
+    bool hotkeyHeld = false, escapeHeld = false;
+    MouseOwnership mouseOwnership;
+    MovementKeys movementKeys;
+    std::array<bool,256> forwarded{};
+    HCURSOR nativeCursor = nullptr;
+    unsigned hideCalls = 0;
+    ULONGLONG edited = 0;
+    LARGE_INTEGER previous{}, frequency{}, origin{};
+    double lastPreviewSample=846;
+    std::unique_ptr<source::Reader> live;
+    source::Status liveStatus=source::Status::Waiting;
+    double lastSourcePoll=-1;
+    uint64_t sourceGeneration=0;
+    ReceiptFeed receiptFeed;
+    uint32_t checkpointCharacter=0;
+    bool checkpointLoaded=false;
+    double lastCheckpoint=-1;
+    std::optional<FarmCheckpoint> finishedCheckpoint;
+
+    bool onThread() const { return GetCurrentThreadId()==thread; }
+    double now() const {
+        LARGE_INTEGER time{}; QueryPerformanceCounter(&time);
+        return static_cast<double>(time.QuadPart-origin.QuadPart)/frequency.QuadPart;
+    }
+    static uint64_t utcMs() {
+        return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count());
+    }
+    std::filesystem::path activePath() const {
+        return settingsPath.parent_path()/("active-"+std::to_string(checkpointCharacter)+".tsv");
+    }
+    bool flushFinished() {
+        if(!finishedCheckpoint) return true;
+        const bool journal=saveCheckpoint(activePath(),*finishedCheckpoint);
+        const bool history=saveFarmHistory();
+        const bool cleared=journal && history && clearCheckpoint(activePath());
+        ui.checkpointError=!cleared;
+        if(cleared) finishedCheckpoint.reset();
+        return cleared;
+    }
+    bool saveActive(bool force=false) {
+        if(!checkpointCharacter) return true;
+        const double time=now();
+        if(!force && lastCheckpoint>=0 && time-lastCheckpoint<5) return !ui.checkpointError;
+        lastCheckpoint=time;
+        if(finishedCheckpoint) return flushFinished();
+        const auto record=ui.farm.checkpoint(utcMs());
+        if(!record) return !ui.checkpointError;
+        const auto phase=ui.farm.phase()==FarmPhase::Paused ? CheckpointPhase::Paused : CheckpointPhase::Running;
+        ui.checkpointError=!saveCheckpoint(activePath(),{checkpointCharacter,phase,*record});
+        return !ui.checkpointError;
+    }
+    bool bindCharacter(uint32_t character,double time) {
+        if(!character) return false;
+        if(character==checkpointCharacter && checkpointLoaded) return true;
+        if(character!=checkpointCharacter) {
+            if(!saveActive(true)) return false;
+            ui.farm=FarmSession{}; ui.farm.rebaseClock(time); ui.statistics={}; ui.gains={}; clearFeed();
+            checkpointCharacter=character; checkpointLoaded=false; sourceGeneration=0;
+        }
+        const auto loaded=loadCheckpoint(activePath());
+        if(!loaded.ok || (loaded.value && loaded.value->characterId!=character)) { ui.checkpointError=true; return false; }
+        checkpointLoaded=true; ui.checkpointError=false;
+        if(!loaded.value) return true;
+        const auto& checkpoint=*loaded.value;
+        if(checkpoint.phase==CheckpointPhase::Finished) {
+            finishedCheckpoint=checkpoint; appendHistory(ui.history,checkpoint.record);
+            return flushFinished();
+        }
+        // A completed history record also protects against a failed journal clear.
+        const bool completed=std::any_of(ui.history.begin(),ui.history.end(),[&](const FarmRecord& r) {
+            return r.startedMs==checkpoint.record.startedMs && r.endedMs>=checkpoint.record.endedMs && r.activeSeconds>=checkpoint.record.activeSeconds;
+        });
+        if(completed) { ui.checkpointError=!clearCheckpoint(activePath()); return !ui.checkpointError; }
+        const auto phase=checkpoint.phase==CheckpointPhase::Paused ? FarmPhase::Paused : FarmPhase::Running;
+        ui.checkpointError=!ui.farm.restore(checkpoint.record,phase,time);
+        return !ui.checkpointError;
+    }
+    UiState::ItemVisual* rememberItem(uint64_t id,const std::array<char,128>& name,std::string_view icon={}) {
+        if(!id) return nullptr;
+        size_t index=0;
+        while(index<ui.itemVisualCount && ui.itemVisuals[index].itemId!=id) ++index;
+        if(index==ui.itemVisualCount) {
+            if(index==ui.itemVisuals.size()) return nullptr;
+            ui.itemVisuals[index].itemId=id; ++ui.itemVisualCount;
+        }
+        auto& visual=ui.itemVisuals[index];
+        if(validLootName(name) && name[0]) {
+            if(!assetFilename(name.data())) visual.name=name;
+            else if(icon.empty()) icon=name.data();
+        }
+        if(!icon.empty()) if(auto* image=icons.item(icon)) visual.icon=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(image));
+        return &visual;
+    }
+    void itemMetadata(uint64_t id,const source::ItemMetadata& metadata) {
+        const auto* end=static_cast<const char*>(std::memchr(metadata.icon.data(),0,metadata.icon.size()));
+        auto* visual=rememberItem(id,metadata.name,end ? std::string_view(metadata.icon.data(),end-metadata.icon.data()) : std::string_view{});
+        if(visual) visual->described=true;
+    }
+    void savedItemMetadata() {
+        if(!live) return;
+        auto resolve=[&](const FarmLootItem& item) {
+            auto* visual=rememberItem(item.itemId,item.name);
+            if(visual && !visual->described) {
+                source::ItemMetadata metadata;
+                if(live->describe(item.itemId,metadata)) itemMetadata(item.itemId,metadata);
+            }
+        };
+        const auto& total=ui.farm.totals();
+        for(uint32_t i=0;i<total.lootItems;++i) resolve(total.loot[i]);
+        if(ui.menu && ui.page==5) {
+            size_t records=0;
+            for(auto record=ui.history.rbegin();record!=ui.history.rend() && records<HistoryLimit;++record,++records)
+                for(uint32_t i=0;i<record->lootItems;++i) resolve(record->loot[i]);
+        }
+    }
+    void feedChange(const LootChange& change) {
+        if(change.kind!=LootChangeKind::Item) return;
+        if(change.kind==LootChangeKind::Item) {
+            const auto* end=static_cast<const char*>(std::memchr(change.icon.data(),0,change.icon.size()));
+            rememberItem(change.itemId,change.name,end ? std::string_view(change.icon.data(),end-change.icon.data()) : std::string_view{});
+        }
+        ui.lootFeed.push(now(),change);
+    }
+    void clearFeed() { receiptFeed.reset(); ui.lootFeed.clear(); ui.lootMotion={}; ui.lastExperience={}; ui.lastPenya={}; ui.feedAvailable=false; ui.feedError=false; ui.liveCombat={}; ui.liveFields=0; ui.liveAvailable=false; ui.mobDamageKnown=false; }
+    void syncFarm() {
+        const auto& data=ui.farm.totals();
+        const auto before=ui.snapshot;
+        ui.hasData=ui.farm.hasData(); ui.knownFields=data.knownFields;
+        ui.snapshot={sizeof(FToolsSnapshot),FTOOLS_ABI_VERSION,data.stats.damage,data.stats.experience,ui.farm.seconds(),
+            data.levelProgress,data.stats.hits,data.stats.criticalHits,data.peakHit,data.stats.penya,data.experiencePercent};
+        ui.killedMobs=data.killedMobs; ui.knowsKilledMobs=ui.hasData && data.knowsKilledMobs;
+        if(ui.farm.phase()==FarmPhase::Running) {
+            if(data.stats.experience>before.experience) addGain(ui,false,data.stats.experience-before.experience);
+            if(data.stats.penya>before.penya) addGain(ui,true,static_cast<double>(data.stats.penya-before.penya));
+            if(ui.hasData) ui.statistics.observe(ui.farm.seconds(),data.stats);
+        }
+        ui.statistics.update(ui.farm.seconds());
+    }
+    bool submit(const FToolsTelemetry& data,const FToolsGameplayTelemetry* details=nullptr,bool notify=true,const uint64_t* spent=nullptr) {
+        const auto fields=data.capabilities|(spent ? uint32_t(FarmMoneySpent) : 0u);
+        const auto& s=data.snapshot;
+        FarmSample input;
+        const bool hits=(fields&FTOOLS_HAS_HITS)!=0;
+        input.stats={ (fields&FTOOLS_HAS_DAMAGE) ? s.damage : 0,
+            (fields&FTOOLS_HAS_EXPERIENCE) ? s.experience : 0,
+            (fields&FTOOLS_HAS_LEVEL_TARGET) ? data.experienceToNextLevel : -1,
+            hits ? s.hits : 0,(fields&FTOOLS_HAS_MISSES) && hits ? data.missedHits : 0,
+            (fields&FTOOLS_HAS_CRITICALS) && hits ? s.criticalHits : 0,
+            (fields&FTOOLS_HAS_PENYA) ? s.penya : 0,(fields&FTOOLS_HAS_MISSES)!=0 && hits,
+            (fields&FTOOLS_HAS_CRITICALS)!=0 && hits};
+        input.levelProgress=(fields&FTOOLS_HAS_PROGRESS) ? s.levelProgress : 0;
+        input.experiencePercent=(fields&FTOOLS_HAS_XP_PERCENT) ? s.experiencePercent : 0;
+        input.killedMobs=(fields&FTOOLS_HAS_KILLS) ? data.killedMobs : 0;
+        input.knowsKilledMobs=(fields&FTOOLS_HAS_KILLS)!=0; input.knownFields=fields;
+        input.peakHit=(fields&FTOOLS_HAS_PEAK) ? s.peakHit : 0;
+        if(spent) input.penyaSpent=*spent;
+        if(details) {
+            input.incomingDamage=details->incomingDamage; input.incomingHits=details->incomingHits;
+            input.dodges=details->dodges; input.blocks=details->blocks; input.incomingAttempts=details->incomingAttempts;
+            input.lootItems=details->lootCount;
+            for(uint32_t i=0;i<input.lootItems;++i) {
+                input.loot[i].itemId=details->loot[i].itemId; input.loot[i].quantity=details->loot[i].quantity;
+                std::memcpy(input.loot[i].name.data(),details->loot[i].name,128);
+            }
+        }
+        if(!ui.farm.advance(now()) || !ui.farm.observe(input)) return false;
+        ui.liveFields=fields; ui.liveAvailable=fields!=0;
+        auto combat=input.stats;
+        combat.experience=0;combat.penya=0;combat.remainingExperience=-1;
+        if(hits) combat.criticalHits=s.criticalHits; // unavailable crit classification must not reset DPS
+        ui.liveCombat.observe(now(),combat); ui.liveCombat.update(now());
+        for(uint32_t i=0;i<input.lootItems;++i) rememberItem(input.loot[i].itemId,input.loot[i].name);
+        if(notify) {
+            receiptFeed.observe(input,[&](const LootChange& change) { feedChange(change); });
+            ui.feedAvailable=(fields&FTOOLS_HAS_LOOT)!=0;
+        }
+        ui.sourceAvailable=fields!=0;
+        syncFarm(); return true;
+    }
+    bool saveFarmHistory() {
+        ui.historyError=!mergeHistory(historyPath,ui.history);
+        return !ui.historyError;
+    }
+    bool pollLive(bool force=false) {
+        if(!live) return false;
+        const double time=now();
+        if(!force && lastSourcePoll>=0 && time-lastSourcePoll<1) return liveStatus==source::Status::Ok;
+        lastSourcePoll=time;
+        source::Sample sample;
+        liveStatus=live->poll(sample);
+        if(liveStatus!=source::Status::Ok) {
+            if(liveStatus==source::Status::Unstable) return false;
+            ui.sourceAvailable=false;
+            ui.liveAvailable=false; ui.mobDamageKnown=false;
+            ui.feedError=true;
+            // Invalidate completeness without subtracting already collected
+            // totals. A later sample establishes new per-field baselines.
+            FarmSample unknown;
+            unknown.stats.remainingExperience=-1;
+            ui.farm.rebaseClock(time);
+            if(liveStatus==source::Status::Waiting || liveStatus==source::Status::ProcessGone) ui.farm.rebaseSource();
+            else ui.farm.observe(unknown);
+            syncFarm();
+            ui.sourceState=liveStatus==source::Status::Waiting ? SourceState::Waiting :
+                (liveStatus==source::Status::Unsupported ? SourceState::Unsupported : SourceState::Error);
+            return false;
+        }
+        if(!bindCharacter(sample.characterId,time)) { ui.sourceAvailable=false; ui.liveAvailable=false; ui.mobDamageKnown=false; return false; }
+        if(sourceGeneration && sourceGeneration!=sample.generation) {
+            ui.farm.rebaseSource(); ui.statistics={}; ui.gains={}; clearFeed();
+        }
+        sourceGeneration=sample.generation;
+        ui.mobDamage=sample.mobDamage; ui.mobDamageKnown=sample.mobDamageKnown;
+        ui.hud={static_cast<float>(sample.hud.width),static_cast<float>(sample.hud.height),
+            static_cast<float>(sample.hud.leftTop),static_cast<float>(sample.hud.leftBottom),sample.hud.known};
+        FToolsGameplayTelemetry data{};
+        data.size=sizeof data; data.abiVersion=FTOOLS_ABI_VERSION;
+        auto& base=data.base;
+        base.size=sizeof base; base.abiVersion=FTOOLS_ABI_VERSION;
+        base.snapshot={sizeof(FToolsSnapshot),FTOOLS_ABI_VERSION,static_cast<double>(sample.damage),
+            static_cast<double>(sample.experience),0,sample.levelProgress,sample.hits,sample.criticalHits,
+            static_cast<double>(sample.peakHit),sample.penya,sample.experiencePercent};
+        base.missedHits=sample.missedHits; base.experienceToNextLevel=sample.experienceToNextLevel;
+        base.killedMobs=sample.killedMobs;
+        const std::array<std::pair<uint64_t,uint32_t>,17> mapping{{
+            {source::Damage,FTOOLS_HAS_DAMAGE},{source::IncomingDamage,FTOOLS_HAS_INCOMING_DAMAGE},
+            {source::Experience,FTOOLS_HAS_EXPERIENCE},{source::Money,FTOOLS_HAS_PENYA},{source::Kills,FTOOLS_HAS_KILLS},
+            {source::Hits,FTOOLS_HAS_HITS},{source::Misses,FTOOLS_HAS_MISSES},{source::Criticals,FTOOLS_HAS_CRITICALS},
+            {source::Peak,FTOOLS_HAS_PEAK},{source::Progress,FTOOLS_HAS_PROGRESS},{source::LevelTarget,FTOOLS_HAS_LEVEL_TARGET},
+            {source::XpPercent,FTOOLS_HAS_XP_PERCENT},{source::Loot,FTOOLS_HAS_LOOT},
+            {source::IncomingHits,FTOOLS_HAS_INCOMING_HITS},{source::Dodges,FTOOLS_HAS_DODGES},
+            {source::Blocks,FTOOLS_HAS_BLOCKS},{source::IncomingAttempts,FTOOLS_HAS_INCOMING_ATTEMPTS}}};
+        for(const auto& [known,capability]:mapping) if(sample.known&known) base.capabilities|=capability;
+        data.incomingDamage=sample.incomingDamage; data.incomingHits=sample.incomingHits;
+        data.dodges=sample.dodges; data.blocks=sample.blocks; data.incomingAttempts=sample.incomingAttempts;
+        data.lootCount=sample.lootItems;
+        for(uint32_t i=0;i<data.lootCount;++i) {
+            data.loot[i].itemId=sample.loot[i].itemId; data.loot[i].quantity=sample.loot[i].quantity;
+            if(validLootName(sample.loot[i].name)) std::memcpy(data.loot[i].name,sample.loot[i].name.data(),128);
+            auto* visual=rememberItem(sample.loot[i].itemId,sample.loot[i].name);
+            if(visual && !visual->described) {
+                source::ItemMetadata metadata;
+                if(live->describe(sample.loot[i].itemId,metadata)) itemMetadata(sample.loot[i].itemId,metadata);
+            }
+        }
+        if(!validGameplay(&data) || !submit(base,&data,!sample.changesComplete,(sample.known&source::MoneySpent) ? &sample.penyaSpent : nullptr)) {
+            FarmSample unknown; unknown.stats.remainingExperience=-1;
+            ui.farm.advance(time); ui.farm.observe(unknown); syncFarm();
+            liveStatus=source::Status::InvalidData; ui.sourceAvailable=false; ui.sourceState=SourceState::Error;
+            ui.liveAvailable=false; ui.mobDamageKnown=false;
+            return false;
+        }
+        savedItemMetadata();
+        if(sample.changesComplete) {
+            ui.feedAvailable=true;
+            for(uint32_t i=0;i<std::min(sample.changeCount,static_cast<uint32_t>(sample.changes.size()));++i) {
+                const auto& native=sample.changes[i];
+                if(native.kind==source::ChangeKind::Experience) {
+                    ui.lastExperience={native.amount,native.percent,native.gain,native.percentKnown,true};
+                    continue;
+                }
+                if(native.kind==source::ChangeKind::Penya) {
+                    // Follow the native farm counter: a one-perin conversion is not income.
+                    if(native.amount && (!native.gain || native.amount!=100000000))
+                        ui.lastPenya={native.amount,true,native.gain};
+                    LootChange change; change.sequence=native.sequence; change.kind=LootChangeKind::Penya;
+                    change.amount=native.amount; change.gain=native.gain;
+                    feedChange(change);
+                    continue;
+                }
+                LootChange change; change.sequence=native.sequence; change.itemId=native.itemId;
+                change.amount=native.amount; change.gain=native.gain; change.name=native.metadata.name;
+                change.kind=native.kind==source::ChangeKind::Penya ? LootChangeKind::Penya : LootChangeKind::Item;
+                if(change.kind==LootChangeKind::Item) itemMetadata(change.itemId,native.metadata);
+                feedChange(change);
+            }
+        }
+        ui.feedError=false;
+        ui.sourceState=SourceState::Connected;
+        return true;
+    }
+    HRESULT connectSource(const FToolsSourceOptions& options) {
+        if(ui.preview) return E_ACCESSDENIED;
+        if(live) pollLive(true);
+        if(!saveActive(true)) return E_FAIL;
+        if(!checkpointCharacter) if(const auto record=ui.farm.stop(now(),utcMs())) { appendHistory(ui.history,*record); saveFarmHistory(); }
+        if(checkpointCharacter) { ui.farm=FarmSession{}; checkpointCharacter=0; checkpointLoaded=false; ui.statistics={}; }
+        live.reset(); ui.farm.rebaseSource(); sourceGeneration=0; lastSourcePoll=-1; clearFeed();
+        auto next=std::make_unique<source::Reader>();
+        liveStatus=next->connect(options.processId,(options.flags&FTOOLS_SOURCE_EVENTS) ? source::Mode::Events : source::Mode::ReadOnly);
+        if(liveStatus!=source::Status::Ok) {
+            ui.sourceAvailable=false; ui.sourceState=liveStatus==source::Status::Unsupported ? SourceState::Unsupported : SourceState::Error;
+            return E_FAIL;
+        }
+        live=std::move(next); pollLive(true); return S_OK;
+    }
+    void disconnectSource() {
+        if(live) pollLive(true);
+        const bool saved=saveActive(true);
+        if(!checkpointCharacter) if(const auto record=ui.farm.stop(now(),utcMs())) { appendHistory(ui.history,*record); saveFarmHistory(); }
+        if(checkpointCharacter && saved) { ui.farm=FarmSession{}; checkpointCharacter=0; checkpointLoaded=false; ui.statistics={}; }
+        live.reset(); ui.farm.rebaseSource(); ui.sourceAvailable=false; ui.sourceState=SourceState::None; clearFeed();
+    }
+    HRESULT control(uint32_t command) {
+        if(live && !pollLive(true) && (command==FTOOLS_SESSION_START || command==FTOOLS_SESSION_RESUME)) return S_FALSE;
+        if(finishedCheckpoint && command==FTOOLS_SESSION_START && !flushFinished()) return E_FAIL;
+        if(ui.preview) {
+            ui.previewTime=846+now();
+            const auto sample=previewGameplay(ui.previewTime); submit(sample.base,&sample);
+            lastPreviewSample=ui.previewTime;
+        }
+        const double time=now();
+        bool changed=false;
+        if(command==FTOOLS_SESSION_START) {
+            changed=ui.farm.start(time,utcMs());
+            if(changed) { ui.statistics={}; ui.gains={}; }
+        } else if(command==FTOOLS_SESSION_PAUSE) changed=ui.farm.pause(time);
+        else if(command==FTOOLS_SESSION_RESUME) changed=ui.farm.resume(time);
+        else if(command==FTOOLS_SESSION_STOP) {
+            const auto record=ui.farm.stop(time,utcMs());
+            if(!record) return E_UNEXPECTED;
+            appendHistory(ui.history,*record);
+            if(checkpointCharacter) { finishedCheckpoint=FarmCheckpoint{checkpointCharacter,CheckpointPhase::Finished,*record}; flushFinished(); }
+            else saveFarmHistory();
+            changed=true;
+        } else return E_INVALIDARG;
+        if(!changed) return E_UNEXPECTED;
+        syncFarm(); ui.statistics.update(ui.farm.seconds(),true); saveActive(true); return S_OK;
+    }
+    void advancePreview(double elapsed) {
+        (void)elapsed;
+        ui.previewTime=846+now();
+        if(std::floor(ui.previewTime)!=std::floor(lastPreviewSample)) {
+            const auto data=previewGameplay(ui.previewTime);
+            submit(data.base,&data);
+            lastPreviewSample=ui.previewTime;
+        }
+    }
+    bool foreground() const { return GetForegroundWindow()==window; }
+    bool mouseOwned() const {
+        if(!foreground()) return false;
+        bool hit=ui.menu || ui.placement.active();
+        POINT p{}; GetCursorPos(&p); ScreenToClient(window,&p);
+        for(const auto& r:ui.overlayControls) hit|=r.contains(static_cast<float>(p.x),static_cast<float>(p.y));
+        hit|=ui.farmDetailsControl.contains(static_cast<float>(p.x),static_cast<float>(p.y));
+        if(GetAsyncKeyState(VK_MENU)&0x8000)
+            for(const auto& r:ui.overlays) hit|=r.contains(static_cast<float>(p.x),static_cast<float>(p.y));
+        return mouseOwnership.pointer(hit);
+    }
+    void cursor(bool own) {
+        if(own) {
+            if(!hideCalls) nativeCursor=GetCursor();
+            CURSORINFO info{}; info.cbSize=sizeof info;
+            if(!hideCalls || (GetCursorInfo(&info) && (info.flags&CURSOR_SHOWING))) {
+                // Bound each reconciliation and restore exactly our own decrements.
+                for(unsigned i=0;i<32 && hideCalls<256;++i) {
+                    ++hideCalls;
+                    if(ShowCursor(FALSE)<0) break;
+                }
+            }
+            SetCursor(nullptr);
+        } else if(hideCalls) {
+            SetCursor(nativeCursor);
+            while(hideCalls) { ShowCursor(TRUE); --hideCalls; }
+            nativeCursor=nullptr;
+        }
+    }
+    void save() {
+        if(!dirty) return;
+        ui.saveError=!saveSettings(settingsPath,settings);
+        // Failed saves are retried only by another edit, explicit Retry, or shutdown.
+        dirty=false;
+    }
+    bool initialize(const FToolsInit& init) {
+        thread=GetCurrentThreadId(); window=init.window; device=init.device;
+        if(init.settingsPath) settingsPath=init.settingsPath;
+        else {
+            wchar_t local[MAX_PATH]{};
+            if(FAILED(SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,local))) return false;
+            settingsPath=std::filesystem::path(local)/L"FTools"/L"settings.ini";
+        }
+        settings=loadSettings(settingsPath);
+        historyPath=settingsPath.parent_path()/L"history.tsv";
+        const auto loadedHistory=loadHistory(historyPath);
+        if(loadedHistory) ui.history=*loadedHistory;
+        else ui.historyError=true;
+        QueryPerformanceFrequency(&frequency); QueryPerformanceCounter(&previous); origin=previous;
+        ui.preview=(init.flags&FTOOLS_PREVIEW)!=0;
+        if(!ui.preview) updater.enableInstallation();
+        ui.menu=ui.preview;
+        ui.previewTime=846;
+        if(ui.preview) {
+            const auto initial=previewGameplay(846);
+            submit(initial.base,&initial);
+        }
+        auto* previousContext=ImGui::GetCurrentContext();
+        context=ImGui::CreateContext();
+        auto& io=ImGui::GetIO();
+        io.IniFilename=nullptr; io.LogFilename=nullptr;
+        io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard|ImGuiConfigFlags_NoMouseCursorChange;
+        ImFontConfig font;
+        font.FontDataOwnedByAtlas=false;
+        font.OversampleH=2; font.OversampleV=2;
+        auto* loaded=io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(FontData),sizeof FontData,18,&font,io.Fonts->GetGlyphRangesCyrillic());
+        bool ok=loaded && ImGui_ImplWin32_Init(window);
+        if(ok) ok=ImGui_ImplDX9_Init(device);
+        ImGui::SetCurrentContext(previousContext);
+        if(!ok) return false;
+        {
+            wchar_t executable[32768]{};
+            GetModuleFileNameW(nullptr,executable,32768);
+            const auto assetRoot=init.gameAssetRoot ? std::filesystem::path(init.gameAssetRoot) : std::filesystem::path(executable).parent_path();
+            icons.load(device,assetRoot);
+            ui.penyaIcon=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.penya));
+            ui.lootPenyaIcon=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.item("itm_GolGolSeed.dds")));
+            ui.perinIcon=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.perin));
+            ui.logo=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.logo));
+        }
+        subclassed=SetWindowSubclass(window,windowProc,reinterpret_cast<UINT_PTR>(this),reinterpret_cast<DWORD_PTR>(this))!=FALSE;
+        return subclassed;
+    }
+    ~Runtime() {
+        if(live) pollLive(true);
+        if(!checkpointCharacter && ui.farm.phase()!=FarmPhase::Idle) control(FTOOLS_SESSION_STOP);
+        saveActive(true);
+        live.reset();
+        cursor(false);
+        if(subclassed && IsWindow(window)) RemoveWindowSubclass(window,windowProc,reinterpret_cast<UINT_PTR>(this));
+        if(dirty || ui.saveError) { dirty=true; save(); }
+        if(context) {
+            auto* old=ImGui::GetCurrentContext();
+            ImGui::SetCurrentContext(context);
+            if(ImGui::GetIO().BackendRendererUserData) ImGui_ImplDX9_Shutdown();
+            if(ImGui::GetIO().BackendPlatformUserData) ImGui_ImplWin32_Shutdown();
+            ImGui::DestroyContext(context);
+            ImGui::SetCurrentContext(old==context ? nullptr : old);
+        }
+    }
+    void render() {
+        if(live) pollLive();
+        if(lost || !window || !IsWindow(window)) return;
+        ContextScope scope(context);
+        LARGE_INTEGER now{}; QueryPerformanceCounter(&now);
+        const double elapsed=std::max(0.,static_cast<double>(now.QuadPart-previous.QuadPart)/frequency.QuadPart);
+        float dt=std::clamp(static_cast<float>(elapsed),.001f,.1f);
+        previous=now;
+        if(ui.preview) advancePreview(elapsed);
+        ui.lootFeed.advance(this->now());
+        ui.liveCombat.update(this->now());
+        if((live && !ui.sourceAvailable) || (!live && checkpointCharacter)) ui.farm.rebaseClock(this->now());
+        else ui.farm.advance(this->now());
+        syncFarm(); saveActive();
+        ImGui_ImplDX9_NewFrame();
+        ImGui_ImplWin32_NewFrame();
+        ImGui::NewFrame();
+        ImGui::GetIO().MouseDrawCursor=false;
+        if(ui.menu) updater.menuOpened(settings.automaticUpdates,ui.preview,settings.language);
+        updater.poll(ui.menu); ui.update=updater.status();
+        drawUi(settings,ui,dt);
+        if(ui.checkUpdates) { ui.checkUpdates=false; updater.check(); }
+        if(ui.installUpdate || ui.rollbackUpdate) {
+            const bool rollback=ui.rollbackUpdate; ui.installUpdate=ui.rollbackUpdate=false;
+            dirty=true; save(); saveActive(true);
+            if(!ui.saveError && !ui.checkpointError && !ui.historyError) {
+                if(rollback) updater.rollback(settings.language); else updater.install(settings.language);
+            }
+        }
+        if(ui.exitForUpdate) {
+            ui.exitForUpdate=false; dirty=true; save(); saveActive(true);
+            if(!ui.saveError && !ui.checkpointError && !ui.historyError) PostMessageW(window,WM_CLOSE,0,0);
+        }
+        if(ui.sessionCommand) { const auto command=ui.sessionCommand; ui.sessionCommand=0; control(command); }
+        if(ui.retryHistory) { ui.retryHistory=false; saveFarmHistory(); }
+        if(ui.retryCheckpoint) {
+            ui.retryCheckpoint=false;
+            if(!checkpointLoaded && checkpointCharacter) bindCharacter(checkpointCharacter,this->now());
+            saveActive(true);
+        }
+        if(ui.changed) { dirty=true; edited=GetTickCount64(); ui.changed=false; }
+        if(ui.saveSettingsNow) { ui.saveSettingsNow=false; dirty=true; save(); }
+        else if(dirty && GetTickCount64()-edited>350) save();
+        POINT p{}; GetCursorPos(&p); ScreenToClient(window,&p);
+        RECT client{}; GetClientRect(window,&client);
+        const bool custom=settings.cursor && mouseOwned() && PtInRect(&client,p);
+        cursor(custom);
+        if(custom) drawCursor(layout(ImGui::GetIO().DisplaySize.x,ImGui::GetIO().DisplaySize.y,settings.scale).scale);
+        ImGui::Render();
+        // Backend preserves state blocks and transforms. Explicitly preserve surfaces
+        // too, and skip rendering if their state cannot be captured reliably.
+        IDirect3DSurface9* target=nullptr;
+        IDirect3DSurface9* depth=nullptr;
+        if(FAILED(device->GetRenderTarget(0,&target))) return;
+        const HRESULT depthResult=device->GetDepthStencilSurface(&depth);
+        if(SUCCEEDED(depthResult) || depthResult==D3DERR_NOTFOUND) {
+            ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
+            device->SetRenderTarget(0,target);
+            device->SetDepthStencilSurface(depth);
+        }
+        if(depth) depth->Release();
+        target->Release();
+    }
+    void close() {
+        ui.menu=false; ui.placement.cancel();
+        cursor(false); save();
+    }
+    static LRESULT CALLBACK windowProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR data) {
+        auto* self=reinterpret_cast<Runtime*>(data);
+        if(msg==WM_NCDESTROY) {
+            self->cursor(false);
+            RemoveWindowSubclass(hwnd,windowProc,id);
+            self->subclassed=false; self->window=nullptr;
+            return DefSubclassProc(hwnd,msg,w,l);
+        }
+        bool down=msg==WM_KEYDOWN || msg==WM_SYSKEYDOWN;
+        bool up=msg==WM_KEYUP || msg==WM_SYSKEYUP;
+        if((down || up) && w==VK_F10) {
+            if(up) self->hotkeyHeld=false;
+            else if(!(l&(1LL<<30)) && !self->hotkeyHeld) {
+                self->hotkeyHeld=true;
+                if(self->ui.placement.active()) { self->ui.placement.cancel(); self->ui.menu=true; }
+                else if(self->ui.menu) self->close();
+                else {
+                    self->ui.menu=true;
+                    self->ui.menuWasOpen=false;
+                    if(GetCapture()==hwnd) ReleaseCapture();
+                }
+            }
+            return 0;
+        }
+        // F10 must not enter the native window menu, including on key release.
+        if(msg==WM_SYSCOMMAND && (w&0xFFF0)==SC_KEYMENU && (l==VK_F10 || l==0)) return 0;
+        if(up && w==VK_ESCAPE && self->escapeHeld) { self->escapeHeld=false; return 0; }
+        if(down && w==VK_ESCAPE && self->escapeHeld) return 0;
+        if(down && w==VK_ESCAPE && (self->ui.menu || self->ui.placement.active())) {
+            ContextScope scope(self->context);
+            if(!ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopupId)) {
+                self->escapeHeld=true;
+                if(self->ui.placement.active()) {
+                    self->ui.placement.apply(self->settings,self->ui.damageReduction,self->ui.stackTolerance);
+                    self->dirty=true;
+                    self->save();
+                    self->ui.menu=true;
+                } else self->close();
+                return 0;
+            }
+        }
+        if(msg==WM_KILLFOCUS || (msg==WM_ACTIVATEAPP && !w)) {
+            self->cursor(false);
+            self->hotkeyHeld=false; self->escapeHeld=false;
+            self->forwarded.fill(false);
+            self->movementKeys.reset();
+            self->mouseOwnership.reset(); self->ui.overlayMouseCapture=false;
+        }
+        if(msg==WM_CAPTURECHANGED && reinterpret_cast<HWND>(l)!=hwnd) {
+            self->mouseOwnership.reset(); self->ui.overlayMouseCapture=false;
+        }
+        bool mouse=(msg>=WM_MOUSEFIRST && msg<=WM_MOUSELAST) || msg==WM_INPUT;
+        bool takeMouse=self->mouseOwned();
+        unsigned mouseButton=0;
+        bool mouseDown=false,mouseUp=false;
+        switch(msg) {
+            case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: mouseButton=1; mouseDown=true; break;
+            case WM_RBUTTONDOWN: case WM_RBUTTONDBLCLK: mouseButton=2; mouseDown=true; break;
+            case WM_MBUTTONDOWN: case WM_MBUTTONDBLCLK: mouseButton=4; mouseDown=true; break;
+            case WM_XBUTTONDOWN: case WM_XBUTTONDBLCLK: mouseButton=GET_XBUTTON_WPARAM(w)==XBUTTON1 ? 8 : 16; mouseDown=true; break;
+            case WM_LBUTTONUP: mouseButton=1; mouseUp=true; break;
+            case WM_RBUTTONUP: mouseButton=2; mouseUp=true; break;
+            case WM_MBUTTONUP: mouseButton=4; mouseUp=true; break;
+            case WM_XBUTTONUP: mouseButton=GET_XBUTTON_WPARAM(w)==XBUTTON1 ? 8 : 16; mouseUp=true; break;
+        }
+        if(mouseDown) takeMouse=self->mouseOwnership.press(mouseButton,takeMouse);
+        if(mouseUp) takeMouse=self->mouseOwnership.release(mouseButton);
+        self->ui.overlayMouseCapture=self->mouseOwnership.captured();
+        bool takeKeyboard=self->foreground() && (self->ui.menu || self->ui.placement.active());
+        {
+            ContextScope scope(self->context);
+            if(down && MovementKeys::contains(static_cast<unsigned>(w)))
+                takeKeyboard=self->movementKeys.press(static_cast<unsigned>(w),takeKeyboard && ImGui::GetIO().WantTextInput);
+            if(up && MovementKeys::contains(static_cast<unsigned>(w)))
+                takeKeyboard=self->movementKeys.release(static_cast<unsigned>(w));
+            // Observe pointer motion without consuming passive game movement.
+            // Otherwise Win32 tracking can leave the private UI cursor stale
+            // after it exits a clickable overlay control.
+            if(!mouse || takeMouse || msg==WM_MOUSEMOVE || msg==WM_MOUSELEAVE)
+                ImGui_ImplWin32_WndProcHandler(hwnd,msg,w,l);
+        }
+        if(msg==WM_SETCURSOR && LOWORD(l)==HTCLIENT && self->settings.cursor && takeMouse) {
+            self->cursor(true); return TRUE;
+        }
+        if(up && w<256) {
+            bool forwarded=self->forwarded[w]; self->forwarded[w]=false;
+            if(takeKeyboard && !forwarded) return 0;
+        }
+        if(mouse && takeMouse) {
+            if(msg==WM_INPUT) return DefWindowProcW(hwnd,msg,w,l);
+            return 0;
+        }
+        if(takeKeyboard && (down || msg==WM_CHAR || msg==WM_SYSCHAR || msg==WM_UNICHAR)) return 0;
+        if(down && w<256) self->forwarded[w]=true;
+        return DefSubclassProc(hwnd,msg,w,l);
+    }
+};
+std::unique_ptr<Runtime> runtime;
+}
+}
+using namespace ftools;
+HRESULT __cdecl FTools_Initialize(const FToolsInit* init) {
+    if(!init || init->size!=sizeof(FToolsInit) || init->abiVersion!=FTOOLS_ABI_VERSION ||
+       !init->window || !IsWindow(init->window) || !init->device ||
+       GetWindowThreadProcessId(init->window,nullptr)!=GetCurrentThreadId()) return E_INVALIDARG;
+    if(runtime) return HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED);
+    try {
+        auto candidate=std::make_unique<Runtime>();
+        if(!candidate->initialize(*init)) return E_FAIL;
+        runtime=std::move(candidate);
+        return S_OK;
+    } catch(...) { return E_FAIL; }
+}
+void __cdecl FTools_Render() {
+    if(runtime && runtime->onThread()) {
+        try { runtime->render(); } catch(...) { runtime->cursor(false); }
+    }
+}
+void __cdecl FTools_BeforeReset() {
+    if(runtime && runtime->onThread()) {
+        ContextScope scope(runtime->context);
+        runtime->cursor(false); runtime->lost=true;
+        ImGui_ImplDX9_InvalidateDeviceObjects();
+    }
+}
+void __cdecl FTools_AfterReset() {
+    if(runtime && runtime->onThread()) {
+        runtime->lost=false;
+        QueryPerformanceCounter(&runtime->previous);
+    }
+}
+HRESULT __cdecl FTools_SubmitSnapshot(const FToolsSnapshot* s) {
+    if(!runtime || !runtime->onThread()) return E_UNEXPECTED;
+    if(runtime->ui.preview || runtime->live || runtime->checkpointCharacter) return E_ACCESSDENIED;
+    if(!validSnapshot(s)) return E_INVALIDARG;
+    constexpr auto legacyFields=FTOOLS_HAS_DAMAGE|FTOOLS_HAS_EXPERIENCE|FTOOLS_HAS_PENYA|FTOOLS_HAS_HITS|
+        FTOOLS_HAS_CRITICALS|FTOOLS_HAS_PROGRESS|FTOOLS_HAS_XP_PERCENT;
+    const FToolsTelemetry data{sizeof(FToolsTelemetry),FTOOLS_ABI_VERSION,*s,0,-1,0,legacyFields};
+    return runtime->submit(data) ? S_OK : E_INVALIDARG;
+}
+HRESULT __cdecl FTools_SubmitTelemetry(const FToolsTelemetry* data) {
+    if(!runtime || !runtime->onThread()) return E_UNEXPECTED;
+    if(runtime->ui.preview || runtime->live || runtime->checkpointCharacter) return E_ACCESSDENIED;
+    if(!data || data->size!=sizeof *data || data->abiVersion!=FTOOLS_ABI_VERSION || !validSnapshot(&data->snapshot) ||
+       !std::isfinite(data->experienceToNextLevel) || (data->experienceToNextLevel<0 && data->experienceToNextLevel!=-1) ||
+       (data->capabilities & ~FTOOLS_TELEMETRY_CAPABILITIES)) return E_INVALIDARG;
+    return runtime->submit(*data) ? S_OK : E_INVALIDARG;
+}
+HRESULT __cdecl FTools_SubmitGameplay(const FToolsGameplayTelemetry* data) {
+    if(!runtime || !runtime->onThread()) return E_UNEXPECTED;
+    if(runtime->ui.preview || runtime->live || runtime->checkpointCharacter) return E_ACCESSDENIED;
+    if(!validGameplay(data)) return E_INVALIDARG;
+    return runtime->submit(data->base,data) ? S_OK : E_INVALIDARG;
+}
+HRESULT __cdecl FTools_ConnectSource(const FToolsSourceOptions* options) {
+    if(!runtime || !runtime->onThread()) return E_UNEXPECTED;
+    if(!options || options->size!=sizeof *options || options->abiVersion!=FTOOLS_ABI_VERSION ||
+       !options->processId || (options->flags&~FTOOLS_SOURCE_EVENTS)) return E_INVALIDARG;
+    try { return runtime->connectSource(*options); } catch(...) { return E_FAIL; }
+}
+void __cdecl FTools_DisconnectSource() {
+    if(runtime && runtime->onThread()) runtime->disconnectSource();
+}
+HRESULT __cdecl FTools_ControlSession(uint32_t command) {
+    if(!runtime || !runtime->onThread()) return E_UNEXPECTED;
+    return runtime->control(command);
+}
+uint32_t __cdecl FTools_GetState() {
+    if(!runtime || !runtime->onThread()) return 0;
+    return (runtime->ui.menu ? FTOOLS_STATE_MENU : 0) |
+        (runtime->mouseOwned() ? FTOOLS_STATE_INTERACTIVE : 0) |
+        (runtime->ui.preview ? FTOOLS_STATE_PREVIEW : 0) |
+        (runtime->ui.hasData ? FTOOLS_STATE_DATA : 0) |
+        (runtime->ui.farm.phase()==FarmPhase::Running ? FTOOLS_STATE_FARM_RUNNING : 0) |
+        (runtime->ui.farm.phase()==FarmPhase::Paused ? FTOOLS_STATE_FARM_PAUSED : 0) |
+        (runtime->live && runtime->liveStatus==source::Status::Ok ? FTOOLS_STATE_SOURCE_CONNECTED : 0) |
+        (runtime->ui.sourceState==SourceState::Error || runtime->ui.sourceState==SourceState::Unsupported ? FTOOLS_STATE_SOURCE_ERROR : 0);
+}
+void __cdecl FTools_Shutdown() {
+    if(runtime && runtime->onThread()) runtime.reset();
+}
+BOOL WINAPI DllMain(HINSTANCE module,DWORD reason,LPVOID) {
+    if(reason==DLL_PROCESS_ATTACH) DisableThreadLibraryCalls(module);
+    return TRUE;
+}

@@ -1,0 +1,49 @@
+FTools — ENGLISH
+
+1. Close the game.
+2. Extract FTools.dll, version.dll, INSTALL.txt, LICENSE and the licenses folder
+   beside Neuz.exe. Both DLLs must come from the same release.
+3. Launch normally and enter the world.
+4. Press F10 to open or close FTools. Choose Start farming to begin a session.
+
+Do not overwrite another tool's version.dll. Keep FENB files unchanged.
+Language: Settings > Language. Positions: Overlays > Arrange overlays.
+Alt-drag moves widgets. Their arrows collapse/expand them.
+The clock's pause/play button pauses or resumes the active session.
+Settings save automatically under %LOCALAPPDATA%/FTools/.
+
+UPDATING
+Settings > Updates, or click the version at the lower-left of the panel.
+Check for updates > Download update. When verified, close the game and wait for
+the completion message before launching again. Windows PowerShell and Internet
+access are required. Restore previous version schedules rollback after exit.
+Check automatically is optional and off by default.
+For manual updates, close the game and replace both DLLs and notices together.
+Keep settings, history and checkpoints. For interrupted updates, see recovery.
+
+README: https://github.com/d3ede/ftools#installation
+Recovery: https://github.com/d3ede/ftools/blob/main/docs/UPDATES.md#recovery
+
+FTools — РУССКИЙ
+
+1. Закройте игру.
+2. Распакуйте FTools.dll, version.dll, INSTALL.txt, LICENSE и папку licenses
+   рядом с Neuz.exe. Обе DLL должны быть из одного выпуска.
+3. Запустите игру обычным способом и войдите в мир.
+4. Нажмите F10 для панели FTools. Выберите «Начать фарм» для начала сессии.
+
+Не заменяйте version.dll другого инструмента. Файлы FENB не трогайте.
+Язык: Настройки > Язык. Позиции: Оверлеи > Разместить оверлеи.
+Alt и перетаскивание двигают виджеты; стрелки сворачивают и раскрывают их.
+Кнопка паузы у часов приостанавливает и продолжает активную сессию.
+Настройки сохраняются автоматически в %LOCALAPPDATA%/FTools/.
+
+ОБНОВЛЕНИЕ
+Настройки > Обновления или нажмите версию слева внизу панели.
+«Проверить обновления» > «Скачать обновление». После проверки закройте игру
+и дождитесь сообщения о завершении перед новым запуском. Нужны Windows
+PowerShell и Интернет. «Вернуть предыдущую версию» назначает откат после выхода.
+«Проверять автоматически» — по желанию, изначально выключено.
+Для ручного обновления закройте игру и замените обе DLL и лицензии вместе.
+Сохраняйте настройки, историю и снимки фарма. При прерывании смотрите инструкцию
+по восстановлению по ссылке выше.

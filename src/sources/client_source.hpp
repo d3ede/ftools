@@ -1,0 +1,76 @@
+#pragma once
+#include <array>
+#include <cstdint>
+#include <memory>
+
+namespace ftools::source {
+enum Known : std::uint64_t {
+    Damage = 1ull << 0, IncomingDamage = 1ull << 1,
+    Experience = 1ull << 2, Money = 1ull << 3, Kills = 1ull << 4,
+    Hits = 1ull << 5, Misses = 1ull << 6, Criticals = 1ull << 7,
+    Peak = 1ull << 8, Progress = 1ull << 9, LevelTarget = 1ull << 10,
+    XpPercent = 1ull << 11, Loot = 1ull << 12,
+    IncomingHits = 1ull << 13, Dodges = 1ull << 14, Blocks = 1ull << 15,
+    IncomingAttempts = 1ull << 16, MoneySpent = 1ull << 17
+};
+enum class Status { Ok, Waiting, Unsupported, ProcessGone, AccessDenied, ReadError, Unstable, InvalidData, HookError, Overflow };
+enum class Mode { ReadOnly, Events }; // Events is valid only inside the current verified client.
+struct LootItem {
+    std::uint64_t itemId = 0, quantity = 0;
+    std::array<char, 128> name{}; // optional native UTF-8 name; empty if unavailable
+};
+struct ItemMetadata {
+    std::array<char,128> name{};
+    std::array<char,96> icon{}; // native filename only, never a path supplied by chat
+};
+enum class ChangeKind : std::uint32_t { Item, Penya, Experience };
+struct Change {
+    std::uint64_t sequence=0;
+    ChangeKind kind=ChangeKind::Item;
+    std::uint64_t itemId=0,amount=0;
+    bool gain=true;
+    double percent=0; // absolute percentage points for one confirmed XP update
+    bool percentKnown=false;
+    ItemMetadata metadata{};
+};
+struct HudLayout {
+    std::uint32_t width=0,height=0,leftTop=0,leftBottom=0;
+    bool known=false;
+};
+struct Sample {
+    std::uint64_t generation = 0, known = 0;
+    std::uint32_t characterId=0;
+    std::uint64_t damage = 0, incomingDamage = 0;
+    std::uint64_t experience = 0, experienceLost = 0, penya = 0, killedMobs = 0;
+    std::uint64_t penyaSpent = 0; // native wallet decreases, separate from received income
+    std::uint64_t mobDamage = 0;
+    std::uint32_t mobId = 0; // most recently attacked confirmed non-player combat actor
+    bool mobDamageKnown = false;
+    std::uint64_t hits = 0, missedHits = 0, criticalHits = 0;
+    std::uint64_t peakHit = 0; // max since the preceding successful poll, not a cumulative counter
+    std::uint64_t incomingHits = 0, dodges = 0, blocks = 0, incomingAttempts = 0;
+    std::uint32_t level = 0;
+    std::uint64_t xpIntoLevel = 0, xpForLevel = 0;
+    double levelProgress = 0, experienceToNextLevel = -1, experiencePercent = 0;
+    std::array<LootItem, 128> loot{};
+    std::uint32_t lootItems = 0;
+    std::array<Change,256> changes{};
+    std::uint32_t changeCount=0;
+    bool changesComplete=false;
+    HudLayout hud{};
+};
+class Reader {
+public:
+    Reader();
+    ~Reader();
+    Reader(const Reader&) = delete;
+    Reader& operator=(const Reader&) = delete;
+    Status connect(std::uint32_t pid, Mode mode = Mode::ReadOnly);
+    Status poll(Sample& output);
+    bool describe(std::uint64_t itemId,ItemMetadata& output) const;
+    void disconnect();
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+}

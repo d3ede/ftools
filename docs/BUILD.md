@@ -1,0 +1,158 @@
+# Building FTools
+
+The current DLL targets Windows x86 and Direct3D 9 because the intended game
+client uses that ABI. It is not a graphics proxy or a FENB plugin. Build output
+does not touch any installed game or neighboring repository.
+
+## Reproducible inputs
+
+- C++20 compiler: LLVM-MinGW `20261104`, UCRT distribution, i686 target.
+- Node.js for `tools/embed-assets.mjs` (built-in modules only).
+- PowerShell 7 for `build.ps1`.
+- Dear ImGui `1.92.9b`: required core files and Win32/DX9 backends are vendored,
+  unmodified, with the MIT notice.
+- MinHook `1.3.4`: unmodified upstream headers/sources, AUTHORS and license are
+  vendored; `FTools-provenance.json` pins the commit and source archive hash.
+- Manrope static weight 650, derived from the tracked variable source. See
+  `assets/fonts/README.md` for source hash, license and regeneration instructions.
+
+Keep portable toolchains in ignored `.tools/` or pass a compiler explicitly.
+No global environment/toolchain changes are necessary.
+
+```powershell
+./build.ps1 -Tests -Compiler '<toolchain>/bin/i686-w64-mingw32-clang++.exe'
+```
+
+The script produces `dist/FTools.dll`, the separate `dist/version.dll` startup
+loader, `dist/FTools-preview.exe`, the explicit
+developer tools `FTools-source-probe.exe` / `FTools-attach.exe`, and third-party
+notices in `dist/licenses/`, with `LICENSE` and `INSTALL.txt`. It also builds the
+developer `FTools-release-probe.exe` channel/manifest checker. The font and approved transparent mint logo are
+embedded in ignored generated headers (`font.hpp` and `logo.hpp`), so installed
+font or logo files are not needed at runtime. Both build entry points regenerate
+these headers from the tracked assets. The update worker is embedded from
+`tools/update-worker.ps1` into `build/generated/update_worker.hpp`; never edit the
+generated header. Player packages are assembled by `release.ps1`, not by archiving
+the entire build output. The project is MIT licensed; client compatibility and
+server-policy limitations remain documented in the README.
+Every DLL build verifies the x86 PE architecture, exact fourteen ABI exports and
+absence of external portable-toolchain C++ runtime dependencies.
+
+## Preview
+
+```powershell
+./dist/FTools-preview.exe
+./dist/FTools-preview.exe --ru
+```
+
+The developer preview dynamically loads the actual DLL and renders it over an
+abstract DX9 scene. By default it has no connection to the game. Synthetic data
+is confined to this test mode. At the owner's request, the menu and overlays do not contain a
+preview label or development notices. The window is titled "FTools".
+Settings default to `dist/preview/`.
+`--ru` selects Russian and saves that selection in the isolated preview settings.
+An explicitly supplied `--game-assets` folder is remembered in `game-assets.path`
+beside those preview settings. That file is local and ignored, not a portable
+default. Runtime icons in a real host fall back to its executable directory.
+
+Optional parameters: `--width 1280 --height 800`, `--settings <path>`,
+`--game-assets <client-folder>` (read-only currency images, no game data collection).
+`--source-pid <pid>` instead selects a real read-only source and disables every
+synthetic sample. It cannot be combined with `--smoke`. This mode supplies only
+the fields available to external reads, not in-process combat/loot events.
+Use F10 to open its production panel. See [SOURCES.md](SOURCES.md) for explicit
+native-host commands, exact supported client and remaining live checks.
+For reproducible automated checks use `--smoke --settings build/check/settings.ini
+--captures build/check/captures`; keep both destinations under ignored build data.
+GUI executables must be waited on explicitly when testing from PowerShell;
+`build.ps1 -Tests` does this and checks their exit codes.
+
+## Checks
+
+The DLL also links the Windows system `winhttp` library for the update checker;
+there is no additional vendored dependency. The official channel uses GitHub Releases.
+Update tests use an injected offline transport and cover strict metadata,
+numeric `tN` ordering, saved preferences, asynchronous requests, retries,
+cancellation and EN/RU dialog states at multiple viewport sizes. The PowerShell
+transaction suite verifies ZIP contents, checksums, DLL roles, paired replacement,
+rollback/recovery and preservation of settings and unrelated files. See
+[UPDATES.md](UPDATES.md) for the feed contract and installation boundary.
+
+`-Tests` runs settings round-trip, language persistence, corrupt-value bounds,
+failed save, responsive bounds, frame-rate-independent animation, exact integer
+currency conversion and k/kk/kkk formatting (including boundary/overflow cases),
+independent statistics-background persistence and catalog checks.
+Placement tests cover draft isolation during other settings saves, reset/cancel,
+explicit apply and file round-trip, unchanged language/visibility/preferences,
+abandoned drafts, save failure and viewport constraints after resizing. The
+placement draft preserves existing damage/farm x/y keys. Loot adds a bottom-right
+anchor; the timer adds a top-center anchor. Visibility and whole-widget opacity
+are independent of the placement draft. Manual Save or Escape applies positions immediately and disables automatic left
+stacking; Cancel and F10 discard the draft without changing the policy or other preferences.
+Damage/farm `.open` keys replace the old `.expanded` semantics: missing new keys
+show the widgets, while new collapsed preferences persist.
+The ImGui input test drags a widget body without Alt, cancels while the mouse
+remains held, checks that saved positions cannot leak from that drag, and then
+verifies normal Alt-dragging, menu-only drag isolation and header-only collapse.
+This test acknowledges texture uploads without a GPU; it checks input/state, not visual rendering.
+Additional tests check bottom-anchored feed order, fade/expiry, duplicate event
+sequences, exact unsigned amounts and safe metadata; bounded RGB/DXT1/3/5 DDS
+decoding; client-HUD clearance and stack bounds; complete UI/game mouse gesture
+ownership; WASD/Space ownership across text-field/menu changes; independent first-click farm details, Alt/body display order,
+language-popup stacking and zero-opacity controls;
+immediate menu position reset,
+top-center placement controls, manual collapse-follow baseline preservation and
+default main-panel size restoration;
+active checkpoint recovery with fresh baselines; wallet expense pause/rebase/overflow
+and v1–v3 history/v1 checkpoint migration; and loader forwarding/unsupported-host
+isolation. A separate offscreen import-time host checks readiness retries without
+detaching; synthetic samples reject login/character-only states before a world HUD
+exists. New native XP/quantity/wallet events require
+live verification beyond these synthetic checks. Item images are read from the
+explicit client asset root with a bounded cache, never embedded or distributed.
+The statistics test injects time and cumulative samples without sleeping: steady
+XP pace/ETA, level crossings, sparse samples, hit/miss/crit denominators,
+five-second publication, gradual AFK decay, 300-second expiration, counter resets,
+invalid/out-of-order samples and legacy sources with unknown fields.
+They also check live combat before Start, during Pause and after Finish while
+session damage remains bounded by Running intervals.
+Checkpoint checks preserve nonzero recorded totals and incomplete coverage across
+restore and a fresh source baseline; they do not promote old unknown flags.
+Session/history tests cover manual boundaries, excluded paused gains, clock
+changes, source resets, exact integer persistence, retained old records, CRLF,
+format migration, overflow and failed saves. The independent event collector
+tests run separately. Client-source tests cover XP transitions, raw counters,
+native outcomes, money, loot limits and character/object changes; the hook test
+checks the x86 calling convention, forwarding and removal using its own function.
+Presentation tests preserve public/private method slots and RTTI, check foreign
+ownership, and exercise a real DX9 device while its method table is substituted.
+It then runs the actual DLL in a DX9 host in EN and RU: F10/repeat/Escape,
+device reset via resizing, renderer state preservation, shutdown/reinitialize,
+production/preview isolation, gameplay ABI validation and source rejection. Render-target captures are
+written under `build/captures/`. Interactive visual checking remains necessary.
+
+A CMake entry point is also provided for Windows x86 (MSVC: `-A Win32`).
+Set `BUILD_TESTING=ON`, build and run CTest for core checks. This path must be
+verified with the selected compiler before claiming it is tested. The PowerShell
+LLVM-MinGW path is the primary local verification entry point.
+
+## Player release
+
+With the public version set in `src/version.hpp`, `Unreleased=false`, and all
+source changes committed:
+
+```powershell
+./release.ps1 -Compiler '<toolchain>/bin/i686-w64-mingw32-clang++.exe'
+```
+
+The script builds and runs the full suite from that clean revision, then writes
+`dist/FTools-tN-win32.zip`, `dist/FTools-update.ini` and `dist/SHA256SUMS.txt`.
+Only the two DLLs, installation text and four license files enter the player ZIP.
+No preview executable, attach/probe tools, local settings, game images or build
+cache is included. Each archive entry is read back and hashed; source changes
+during the build cause an error. The native parser checks the generated manifest.
+
+Publication is separate: push the source, tag the tested revision as `tN`, and
+attach all three assets to a GitHub release with that tag. Keep version numbers
+continuous and never replace a published version with different binaries. Test
+the live channel using the built `FTools-release-probe.exe` after publication.

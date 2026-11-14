@@ -1,0 +1,298 @@
+#include "event_tap.hpp"
+#include <windows.h>
+#include <MinHook.h>
+#include <atomic>
+#include <cstring>
+
+namespace ftools::source {
+namespace {
+constexpr std::size_t Capacity = 4096;
+struct Record {
+    std::uint32_t owner = 0, itemId = 0, quantity = 0;
+    std::uint32_t character = 0;
+    Attack attack{};
+    bool receipt = false;
+    bool money = false;
+    bool inventory=false,experience=false;
+    std::uint32_t previousQuantity=0;
+    Change xp{};
+};
+SRWLOCK queueLock = SRWLOCK_INIT;
+std::array<Record, Capacity> queue{};
+std::size_t queued = 0;
+Status queueStatus = Status::Ok;
+std::atomic<bool> enabled{false};
+std::uint32_t moduleBase = 0, totalsOwner = 0;
+HMODULE moduleReference = nullptr;
+bool initialized = false, parked = false;
+using Handler = void (__thiscall*)(void*, std::uint32_t, void*);
+using Deserialize = void (__thiscall*)(void*, void*);
+Handler originalHit = nullptr, originalDeath = nullptr, originalReceipt = nullptr;
+Handler originalStat = nullptr;
+Handler originalQuantity=nullptr,originalExperience=nullptr,originalItemUpdate=nullptr;
+Deserialize originalDeserialize = nullptr;
+std::array<void*,ClientHandlers.size()> targets{};
+std::size_t created = 0;
+struct ReceiptContext {
+    ReceiptContext* previous = nullptr;
+    std::uint32_t owner = 0, character = 0, itemId = 0, quantity = 0, destination = UINT32_MAX;
+    bool parsed = false;
+};
+thread_local ReceiptContext* receiptContext = nullptr;
+std::uint32_t address(std::uint32_t va) noexcept { return moduleBase + va - PreferredBase; }
+bool bytes(std::uintptr_t ptr, void* output, std::size_t count) noexcept {
+    if(ptr < 0x10000 || ptr > UINT32_MAX || count > 256 || std::uint64_t(ptr) + count > 0x100000000ull) return false;
+    SIZE_T read = 0;
+    return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(ptr), output, count, &read) && read == count;
+}
+template<class T> bool read(std::uintptr_t ptr, T& value) noexcept { return bytes(ptr, &value, sizeof value); }
+struct LocalMemory final : Memory {
+    bool read(std::uint32_t ptr,std::span<std::byte> output) const noexcept override { return bytes(ptr,output.data(),output.size()); }
+};
+void fault(Status status) noexcept {
+    AcquireSRWLockExclusive(&queueLock);
+    queueStatus = status;
+    ReleaseSRWLockExclusive(&queueLock);
+}
+void push(const Record& record) noexcept {
+    AcquireSRWLockExclusive(&queueLock);
+    if(enabled.load(std::memory_order_relaxed)) {
+        if(queued < queue.size()) queue[queued++] = record;
+        else queueStatus = Status::Overflow;
+    }
+    ReleaseSRWLockExclusive(&queueLock);
+}
+bool player(std::uint32_t& pointer, std::uint32_t& id, std::uint32_t& character) noexcept {
+    if(!read(address(0xc41ccc), pointer) || !pointer) return false;
+    std::uint32_t type = 0, flags = 0;
+    return read(pointer + 4, flags) && !(flags & 1) && read(pointer + 0x170, type) && type == 5 &&
+        read(pointer + 0x2d4, id) && id && read(pointer + 0x320, character) && character;
+}
+bool payload(void* archive, void* output, std::size_t size) noexcept {
+    std::array<std::uint32_t, 2> range{};
+    if(!read(reinterpret_cast<std::uintptr_t>(archive) + 8, range) || range[1] < range[0] ||
+       range[1] - range[0] < size || range[1] - range[0] > 1024 * 1024) return false;
+    return bytes(range[0], output, size);
+}
+std::uint32_t object(std::uint32_t id) noexcept {
+    using Lookup = int (__thiscall*)(void*, std::uint32_t, void**);
+    auto lookup = reinterpret_cast<Lookup>(address(0x6d7180));
+    void* result = nullptr;
+    if(!lookup(reinterpret_cast<void*>(address(0xc6c12c)), id, &result)) return 0;
+    const auto ptr = reinterpret_cast<std::uintptr_t>(result);
+    std::uint32_t type = 0, flags = 0;
+    if(!read(ptr + 4, flags) || (flags & 1) || !read(ptr + 0x170, type) || type != 5) return 0;
+    return static_cast<std::uint32_t>(ptr);
+}
+void captureHit(std::uint32_t victim, void* archive) noexcept {
+    std::uint32_t self = 0, id = 0, character = 0;
+    if(!player(self, id, character)) return;
+    struct Hit { std::uint32_t attacker; std::int32_t damage; std::uint32_t flags; } hit{};
+    if(!payload(archive, &hit, sizeof hit)) { fault(Status::InvalidData); return; }
+    if(victim != id && hit.attacker != id) return;
+    const auto target=object(victim);
+    if(!target || !object(hit.attacker)) return; // Match the native handler's validity checks.
+    Record event; event.owner = id; event.character = character;
+    event.attack = {victim, hit.attacker, hit.damage, hit.flags, false, true};
+    std::uint32_t playerMarker=0;
+    event.attack.victimKindKnown=read(target+0x31c,playerMarker);
+    event.attack.victimIsNpc=playerMarker==0;
+    push(event);
+}
+void captureDeath(std::uint32_t victim, void* archive) noexcept {
+    std::uint32_t self = 0, id = 0, character = 0;
+    if(!player(self, id, character)) return;
+    std::uint32_t attacker = 0;
+    if(!payload(archive, &attacker, sizeof attacker)) { fault(Status::InvalidData); return; }
+    if(victim != id && attacker != id) return;
+    const auto target = object(victim);
+    if(!target || !object(attacker)) return;
+    std::int32_t hp = 0, displayed = 0, adjustment = 0;
+    std::uint32_t characterId = 0;
+    if(!read(target + 0x67c, hp) || !read(target + 0x1094, displayed) || !read(target + 0xf10, adjustment) ||
+       !read(target + 0x31c, characterId)) { fault(Status::ReadError); return; }
+    // This packet does not carry the last hit's critical flag. Match the native
+    // final-damage display without inventing a noncritical outcome or overkill.
+    const auto amount = displayed != INT32_MAX ? std::int64_t(displayed) : std::int64_t(hp) + adjustment;
+    if(amount < 0 || amount > INT32_MAX) { fault(Status::InvalidData); return; }
+    Record event; event.owner = id; event.character = character;
+    event.attack = {victim, attacker, static_cast<std::int32_t>(amount), 0, characterId == 0, false,true,characterId==0};
+    push(event);
+}
+void __fastcall hitHook(void* self, void*, std::uint32_t victim, void* archive) {
+    const auto error = GetLastError();
+    if(enabled.load(std::memory_order_acquire)) captureHit(victim, archive);
+    SetLastError(error);
+    originalHit(self, victim, archive);
+}
+void __fastcall deathHook(void* self, void*, std::uint32_t victim, void* archive) {
+    const auto error = GetLastError();
+    if(enabled.load(std::memory_order_acquire)) captureDeath(victim, archive);
+    SetLastError(error);
+    originalDeath(self, victim, archive);
+}
+void __fastcall deserializeHook(void* item, void*, void* archive) {
+    originalDeserialize(item, archive);
+    const auto error = GetLastError();
+    auto* context = receiptContext;
+    if(enabled.load(std::memory_order_acquire) && context && !context->parsed) {
+        std::int16_t quantity = 0;
+        if(!read(reinterpret_cast<std::uintptr_t>(item) + 8, context->itemId) ||
+           !read(reinterpret_cast<std::uintptr_t>(item) + 0x70, quantity) ||
+           !payload(archive, &context->destination, sizeof context->destination) || quantity <= 0) {
+            fault(Status::InvalidData);
+        } else { context->quantity = quantity; context->parsed = true; }
+    }
+    SetLastError(error);
+}
+void __fastcall receiptHook(void* self, void*, std::uint32_t receiver, void* archive) {
+    ReceiptContext context;
+    context.previous = receiptContext;
+    const auto before = GetLastError();
+    std::uint32_t pointer = 0;
+    if(enabled.load(std::memory_order_acquire)) player(pointer, context.owner, context.character);
+    receiptContext = &context;
+    SetLastError(before);
+    originalReceipt(self, receiver, archive);
+    const auto after = GetLastError();
+    receiptContext = context.previous;
+    if(context.owner && context.parsed && context.destination == 0) {
+        Record event; event.owner = context.owner; event.character = context.character; event.receipt = true;
+        event.itemId = context.itemId; event.quantity = context.quantity;
+        push(event);
+    }
+    SetLastError(after);
+}
+void __fastcall statHook(void* self, void*, std::uint32_t receiver, void* archive) {
+    const auto error = GetLastError();
+    if(enabled.load(std::memory_order_acquire)) {
+        std::uint32_t pointer = 0, id = 0, character = 0;
+        std::array<std::uint32_t, 2> update{};
+        if(player(pointer, id, character) && receiver == id && payload(archive, update.data(), sizeof update) && update[0] == 10000) {
+            Record event; event.owner = id; event.character = character; event.money = true;
+            if(read(pointer + 0x11cc, event.itemId)) {
+                event.quantity = static_cast<std::int32_t>(update[1]) < 0 ? 0 : update[1];
+                push(event);
+            } else fault(Status::ReadError);
+        }
+    }
+    SetLastError(error);
+    originalStat(self, receiver, archive);
+}
+void __fastcall quantityHook(void* self,void*,std::uint32_t receiver,void* archive) {
+    const auto beforeError=GetLastError();
+    struct Quantity {std::uint8_t bag,slot;std::uint16_t count;} update{};
+    const LocalMemory memory; InventorySlot before;
+    const bool capture=enabled.load(std::memory_order_acquire) && payload(archive,&update,sizeof update) && update.bag==0 &&
+        readMainInventorySlot(memory,moduleBase,update.slot,before) && before.owner==receiver && before.itemId && before.quantity;
+    SetLastError(beforeError); originalQuantity(self,receiver,archive);
+    const auto afterError=GetLastError();
+    if(capture) {
+        InventorySlot after; Change change;
+        if(readMainInventorySlot(memory,moduleBase,update.slot,after) && confirmedInventoryChange(before,after,change)) {
+            Record event;event.owner=before.owner;event.character=before.character;event.inventory=true;
+            event.itemId=before.itemId;event.quantity=after.quantity;event.previousQuantity=before.quantity;push(event);
+        }
+    }
+    SetLastError(afterError);
+}
+void __fastcall itemUpdateHook(void* self,void*,std::uint32_t receiver,void* archive) {
+    const auto beforeError=GetLastError();
+    std::array<std::byte,15> packet{}; std::uint32_t slot=0;
+    const LocalMemory memory; InventorySlot before;
+    const bool capture=enabled.load(std::memory_order_acquire) && payload(archive,packet.data(),packet.size()) &&
+        decodeMainInventoryUpdate(packet,slot) && readMainInventorySlot(memory,moduleBase,slot,before) &&
+        before.owner==receiver && before.itemId && before.quantity;
+    SetLastError(beforeError); originalItemUpdate(self,receiver,archive);
+    const auto afterError=GetLastError();
+    if(capture) {
+        InventorySlot after; Change change;
+        if(readMainInventorySlot(memory,moduleBase,slot,after) && confirmedInventoryChange(before,after,change)) {
+            Record event;event.owner=before.owner;event.character=before.character;event.inventory=true;
+            event.itemId=before.itemId;event.quantity=after.quantity;event.previousQuantity=before.quantity;push(event);
+        }
+    }
+    SetLastError(afterError);
+}
+void __fastcall experienceHook(void* self,void*,std::uint32_t receiver,void* archive) {
+    const auto beforeError=GetLastError();
+    std::uint32_t pointer=0,id=0,character=0;
+    std::array<std::uint32_t,3> before{},after{};
+    const bool capture=enabled.load(std::memory_order_acquire) && player(pointer,id,character) && receiver==id && read(pointer+0x64c,before);
+    SetLastError(beforeError);originalExperience(self,receiver,archive);
+    const auto afterError=GetLastError();
+    if(capture && read(pointer+0x64c,after)) {
+        Record event;event.owner=id;event.character=character;event.experience=true;
+        const auto beforeXp=std::uint64_t(before[1])|(std::uint64_t(before[2])<<32);
+        const auto afterXp=std::uint64_t(after[1])|(std::uint64_t(after[2])<<32);
+        const LocalMemory memory;
+        if(experienceDifference(memory,moduleBase,before[0],beforeXp,after[0],afterXp,event.xp)) {
+            if(event.xp.amount) push(event);
+        } else fault(Status::InvalidData);
+    }
+    SetLastError(afterError);
+}
+bool cleanup() noexcept {
+    enabled.store(false, std::memory_order_release);
+    bool ok = true;
+    for(std::size_t i = 0; i < created; ++i) {
+        const auto status = MH_DisableHook(targets[i]);
+        if(status != MH_OK && status != MH_ERROR_DISABLED) ok = false;
+    }
+    // Keep disabled trampolines and the pinned module until process exit: a
+    // native callback can already be forwarding while another thread stops us.
+    // No callback, trampoline or return address can then become unmapped.
+    if(!ok) parked = true;
+    return ok;
+}
+}
+bool startEventTap(std::uint32_t base) noexcept {
+    if(enabled.load() || parked || (initialized && (moduleBase != base || created != targets.size()))) return false;
+    moduleBase = base;
+    if(!initialized) {
+        if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+            reinterpret_cast<LPCWSTR>(&startEventTap), &moduleReference)) return false;
+        const auto init = MH_Initialize();
+        if(init != MH_OK && init != MH_ERROR_ALREADY_INITIALIZED) return false;
+        initialized = true;
+        for(std::size_t i=0;i<targets.size();++i) targets[i]=reinterpret_cast<void*>(address(ClientHandlers[i]));
+        const std::array<void*,ClientHandlers.size()> detours{reinterpret_cast<void*>(&hitHook), reinterpret_cast<void*>(&deathHook),
+            reinterpret_cast<void*>(&receiptHook), reinterpret_cast<void*>(&deserializeHook), reinterpret_cast<void*>(&statHook),
+            reinterpret_cast<void*>(&quantityHook),reinterpret_cast<void*>(&experienceHook),reinterpret_cast<void*>(&itemUpdateHook)};
+        const std::array<void**,ClientHandlers.size()> originals{reinterpret_cast<void**>(&originalHit), reinterpret_cast<void**>(&originalDeath),
+            reinterpret_cast<void**>(&originalReceipt), reinterpret_cast<void**>(&originalDeserialize), reinterpret_cast<void**>(&originalStat),
+            reinterpret_cast<void**>(&originalQuantity),reinterpret_cast<void**>(&originalExperience),reinterpret_cast<void**>(&originalItemUpdate)};
+        for(std::size_t i = 0; i < targets.size(); ++i) {
+            if(MH_CreateHook(targets[i], detours[i], originals[i]) != MH_OK) { cleanup(); return false; }
+            ++created;
+        }
+    }
+    for(auto target : targets) if(MH_QueueEnableHook(target) != MH_OK) { cleanup(); return false; }
+    AcquireSRWLockExclusive(&queueLock); queued = 0; queueStatus = Status::Ok; totalsOwner = 0; ReleaseSRWLockExclusive(&queueLock);
+    enabled.store(true, std::memory_order_release);
+    if(MH_ApplyQueued() != MH_OK) { cleanup(); return false; }
+    return true;
+}
+void stopEventTap() noexcept { if(initialized && !parked) cleanup(); }
+Status drainEventTap(std::uint32_t playerId, std::uint32_t characterId, EventTotals& totals) noexcept {
+    AcquireSRWLockExclusive(&queueLock);
+    auto result = queueStatus;
+    if(result == Status::Ok) {
+        if(totalsOwner != characterId) { totals.reset(playerId); totalsOwner = characterId; }
+        for(std::size_t i = 0; i < queued; ++i) {
+            const auto& event = queue[i];
+            if(event.character != characterId) continue;
+            totals.switchObjectId(event.owner);
+            const bool ok = event.receipt ? totals.receipt(event.itemId, event.quantity) :
+                event.money ? totals.money(event.itemId,event.quantity) :
+                event.inventory ? totals.inventory(event.itemId,event.previousQuantity,event.quantity) :
+                event.experience ? totals.experience(event.xp.amount,event.xp.gain,event.xp.percent) : totals.attack(event.attack);
+            if(!ok) { result = queueStatus = Status::Overflow; break; }
+        }
+        totals.switchObjectId(playerId);
+    }
+    queued = 0;
+    ReleaseSRWLockExclusive(&queueLock);
+    return result;
+}
+}

@@ -1,0 +1,98 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/branding/mint/PNG/Dark/ftools-dark-horizontal-transparent.png">
+  <source media="(prefers-color-scheme: light)" srcset="assets/branding/mint/PNG/Light/ftools-light-horizontal-transparent.png">
+  <img src="assets/branding/mint/PNG/Light/ftools-light-horizontal-transparent.png" width="480" height="150" alt="FTools logo">
+</picture>
+
+# FTools
+
+**Know your damage. Keep track of your farm.**
+
+An in-game Flyff toolkit for damage, experience, loot and farm sessions, with customizable overlays.
+
+[![Release](https://img.shields.io/github/v/release/d3ede/ftools?color=64C8A1&labelColor=19211D)](https://github.com/d3ede/ftools/releases/latest)
+[![Windows](https://img.shields.io/badge/Windows-x86%20client-64C8A1?labelColor=19211D)](https://github.com/d3ede/ftools/releases)
+[![DirectX 9](https://img.shields.io/badge/DirectX-9-64C8A1?labelColor=19211D)](https://github.com/d3ede/ftools/releases)
+[![MIT License](https://img.shields.io/badge/license-MIT-64C8A1?labelColor=19211D)](LICENSE)
+
+**[Releases](https://github.com/d3ede/ftools/releases)** · [Features](#what-ftools-offers) · [Installation](#installation) · [Hotkeys](#hotkeys) · [Updates](#updates-and-recovery) · [Report an issue](https://github.com/d3ede/ftools/issues)
+
+**English** · [Русский](README.ru.md)
+
+</div>
+
+---
+
+## What FTools offers
+
+| | Features |
+| --- | --- |
+| **Damage** | Recent DPS, damage to the tracked mob, hit/miss/critical percentages and incoming combat statistics. Live DPS works independently of farming; session total damage counts only while farming is running. |
+| **Experience & farm** | Latest XP, session Total XP, smoothed XP/hour, next-level ETA, penya and confirmed kills. Pace and ETA update every five seconds after a 30-second warm-up. |
+| **Farm sessions** | Start, pause, resume and finish from the panel. A fixed-width clock has its own pause/resume button. Native sessions checkpoint per character and can resume after a restart; offline time and paused gains are excluded. Finish archives the result. |
+| **Loot & history** | Item totals with client names/icons, confirmed gains and removals in a compact feed, and the latest 100 completed sessions in History. Older records stay in the history file. |
+| **Currency** | Optional penya/perin conversion, compact k/kk/kkk values and exact amounts on hover. Farm Total penya is received income minus wallet debits, including transfers/conversions; it is not a change in total wealth. |
+| **Overlays** | Clock, damage, farm and loot widgets with separate visibility and opacity. Automatic left stacking, collapse/expand, Alt-drag and a placement mode with Save, Cancel and Reset. |
+| **Calculator** | Keyboard input, parentheses, decimals, percentages and normal arithmetic precedence. Expressions remain available while navigating within the same run. |
+| **Appearance & languages** | Compact mint panel, adjustable scale and backgrounds, English by default and Russian. Fonts and branding are embedded; settings save automatically. |
+| **Panel updates** | Check GitHub Releases, download and verify an update, then apply it after the game exits. The previous DLL pair is retained for rollback. Settings, language, history and checkpoints stay in place. |
+
+## Installation
+
+**Requirements:** Windows and the supported **32-bit DirectX 9 Homesickness Flyff client** (`Neuz.exe`). No installer is needed.
+
+1. **Close the game.** Download **`FTools-tN-win32.zip`** from the [latest release](https://github.com/d3ede/ftools/releases/latest).
+2. Extract **`FTools.dll`**, **`version.dll`**, **`INSTALL.txt`**, **`LICENSE`** and the **`licenses/`** folder beside **`Neuz.exe`**. Keep both DLLs from the same release.
+3. Launch the game normally and **enter the world**. FTools waits through login and character selection.
+4. Press **F10** to open the panel. Choose **Start farming** to begin a session, then pause/resume or finish it whenever needed.
+
+**Do not overwrite another tool's `version.dll`.** Keep FENB's `d3d9.dll`, configuration and profiles unchanged. FTools is a separate toolkit. Copying only `FTools.dll` does not enable automatic startup.
+
+Choose **Settings → Language** to change language. Enable or hide widgets under **Overlays**, then use **Arrange overlays** to position them. Changes save automatically. The archive's [INSTALL.txt](INSTALL.txt) contains short English and Russian instructions.
+
+**Manual update:** close the game and replace both FTools DLLs and notices with files from the new release. Keep `%LOCALAPPDATA%/FTools/` intact.
+
+**Uninstalling:** close the game and remove FTools' `FTools.dll` and `version.dll`. Saved data can be kept for later. Leave other tools' files in place.
+
+## Hotkeys
+
+| Shortcut or control | Action |
+| --- | --- |
+| **F10** | Open or close the panel. While arranging overlays, cancel the draft and return to the panel. |
+| **Esc** | Close an update dialog; otherwise close the panel. In placement mode, save positions and return to the panel. |
+| **Alt + drag** | Move an overlay. Hold Alt to interact with overlay details. |
+| **Overlay arrow** | Collapse or expand a widget with an ordinary click. |
+| **Clock pause/play button** | Pause or resume the active farm session with one click, without Alt. |
+| **Enter / =** | Calculate in the calculator. Backspace removes a character/selection; its C button clears the expression. |
+
+**WASD and Space remain available** while the panel is open, except when editing a text or numeric field. Opening the panel alone does not enable overlay dragging.
+
+Placement **Save** and Esc save draft positions; **Cancel** and F10 discard them. The placement toolbar's **Reset positions** still needs Save. **Reset positions** in the main Overlays page immediately saves defaults and restores automatic stacking. **Settings → Reset window size**, or double-clicking the title, restores and centers the panel.
+
+## Updates and recovery
+
+Open **Settings → Updates**, or click the **version at the lower-left of the panel**. Choose **Check for updates**. Enable **Check automatically** for one check when opening the panel during each game run; it is off by default. Downloading always requires your choice.
+
+Choose **Download update** when a newer version is available. FTools checks the archive size, SHA-256 and payload before asking you to exit. Use **Close game to apply**, or exit normally. **Wait for the completion message before launching again.** Updates need Internet access, Windows PowerShell 5.1 or later, and write access to the game folder. Files are replaced only after exit.
+
+**Restore previous version** schedules rollback after exit. Replacement errors restore the saved pair automatically where possible. If interrupted, close the game and follow the [recovery instructions](docs/UPDATES.md#recovery). Do not delete `FTools-update/` while an operation or recovery is pending. Manual updates remain available.
+
+## Compatibility and saved data
+
+FTools currently supports **one verified Homesickness client build**. It checks the executable hash and native handler signatures; changed or unsupported clients are rejected. Native startup, F10 and overlays have been confirmed on that build. Other clients and broader compatibility with FENB have not been verified. Server permission for this implementation has not been established.
+
+FTools reads known client fields and temporarily hooks native event handlers. It does not intercept network traffic, automate gameplay or bypass anti-cheat. A connected DLL remains loaded until game exit.
+
+Settings live in **`%LOCALAPPDATA%/FTools/settings.ini`**. Finished sessions use `history.tsv`; active native sessions use `active-<character-id>.tsv` checkpoints beside it. They save periodically and at manual boundaries. A crash resumes from the last successful snapshot; pace and ETA warm up again. Save failures appear with Retry, and unreadable existing data is preserved.
+
+Client images are read locally and are not distributed. Missing values show a dash. Retained totals after a source gap do not estimate missed events. **XP without bonuses** remains unavailable until the source supplies the necessary bonus information. See [source details](docs/SOURCES.md), [XP limits](docs/EXPERIENCE.md) and [session persistence](docs/SESSIONS.md).
+
+## Building and contributing
+
+FTools uses **C++20**, **Dear ImGui** and **Direct3D 9**. See [BUILD.md](docs/BUILD.md) for pinned dependencies, builds, tests and release packaging. The standalone preview uses synthetic data and is a developer tool, outside the player archive.
+
+FTools is [MIT licensed](LICENSE). Dear ImGui, MinHook and Manrope retain their notices in `licenses/` in every release.
+
+Found a problem? [Open an issue](https://github.com/d3ede/ftools/issues) with your FTools version, client build and steps to reproduce it. Remove character information and personal paths from attached logs or captures.

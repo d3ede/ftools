@@ -1,0 +1,16 @@
+LIBRARY FTools
+EXPORTS
+    FTools_Initialize
+    FTools_Render
+    FTools_BeforeReset
+    FTools_AfterReset
+    FTools_SubmitSnapshot
+    FTools_SubmitTelemetry
+    FTools_SubmitGameplay
+    FTools_ConnectSource
+    FTools_DisconnectSource
+    FTools_AttachToGame
+    FTools_DetachFromGame
+    FTools_ControlSession
+    FTools_GetState
+    FTools_Shutdown

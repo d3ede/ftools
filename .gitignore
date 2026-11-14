@@ -1,0 +1,66 @@
+# Local agent instructions and assistant state (never publish)
+AGENTS.md
+AGENTS.override.md
+.agents/
+.codex/
+.private/
+
+# Toolchains, dependency caches and build output
+.tools/
+/build/
+/build-*/
+/out/
+/dist/
+/cmake-build-*/
+CMakeUserPresets.json
+node_modules/
+*.exe
+*.dll
+*.obj
+*.o
+*.pdb
+*.ilk
+*.lib
+*.a
+
+# Local captures, downloaded archives and rollback backups
+/artifacts/
+*.zip
+*.log
+*.bak
+*.dmp
+*.7z
+*.tar
+*.gz
+/captures/
+/FTools-update/
+*.ftools-tmp
+settings.ini
+history.tsv
+active-*.tsv
+game-assets.path
+
+# Environment variables and private credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+secrets.json
+
+# Temporary files and editor/OS state
+*.tmp
+*.tmp.*
+*.swp
+*.swo
+.idea/
+.vscode/
+.vs/
+*.user
+*.suo
+.DS_Store
+Thumbs.db
+Desktop.ini

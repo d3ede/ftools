@@ -1,0 +1,1436 @@
+#include "ui.hpp"
+#include "layout.hpp"
+#include "version.hpp"
+#include "currency.hpp"
+#include <imgui_internal.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <ctime>
+
+namespace ftools {
+namespace {
+constexpr ImU32 Mint = IM_COL32(163, 237, 211, 255);
+constexpr ImU32 White = IM_COL32(231, 237, 235, 255);
+constexpr ImU32 Muted = IM_COL32(157, 171, 164, 255);
+constexpr ImU32 DamageInk = IM_COL32(246, 137, 126, 255);
+constexpr ImU32 DpsInk = IM_COL32(245, 177, 112, 255);
+constexpr ImU32 IncomingInk = IM_COL32(241, 119, 119, 255);
+constexpr ImU32 CriticalInk = IM_COL32(241, 205, 122, 255);
+constexpr ImU32 Border = IM_COL32(58, 72, 65, 255);
+constexpr const char* Dash = "—";
+float S = 1;
+const char* T(const Settings& s, Text text) { return tr(s.language, text); }
+ImU32 color(ImU32 value, float alpha = 1) {
+    auto c = ImGui::ColorConvertU32ToFloat4(value);
+    c.w *= alpha * ImGui::GetStyle().Alpha;
+    return ImGui::ColorConvertFloat4ToU32(c);
+}
+void text(ImDrawList* d, ImVec2 p, const char* label, float size = 16, ImU32 ink = White) {
+    d->AddText(ImGui::GetFont(), size*S, p, color(ink), label);
+}
+void hint(const char* label) {
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{10*S,8*S});
+        ImGui::BeginTooltip();
+        ImGui::PushTextWrapPos(310*S);
+        ImGui::TextUnformatted(label);
+        ImGui::PopTextWrapPos();
+        ImGui::EndTooltip();
+        ImGui::PopStyleVar();
+    }
+}
+bool button(const char* id, const char* label, ImVec2 size, bool accent = false) {
+    ImGui::PushID(id);
+    if (accent) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.14f,.27f,.21f,1));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.19f,.35f,.28f,1));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.73f,.95f,.85f,1));
+    }
+    const auto stableLabel=std::string(label)+"###control";
+    bool hit = ImGui::Button(stableLabel.c_str(), size);
+    if (accent) ImGui::PopStyleColor(3);
+    ImGui::PopID();
+    return hit;
+}
+std::string number(double value, bool compact = false, Language language = Language::English) {
+    char b[64];
+    if (compact && value >= 1000000000) std::snprintf(b, sizeof b, "%.2f%s", value/1000000000,tr(language,Text::Billion));
+    else if (compact && value >= 1000000) std::snprintf(b, sizeof b, "%.2f%s", value/1000000,tr(language,Text::Million));
+    else if (compact && value >= 1000) std::snprintf(b, sizeof b, "%.2f%s", value/1000,tr(language,Text::Thousand));
+    else std::snprintf(b, sizeof b, "%.0f", value);
+    return b;
+}
+std::string duration(double seconds) {
+    const auto t = static_cast<unsigned long long>(std::clamp(seconds, 0., 359999.));
+    char b[40];
+    std::snprintf(b,sizeof b,"%02llu:%02llu:%02llu",t/3600,(t/60)%60,t%60);
+    return b;
+}
+double dps(const UiState& u) { return u.liveCombat.view().dps; }
+double xpHour(const UiState& u) { return u.statistics.view().experiencePerHour; }
+bool known(const UiState& u,uint32_t field) { return u.hasData && (u.knownFields&field)==field; }
+bool liveKnown(const UiState& u,uint32_t fields) {return u.liveAvailable && (u.liveFields&fields)==fields;}
+std::string retained(bool available,uint32_t knownFields,uint32_t field,double amount,const std::string& formatted) {
+    if(!available) return Dash;
+    const bool complete=(knownFields&field)==field;
+    return complete || amount>0 ? formatted : Dash;
+}
+std::string retained(const UiState& u,uint32_t field,double amount,const std::string& formatted) {
+    return retained(u.hasData,u.knownFields,field,amount,formatted);
+}
+enum class SessionIcon { Play, Pause, Stop };
+bool sessionButton(const char* id,const char* label,ImVec2 size,SessionIcon icon,bool accent=false) {
+    const bool pressed=button(id,"",size,accent);
+    const auto low=ImGui::GetItemRectMin(), high=ImGui::GetItemRectMax();
+    const float symbol=10*S, gap=7*S, padding=10*S;
+    const auto measured=ImGui::CalcTextSize(label);
+    const float room=std::max(0.f,high.x-low.x-2*padding-symbol-gap);
+    const float font=ImGui::GetFontSize()*std::min(1.f,room/std::max(1.f,measured.x));
+    const bool showLabel=font>=10*S;
+    const auto labelSize=showLabel ? ImGui::GetFont()->CalcTextSizeA(font,10000,0,label) : ImVec2{};
+    const float group=symbol+(showLabel ? gap+labelSize.x : 0);
+    const float x=low.x+(high.x-low.x-group)*.5f, y=(low.y+high.y)*.5f;
+    auto* draw=ImGui::GetWindowDrawList();
+    const auto ink=color(accent ? Mint : White);
+    if(icon==SessionIcon::Pause) {
+        draw->AddRectFilled({x,y-symbol*.5f},{x+3*S,y+symbol*.5f},ink);
+        draw->AddRectFilled({x+7*S,y-symbol*.5f},{x+symbol,y+symbol*.5f},ink);
+    } else if(icon==SessionIcon::Stop) draw->AddRectFilled({x,y-symbol*.5f},{x+symbol,y+symbol*.5f},ink);
+    else draw->AddTriangleFilled({x,y-symbol*.6f},{x+symbol,y},{x,y+symbol*.6f},ink);
+    if(showLabel) draw->AddText(ImGui::GetFont(),font,{x+symbol+gap,y-labelSize.y*.5f},ink,label);
+    hint(label);
+    return pressed;
+}
+void sessionControls(const Settings& s,UiState& u,bool compact=false) {
+    const float available=std::max(1.f,ImGui::GetContentRegionAvail().x);
+    const float height=(compact ? 28.f : 32.f)*S;
+    if(u.farm.phase()==FarmPhase::Idle) {
+        const char* label=T(s,Text::StartFarm);
+        const float width=std::min(available,std::max((compact ? 112.f : 135.f)*S,ImGui::CalcTextSize(label).x+41*S));
+        if(sessionButton("start-farm",label,{width,height},SessionIcon::Play,true)) u.sessionCommand=FTOOLS_SESSION_START;
+    } else {
+        const bool paused=u.farm.phase()==FarmPhase::Paused;
+        // Reserve the longest translated state so pausing does not resize the pair.
+        const float label=std::max({ImGui::CalcTextSize(T(s,Text::Pause)).x,
+            ImGui::CalcTextSize(T(s,Text::Resume)).x,ImGui::CalcTextSize(T(s,Text::FinishFarm)).x});
+        const float desired=std::max((compact ? 112.f : 135.f)*S,label+41*S);
+        const float width=std::min(available,desired);
+        const bool sideBySide=width*2+ImGui::GetStyle().ItemSpacing.x<=available;
+        if(sessionButton("pause-farm",T(s,paused ? Text::Resume : Text::Pause),{width,height},paused ? SessionIcon::Play : SessionIcon::Pause))
+            u.sessionCommand=paused ? FTOOLS_SESSION_RESUME : FTOOLS_SESSION_PAUSE;
+        if(sideBySide) ImGui::SameLine();
+        if(sessionButton("finish-farm",T(s,Text::FinishFarm),{width,height},SessionIcon::Stop)) u.sessionCommand=FTOOLS_SESSION_STOP;
+    }
+}
+std::string percentage(double value,bool available) {
+    if(!available) return Dash;
+    char b[32]; std::snprintf(b,sizeof b,"%.1f %%",value);
+    return b;
+}
+std::string netPenya(uint64_t received,uint64_t spent) {
+    return std::string(received>=spent ? "" : "−")+grouped(received>=spent ? received-spent : spent-received);
+}
+std::string eta(const Settings& s,const UiState& u) {
+    const auto& view=u.statistics.view();
+    if(!u.hasData || !liveKnown(u,FTOOLS_HAS_EXPERIENCE|FTOOLS_HAS_LEVEL_TARGET) || view.etaState==EtaState::Unknown) return Dash;
+    if(view.etaState==EtaState::Learning) return T(s,Text::Estimating);
+    if(view.etaState==EtaState::Idle) return T(s,Text::NoPace);
+    if(view.etaSeconds>=86400) return "~ "+number(std::ceil(view.etaSeconds/86400))+" "+T(s,Text::Days);
+    return "~ "+duration(view.etaSeconds);
+}
+void section(const char* label) {
+    auto p=ImGui::GetCursorScreenPos();
+    const float width=std::max(0.f,ImGui::GetContentRegionAvail().x-12*S);
+    text(ImGui::GetWindowDrawList(),p,label,16,Muted);
+    ImGui::GetWindowDrawList()->AddLine({p.x,p.y+25*S},{p.x+width,p.y+25*S},color(Border,.65f));
+    ImGui::Dummy({width,35*S});
+}
+void row(const char* label, const char* value, ImU32 ink=White) {
+    auto p=ImGui::GetCursorScreenPos();
+    auto* d=ImGui::GetWindowDrawList();
+    const float width=std::max(0.f,ImGui::GetContentRegionAvail().x-12*S);
+    auto labelSize=ImGui::GetFont()->CalcTextSizeA(16*S,10000,0,label);
+    float valueFont=18*S;
+    auto valueSize=ImGui::GetFont()->CalcTextSizeA(valueFont,10000,0,value);
+    const bool stacked=labelSize.x+valueSize.x+16*S>width;
+    if(valueSize.x>width) {
+        valueFont=std::max(12*S,valueFont*width/valueSize.x);
+        valueSize=ImGui::GetFont()->CalcTextSizeA(valueFont,10000,0,value);
+    }
+    text(d,p,label,16,Muted);
+    d->AddText(ImGui::GetFont(),valueFont,{p.x+std::max(0.f,width-valueSize.x),p.y+(stacked ? 23*S : -S)},color(std::strcmp(value,Dash)==0 ? Muted : ink),value);
+    ImGui::Dummy({width,(stacked ? 48.f : 29.f)*S});
+}
+bool toggle(const Settings& s, const char* id, Text label, bool& value, Text tooltip = Text::Count) {
+    ImGui::PushID(id);
+    const auto stableLabel=std::string(T(s,label))+"###toggle";
+    bool changed = ImGui::Checkbox(stableLabel.c_str(), &value);
+    if(tooltip != Text::Count) hint(T(s,tooltip));
+    ImGui::PopID();
+    return changed;
+}
+void hudText(ImDrawList* d, ImVec2 p, const char* value, float size, ImU32 ink=White) {
+    d->AddText(ImGui::GetFont(),size*S,{p.x+S,p.y+S},color(IM_COL32(0,0,0,210)),value);
+    text(d,p,value,size,ink);
+}
+void lootCoinIcon(ImDrawList* draw,ImVec2 p,float alpha,float size);
+void currencyIcon(ImDrawList* d, ImVec2 p, bool perin, const UiState& u,bool coins=false,float digitSize=14) {
+    auto texture=perin ? u.perinIcon : coins ? u.lootPenyaIcon : u.penyaIcon;
+    if(texture) {
+        ImVec2 extent{16*S,16*S};
+        if(!perin && !coins) {
+            // The native bag is 19x20. Center it on the visible digit bounds,
+            // keeping the same fixed currency column at every UI scale.
+            extent={13*S*19/20,13*S};
+            const auto* digit=ImGui::GetFont()->GetFontBaked(digitSize*S)->FindGlyph('0');
+            p.x=std::round(p.x+(16*S-extent.x)*.5f);
+            p.y=std::round(p.y+(digit->Y0+digit->Y1-extent.y)*.5f);
+        }
+        d->AddImage(texture,p,{p.x+extent.x,p.y+extent.y},{0,0},{1,1},color(IM_COL32_WHITE));
+    }
+    else if(coins && !perin) lootCoinIcon(d,p,1,16*S);
+    else {
+        // Original vector fallback, not a redistributed game texture.
+        d->AddCircleFilled({p.x+8*S,p.y+8*S},7*S,color(IM_COL32(174,123,40,255)),16);
+        d->AddCircle({p.x+8*S,p.y+8*S},5.1f*S,color(IM_COL32(248,211,116,255)),16,1.3f*S);
+        if(perin) {
+            d->AddLine({p.x+5*S,p.y+4*S},{p.x+5*S,p.y+12*S},color(IM_COL32(255,233,162,255)),1.4f*S);
+            d->AddLine({p.x+5*S,p.y+4*S},{p.x+10*S,p.y+4*S},color(IM_COL32(255,233,162,255)),1.4f*S);
+        }
+    }
+}
+void money(ImDrawList* d,float right,float y,uint64_t amount,const Settings& s,const UiState& u,bool plus,ImU32 ink=IM_COL32(241,205,122,255),bool minus=false,bool coins=false,float fontSize=14) {
+    const auto value=splitCurrency(amount);
+    const bool converted=s.convertCurrency && value.perin>0;
+    auto penya=compactCurrency(converted ? value.penya : amount);
+    auto perin=converted ? compactCurrency(value.perin) : std::string();
+    auto measure=[fontSize](const std::string& v) { return ImGui::GetFont()->CalcTextSizeA(fontSize*S,10000,0,v.c_str()).x; };
+    if(plus) (converted ? perin : penya).insert(0,minus ? "−" : "+");
+    // Fixed icon columns: changing digit counts only moves the text's left edge.
+    const float penyaIconX=right-16*S;
+    hudText(d,{penyaIconX-6*S-measure(penya),y},penya.c_str(),fontSize,ink);
+    currencyIcon(d,{penyaIconX,y},false,u,coins,fontSize);
+    if(converted) {
+        const float perinIconX=right-50*S-measure("99.99kk");
+        hudText(d,{perinIconX-6*S-measure(perin),y},perin.c_str(),fontSize,ink);
+        currencyIcon(d,{perinIconX,y},true,u,false,fontSize);
+    }
+}
+void moneyRow(const Settings& s,const UiState& u) {
+    if(!u.hasData || (!known(u,FarmMoney|FarmMoneySpent) && !u.snapshot.penya && !u.farm.totals().penyaSpent)) { row(T(s,Text::TotalPenya),Dash); return; }
+    auto p=ImGui::GetCursorScreenPos();
+    const float width=ImGui::GetContentRegionAvail().x;
+    text(ImGui::GetWindowDrawList(),p,T(s,Text::TotalPenya),16,Muted);
+    const auto spent=u.farm.totals().penyaSpent;
+    const bool loss=spent>u.snapshot.penya;
+    money(ImGui::GetWindowDrawList(),p.x+width-8*S,p.y-S,loss ? spent-u.snapshot.penya : u.snapshot.penya-spent,s,u,loss,
+        loss ? IncomingInk : White,loss,false,18);
+    ImGui::Dummy({width,29*S});
+    hint(T(s,Text::WalletDebitsHint));
+}
+float timerChipWidth(const Settings& s,const UiState& u);
+std::string xpPercentage(double percent) {
+    char value[64]; std::snprintf(value,sizeof value,percent>0 && percent<.01 ? "%.4f %%" : "%.2f %%",percent);
+    return value;
+}
+std::string latestXp(const UiState& u) {
+    const auto& xp=u.lastExperience;
+    if(!xp.available) return Dash;
+    const auto sign=xp.gain ? "+" : "−";
+    if(xp.percentKnown && std::isfinite(xp.percent) && xp.percent>=.0001) {
+        return std::string(sign)+xpPercentage(xp.percent);
+    }
+    return std::string(sign)+grouped(xp.amount);
+}
+void manualLeft(Settings& s,const UiState& u) {
+    if(!s.autoLeft) return;
+    if(s.damage.visible) { s.damage.x=u.effectiveLeft[0].x; s.damage.y=u.effectiveLeft[0].y; }
+    if(s.experience.visible) { s.experience.x=u.effectiveLeft[1].x; s.experience.y=u.effectiveLeft[1].y; }
+    if(s.timer.visible) { s.timer.x=u.effectiveTimer.x; s.timer.y=u.effectiveTimer.y; }
+    s.autoLeft=false;
+    if(farmFollowsDamage(s,u.stackTolerance)) s.experience.y=std::min(1.f,s.experience.y+u.damageReduction);
+}
+void resetPlacement(const Settings& s,UiState& u) {
+    u.placement.reset();
+    u.placement.move(0,u.autoLayout.positions[0]);
+    u.placement.move(1,u.autoLayout.positions[1]);
+    {
+        auto point=u.autoLayout.positions[2]; point.x+=timerChipWidth(s,u)/(2*ImGui::GetIO().DisplaySize.x);
+        u.placement.move(3,point);
+    }
+}
+void beginPlacement(const Settings& s,UiState& u) {
+    if(!u.placement.begin(s)) return;
+    if(s.damage.visible) u.placement.move(0,u.effectiveLeft[0]);
+    if(s.experience.visible) u.placement.move(1,u.effectiveLeft[1]);
+    if(s.autoLeft && s.timer.visible) u.placement.move(3,u.effectiveTimer);
+}
+void overlay(Settings& s, UiState& u, OverlaySettings& o, bool damage, float dt) {
+    const int index = damage ? 0 : 1;
+    const bool arranging=u.placement.active();
+    u.overlays[index] = {};
+    u.overlayControls[index] = {};
+    if(!damage) u.farmDetailsControl={};
+    if(!o.visible && !arranging) return;
+    if(!arranging && o.opacity<=0) return;
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    auto& expansion = damage ? u.damageExpand : u.experienceExpand;
+    expansion = approach(expansion,o.expanded ? 1.f : 0.f,dt,s.animations);
+    float width = std::min(286*S,display.x-16);
+    float height = (29+(damage ? 161 : 161+48*u.farmDetailsFade)*expansion)*S;
+    height = std::min(height,display.y-16);
+    const bool automatic=s.autoLeft && !arranging;
+    if(automatic) {
+        height=std::min(height,u.autoLayout.heights[index]);
+        if(height<29*S) return;
+    }
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha,ImGui::GetStyle().Alpha*(arranging ? std::max(.5f,o.opacity) : o.opacity));
+    u.placement.constrain(index,display.x,display.y,width,height);
+    auto desired=u.placement.position(index,o);
+    if(!damage && !arranging && !automatic && farmFollowsDamage(s,u.stackTolerance)) {
+        const float gap=std::max(8*S,(s.experience.y-s.damage.y)*display.y-190*S);
+        desired.y=(u.overlays[0].max.y+gap)/display.y;
+    }
+    const auto coordinates=automatic ? u.autoLayout.positions[index] : fitOverlayPosition(desired,display.x,display.y,width,height);
+    u.effectiveLeft[index]=coordinates;
+    ImVec2 position{coordinates.x*display.x,coordinates.y*display.y};
+    ImGui::SetNextWindowPos(position);
+    ImGui::SetNextWindowSize({width,height});
+    ImGui::SetNextWindowBgAlpha(0);
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
+        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoScrollbar |
+        ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus;
+    // Passive bodies must not obstruct another widget's arrow. A small, always
+    // hit-testable control window is drawn separately after all overlay bodies.
+    if(!u.interactive && !u.overlayMouseCapture) flags |= ImGuiWindowFlags_NoInputs;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{0,0});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize,0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize,{0,0});
+    ImGui::Begin(damage ? "###damage-overlay" : "###experience-overlay",nullptr,flags);
+    // A held drag must not survive Save/Cancel/Escape into normal Alt-dragging.
+    ImGui::PushID(arranging ? "placement" : "normal");
+    auto* d = ImGui::GetWindowDrawList();
+    auto p = ImGui::GetWindowPos();
+    u.overlays[index] = {p,{p.x+width,p.y+height}};
+    if(arranging) {
+        const bool hovered=ImGui::IsWindowHovered();
+        d->AddRectFilled(p,{p.x+width,p.y+height},color(IM_COL32(16,27,22,80)));
+        d->AddRect({p.x+.5f,p.y+.5f},{p.x+width-.5f,p.y+height-.5f},color(Mint,hovered ? .9f : .45f));
+    }
+    // Background alpha is independent of text and icons. Placement adds a frame.
+    d->AddRectFilled(p,{p.x+width,p.y+29*S},color(IM_COL32(15,21,19,255),arranging ? std::max(.45f,s.opacity) : s.opacity));
+    d->AddRectFilled({p.x,p.y+29*S},{p.x+width,p.y+height},color(IM_COL32(15,21,19,255),s.bodyOpacity));
+    d->AddRectFilled(p,{p.x+2*S,p.y+29*S},color(Mint,.8f));
+    hudText(d,{p.x+11*S,p.y+7*S},T(s,damage ? Text::Damage : Text::Farm),14);
+    ImGui::SetCursorPos({3*S,0});
+    ImGui::BeginDisabled(!u.interactive);
+    ImGui::InvisibleButton("drag",{width-(arranging ? 6.f : damage ? 34.f : 63.f)*S,arranging ? height : 29*S});
+    if(u.interactive && ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) {
+        auto delta = ImGui::GetIO().MouseDelta;
+        const auto moved=fitOverlayPosition({(p.x+delta.x)/display.x,(p.y+delta.y)/display.y},display.x,display.y,width,height);
+        if(arranging) u.placement.move(index,moved);
+        else {
+            manualLeft(s,u); o.x=moved.x; o.y=moved.y;
+            if(!damage && farmFollowsDamage(s,u.stackTolerance)) o.y=std::min(1.f,o.y+u.damageReduction);
+            u.changed=true;
+        }
+    }
+    ImGui::EndDisabled();
+    hint(T(s,arranging ? Text::PlacementHint : Text::MoveHint));
+    if(!arranging) {
+        u.overlayControls[index]={{p.x+width-29*S,p.y},{p.x+width,p.y+29*S}};
+        if(!damage && o.expanded) {
+            u.farmDetailsControl={{p.x+width-58*S,p.y},{p.x+width-29*S,p.y+29*S}};
+            for(int offset:{-4,0,4}) d->AddCircleFilled({p.x+width-44*S+offset*S,p.y+14*S},S,color(u.farmDetails ? Mint : Muted));
+        }
+    }
+    const float cy = p.y+14*S, cx = p.x+width-15*S;
+    float dir = 1-2*expansion;
+    if(arranging) {
+        for(int x:{-2,2}) for(int y:{-3,3}) d->AddCircleFilled({cx+x*S,cy+y*S},S,color(Mint));
+    } else {
+        d->AddLine({cx-4*S,cy-2*S*dir},{cx,cy+2*S*dir},color(Mint),1.6f*S);
+        d->AddLine({cx,cy+2*S*dir},{cx+4*S,cy-2*S*dir},color(Mint),1.6f*S);
+    }
+    auto hudRow=[&](Text label,const std::string& value,float rowIndex,ImU32 ink=White) {
+        float y=p.y+(39+rowIndex*24)*S;
+        hudText(d,{p.x+10*S,y},T(s,label),14);
+        auto measured=ImGui::GetFont()->CalcTextSizeA(14*S,10000,0,value.c_str());
+        hudText(d,{p.x+width-10*S-measured.x,y},value.c_str(),14,value==Dash ? Muted : ink);
+    };
+    d->PushClipRect({p.x,p.y+29*S},{p.x+width,p.y+height},true);
+    if(damage) {
+        const auto& recent=u.liveCombat.view();
+        hudRow(Text::Dps,liveKnown(u,FarmDamage) ? number(dps(u),true,s.language) : Dash,0,DpsInk);
+        hudRow(Text::Damage,u.mobDamageKnown ? compactCurrency(u.mobDamage) : Dash,1,DamageInk);
+        ImGui::SetCursorPos({10*S,60*S}); ImGui::Dummy({width-20*S,24*S}); hint(T(s,Text::MobDamageHint));
+        hudRow(Text::OverlayTotalDamage,retained(u,FarmDamage,u.snapshot.damage,number(u.snapshot.damage,true,s.language)),2,DamageInk);
+        hudRow(Text::HitRate,percentage(recent.hitPercent,recent.accuracyAvailable),3,Mint);
+        hudRow(Text::MissRate,percentage(recent.missPercent,recent.accuracyAvailable),4,IncomingInk);
+        hudRow(Text::Critical,percentage(recent.criticalPercent,recent.criticalAvailable),5,CriticalInk);
+    } else {
+        hudRow(Text::Xp,latestXp(u),0,u.lastExperience.gain ? IM_COL32(104,204,242,255) : IM_COL32(239,145,145,255));
+        ImGui::SetCursorPos({10*S,36*S}); ImGui::Dummy({width-20*S,24*S}); hint(T(s,Text::LatestXpHint));
+        const bool percentTotal=known(u,FarmXpPercent) || u.snapshot.experiencePercent>0;
+        auto total=percentTotal ?
+            retained(u,FarmXpPercent,u.snapshot.experiencePercent,xpPercentage(u.snapshot.experiencePercent)) :
+            retained(u,FarmExperience,u.snapshot.experience,number(u.snapshot.experience));
+        hudRow(Text::TotalExperience,total,1,IM_COL32(166,203,235,255));
+        ImGui::SetCursorPos({10*S,60*S}); ImGui::Dummy({width-20*S,24*S});
+        const auto rawTotal=known(u,FarmExperience) || (u.hasData && u.snapshot.experience>0) ? number(u.snapshot.experience) : std::string(Dash);
+        hint((std::string(T(s,Text::TotalExperience))+": "+rawTotal).c_str());
+        constexpr float shift=24;
+        hudText(d,{p.x+10*S,p.y+(63+shift)*S},T(s,Text::Coins),14);
+        if(u.lastPenya.available) money(d,p.x+width-10*S,p.y+(63+shift)*S,u.lastPenya.amount,s,u,true,
+            u.lastPenya.gain ? IM_COL32(72,230,125,255) : IM_COL32(239,145,145,255),!u.lastPenya.gain,true);
+        else hudRow(Text::Coins,Dash,2);
+        ImGui::SetCursorPos({10*S,(60+shift)*S}); ImGui::Dummy({width-20*S,24*S});
+        hint((std::string(T(s,Text::LatestPenyaHint))+"\n"+(u.lastPenya.available ? std::string(u.lastPenya.gain ? "+" : "−")+grouped(u.lastPenya.amount) : Dash)).c_str());
+        hudText(d,{p.x+10*S,p.y+(87+shift)*S},T(s,Text::TotalPenya),14);
+        const auto spent=u.farm.totals().penyaSpent;
+        if(u.hasData && (known(u,FarmMoney|FarmMoneySpent) || u.snapshot.penya || spent)) {
+            const bool loss=spent>u.snapshot.penya;
+            money(d,p.x+width-10*S,p.y+(87+shift)*S,loss ? spent-u.snapshot.penya : u.snapshot.penya-spent,s,u,loss,
+                loss ? IM_COL32(239,145,145,255) : IM_COL32(241,205,122,255),loss,false);
+        } else hudRow(Text::TotalPenya,Dash,3);
+        ImGui::SetCursorPos({10*S,(84+shift)*S}); ImGui::Dummy({width-20*S,24*S});
+        hint((std::string(T(s,Text::WalletDebitsHint))+"\n"+netPenya(u.snapshot.penya,spent)).c_str());
+        hudRow(Text::KilledMobs,retained(u,FarmKills,u.killedMobs,grouped(u.killedMobs)),4);
+        hudRow(Text::NextLevel,eta(s,u),5,Mint);
+        if(u.farmDetailsFade>.02f) {
+            ImGui::PushStyleVar(ImGuiStyleVar_Alpha,ImGui::GetStyle().Alpha*u.farmDetailsFade);
+            hudRow(Text::ExperienceWithoutBonuses,Dash,6);
+            ImGui::SetCursorPos({10*S,180*S}); ImGui::Dummy({width-20*S,24*S});
+            hint(T(s,Text::ExperienceBonusesUnknown));
+            hudRow(Text::PenyaHour,u.hasData && liveKnown(u,FarmMoney) ? "≈ "+number(u.statistics.view().penyaPerHour,true,s.language) : Dash,7);
+            ImGui::PopStyleVar();
+        }
+    }
+    d->PopClipRect();
+    if(arranging && !o.visible) {
+        const char* status=T(s,Text::Hidden);
+        auto statusSize=ImGui::GetFont()->CalcTextSizeA(10*S,10000,0,status);
+        hudText(d,{p.x+width-(damage || !o.expanded ? 38 : 67)*S-statusSize.x,p.y+9*S},status,10,Muted);
+    }
+    ImGui::PopID();
+    ImGui::End();
+    ImGui::PopStyleVar(5);
+}
+std::string timerText(const UiState& u) {
+    return duration(u.farm.seconds());
+}
+struct TimerMetrics { float digit=0,colon=0; float width() const {return digit*6+colon*2;} };
+TimerMetrics timerMetrics(float size) {
+    auto* font=ImGui::GetFont()->GetFontBaked(size);
+    TimerMetrics result;
+    for(char c='0';c<='9';++c) result.digit=std::max(result.digit,font->FindGlyph(c)->AdvanceX);
+    result.colon=font->FindGlyph(':')->AdvanceX;
+    return result;
+}
+float timerChipWidth(const Settings& s,const UiState& u) {
+    float width=68*S+timerMetrics(18*S).width(); // fixed clock/time chip + gap + square session control
+    if(u.placement.active() && !s.timer.visible) width+=ImGui::GetFont()->CalcTextSizeA(10*S,10000,0,T(s,Text::Hidden)).x+6*S;
+    return std::min(width,ImGui::GetIO().DisplaySize.x-16);
+}
+void timerOverlay(Settings& s,UiState& u) {
+    auto& o=s.timer; const bool arranging=u.placement.active();
+    u.overlays[3]={}; u.overlayControls[3]={};
+    if((!o.visible || o.opacity<=0 || (u.farm.phase()==FarmPhase::Idle && u.farm.seconds()==0)) && !arranging) return;
+    const auto display=ImGui::GetIO().DisplaySize;
+    const float width=timerChipWidth(s,u);
+    const float scale=std::min(S,width/(68+timerMetrics(18*S).width()/S));
+    float height=std::min(28*scale,display.y-16);
+    const bool automatic=s.autoLeft && !arranging;
+    if(automatic) { height=std::min(height,u.autoLayout.heights[2]); if(height<24*S) return; }
+    u.placement.constrain(3,display.x,display.y,width,height,OverlayAnchor::TopCenter);
+    const auto point=automatic ? OverlayPosition{u.autoLayout.positions[2].x+width/(2*display.x),u.autoLayout.positions[2].y} :
+        fitOverlayPosition(u.placement.position(3,o),display.x,display.y,width,height,OverlayAnchor::TopCenter);
+    u.effectiveTimer=point;
+    const ImVec2 p{point.x*display.x-width*.5f,point.y*display.y};
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha,ImGui::GetStyle().Alpha*(arranging ? std::max(.5f,o.opacity) : o.opacity));
+    ImGui::SetNextWindowPos(p); ImGui::SetNextWindowSize({width,height}); ImGui::SetNextWindowBgAlpha(0);
+    auto flags=ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoMove|
+        ImGuiWindowFlags_NoNav|ImGuiWindowFlags_NoScrollbar|ImGuiWindowFlags_NoScrollWithMouse|ImGuiWindowFlags_NoFocusOnAppearing|ImGuiWindowFlags_NoBringToFrontOnFocus;
+    if(!u.interactive) flags|=ImGuiWindowFlags_NoInputs;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{0,0});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize,0); ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize,{0,0});
+    ImGui::Begin("###timer-overlay",nullptr,flags); ImGui::PushID(arranging ? "placement" : "normal");
+    auto* draw=ImGui::GetWindowDrawList(); u.overlays[3]={p,{p.x+width,p.y+height}};
+    const float gap=4*scale,side=height,chip=width-gap-side;
+    const Rect control{{p.x+width-side,p.y},{p.x+width,p.y+height}};
+    draw->AddRectFilled(p,{p.x+chip,p.y+height},color(IM_COL32(18,25,22,255),arranging ? std::max(.4f,s.opacity*.72f) : s.opacity*.72f),4*scale);
+    draw->AddRect(p,{p.x+chip,p.y+height},color(arranging ? Mint : Border,arranging ? .5f : .2f),4*scale);
+    const ImVec2 clock{std::round(p.x+14*scale),std::round(p.y+height*.5f)};
+    draw->AddCircle(clock,5.5f*scale,color(Muted),18,1.1f*scale);
+    draw->AddLine(clock,{clock.x,clock.y-3*scale},color(Muted),1.1f*scale);
+    draw->AddLine(clock,{clock.x+2.5f*scale,clock.y+scale},color(Muted),1.1f*scale);
+    const auto value=timerText(u);
+    auto* baked=ImGui::GetFont()->GetFontBaked(18*scale);
+    const auto metrics=timerMetrics(18*scale);
+    float x=p.x+27*scale;
+    for(char c:value) {
+        const auto glyph=*baked->FindGlyph(c);
+        const float slot=c==':' ? metrics.colon : metrics.digit;
+        const char label[]{c,0};
+        const ImVec2 at{std::round(x+(slot-glyph.X1-glyph.X0)*.5f),std::round(clock.y-(glyph.Y0+glyph.Y1)*.5f)};
+        draw->AddText(ImGui::GetFont(),18*scale,{at.x+scale,at.y+scale},color(IM_COL32(0,0,0,180)),label);
+        draw->AddText(ImGui::GetFont(),18*scale,at,color(u.farm.phase()==FarmPhase::Running ? White : Muted),label);
+        x+=slot;
+    }
+    if(arranging && !o.visible) hudText(draw,{x+6*scale,clock.y-7*scale},T(s,Text::Hidden),10*scale/S,Muted);
+    const bool running=u.farm.phase()==FarmPhase::Running,paused=u.farm.phase()==FarmPhase::Paused;
+    const bool enabled=(running || paused) && !arranging;
+    const bool hovered=enabled && ImGui::IsMouseHoveringRect(control.min,control.max);
+    draw->AddRectFilled(control.min,control.max,color(IM_COL32(32,49,40,255),enabled ? (hovered ? .98f : .9f) : .4f),4*scale);
+    draw->AddRect(control.min,control.max,color(Border,enabled ? .7f : .3f),4*scale);
+    const auto ink=color(enabled ? Mint : Muted,enabled ? 1.f : .4f);
+    const float cx=std::round((control.min.x+control.max.x)*.5f),cy=clock.y;
+    if(paused) draw->AddTriangleFilled({cx-3*scale,cy-5*scale},{cx+5*scale,cy},{cx-3*scale,cy+5*scale},ink);
+    else if(running) {
+        const float bar=std::max(1.f,std::round(2*scale)),left=std::round(cx-3*scale),top=std::round(cy-4*scale);
+        draw->AddRectFilled({left,top},{left+bar,top+8*scale},ink);
+        draw->AddRectFilled({left+4*scale,top},{left+4*scale+bar,top+8*scale},ink);
+    } else draw->AddRectFilled({cx-3*scale,cy-3*scale},{cx+3*scale,cy+3*scale},ink);
+    if(enabled) u.overlayControls[3]=control;
+    ImGui::SetCursorPos({0,0}); ImGui::InvisibleButton("drag",{width,height});
+    if(u.interactive && ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) {
+        const auto delta=ImGui::GetIO().MouseDelta;
+        const auto moved=fitOverlayPosition({point.x+delta.x/display.x,point.y+delta.y/display.y},display.x,display.y,width,height,OverlayAnchor::TopCenter);
+        if(arranging) u.placement.move(3,moved);
+        else { manualLeft(s,u); o.x=moved.x; o.y=moved.y; u.changed=true; }
+    }
+    hint(T(s,arranging ? Text::PlacementHint : Text::TimerHint));
+    ImGui::PopID(); ImGui::End(); ImGui::PopStyleVar(5);
+    if(enabled) {
+        ImGui::SetNextWindowPos(control.min);ImGui::SetNextWindowSize({side,side});
+        ImGui::PushStyleVar(ImGuiStyleVar_Alpha,ImGui::GetStyle().Alpha*o.opacity);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{0,0});
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize,0);ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize,{0,0});
+        ImGui::Begin("###timer-session-control",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoSavedSettings|
+            ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoNav|ImGuiWindowFlags_NoBackground|ImGuiWindowFlags_NoScrollbar|
+            ImGuiWindowFlags_NoScrollWithMouse|ImGuiWindowFlags_NoFocusOnAppearing|ImGuiWindowFlags_NoBringToFrontOnFocus);
+        ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+        if(ImGui::InvisibleButton("session",{side,side})) u.sessionCommand=paused ? FTOOLS_SESSION_RESUME : FTOOLS_SESSION_PAUSE;
+        hint(T(s,paused ? Text::Resume : Text::Pause));
+        ImGui::End();ImGui::PopStyleVar(4);
+    }
+}
+const UiState::ItemVisual* itemVisual(const UiState& u,uint64_t id) {
+    for(size_t i=0;i<u.itemVisualCount;++i) if(u.itemVisuals[i].itemId==id) return &u.itemVisuals[i];
+    return nullptr;
+}
+std::string itemName(const Settings& s,const UiState& u,uint64_t id,const std::array<char,128>& fallback) {
+    if(const auto* visual=itemVisual(u,id);visual && validLootName(visual->name) && visual->name[0] && !assetFilename(visual->name.data())) return visual->name.data();
+    if(validLootName(fallback) && fallback[0] && !assetFilename(fallback.data())) return fallback.data();
+    return std::string(T(s,Text::ItemUnknown))+std::to_string(id);
+}
+void itemIcon(ImDrawList* draw,ImVec2 p,float size,ImTextureID texture,float alpha=1) {
+    if(texture) draw->AddImage(texture,p,{p.x+size,p.y+size},{0,0},{1,1},color(IM_COL32_WHITE,alpha));
+    else {
+        draw->AddRect({p.x+3*S,p.y+3*S},{p.x+size-3*S,p.y+size-3*S},color(Muted,alpha*.65f));
+        draw->AddLine({p.x+3*S,p.y+3*S},{p.x+size-3*S,p.y+size-3*S},color(Muted,alpha*.4f));
+    }
+}
+void lootCoinIcon(ImDrawList* draw,ImVec2 p,float alpha,float size) {
+    // Original, compact coin stacks; Farm keeps the client's currency artwork.
+    const float S=size/24;
+    auto stack=[&](float x,float y,int count) {
+        for(int i=0;i<count;++i) {
+            const ImVec2 center{p.x+x*S,p.y+(y-i*2.6f)*S};
+            draw->AddEllipseFilled({center.x,center.y+2*S},{5*S,2.1f*S},color(IM_COL32(137,80,19,255),alpha),0,16);
+            draw->AddRectFilled({center.x-5*S,center.y},{center.x+5*S,center.y+2*S},color(IM_COL32(209,144,38,255),alpha));
+            draw->AddEllipseFilled(center,{5*S,2.1f*S},color(IM_COL32(255,213,95,255),alpha),0,16);
+            draw->AddEllipse(center,{3.3f*S,1.3f*S},color(IM_COL32(184,119,25,255),alpha),0,16,.7f*S);
+        }
+    };
+    stack(7,16,2); stack(15,13,3); stack(18,19,1);
+}
+std::string clippedLabel(const std::string& label,float width,float font) {
+    if(width<=0) return {};
+    if(ImGui::GetFont()->CalcTextSizeA(font,10000,0,label.c_str()).x<=width) return label;
+    const float dots=ImGui::GetFont()->CalcTextSizeA(font,10000,0,"…").x;
+    if(width<=dots) return {};
+    const char* end=label.c_str();
+    ImGui::GetFont()->CalcTextSizeA(font,width-dots,0,label.c_str(),nullptr,&end);
+    return std::string(label.c_str(),end)+"…";
+}
+void lootOverlay(Settings& s,UiState& u,float dt) {
+    auto& o=s.loot;
+    const bool arranging=u.placement.active();
+    u.overlays[2]={};
+    u.overlayControls[2]={};
+    if(!o.visible && !arranging) return;
+    if(!arranging && o.opacity<=0) return;
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha,ImGui::GetStyle().Alpha*(arranging ? std::max(.5f,o.opacity) : o.opacity));
+    const auto display=ImGui::GetIO().DisplaySize;
+    const float width=std::min(286*S,display.x-16),rowHeight=32*S,headerHeight=29*S;
+    const float maxHeight=std::min(headerHeight+(o.expanded ? 9 : 5)*rowHeight,display.y-16);
+    const size_t slots=static_cast<size_t>(std::max(0.f,std::floor((maxHeight-headerHeight)/rowHeight)));
+    const size_t count=std::min(slots,u.lootFeed.size());
+    auto desired=u.placement.position(2,o);
+    // Default anchor leaves room for the client's bottom-right menu button.
+    if(desired.x==1 && desired.y==1) {
+        desired.x=(display.x-32*S)/display.x;
+        if(arranging) u.placement.move(2,desired);
+    }
+    u.placement.constrain(2,display.x,display.y,width,maxHeight,OverlayAnchor::BottomRight);
+    const auto anchor=fitOverlayPosition(arranging ? u.placement.position(2,o) : desired,display.x,display.y,width,maxHeight,OverlayAnchor::BottomRight);
+    const float height=arranging ? maxHeight : headerHeight+count*rowHeight;
+    ImVec2 position{anchor.x*display.x-width,anchor.y*display.y-height};
+    const ImVec2 header{position.x,anchor.y*display.y-headerHeight};
+    const Rect control{{header.x+width-29*S,header.y},{header.x+width,header.y+headerHeight}};
+    ImGuiWindowFlags flags=ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoMove|
+        ImGuiWindowFlags_NoNav|ImGuiWindowFlags_NoScrollbar|ImGuiWindowFlags_NoScrollWithMouse|ImGuiWindowFlags_NoFocusOnAppearing|ImGuiWindowFlags_NoBringToFrontOnFocus;
+    if(!u.interactive && !u.overlayMouseCapture) flags|=ImGuiWindowFlags_NoInputs;
+    ImGui::SetNextWindowPos(position); ImGui::SetNextWindowSize({width,height}); ImGui::SetNextWindowBgAlpha(0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{0,0});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize,0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,0);
+    ImGui::Begin("###loot-overlay",nullptr,flags);
+    ImGui::PushID(arranging ? "placement" : "normal");
+    auto* draw=ImGui::GetWindowDrawList();
+    u.overlays[2]={position,{position.x+width,position.y+height}};
+    if(!arranging) u.overlayControls[2]=control;
+    if(arranging) {
+        draw->AddRectFilled(position,{position.x+width,position.y+height},color(IM_COL32(16,27,22,80)));
+        draw->AddRect(position,{position.x+width,position.y+height},color(Mint,ImGui::IsWindowHovered() ? .9f : .45f));
+    }
+    draw->AddRectFilled(header,{header.x+width,header.y+headerHeight},color(IM_COL32(15,21,19,255),arranging ? std::max(.45f,s.opacity) : s.opacity));
+    draw->AddRectFilled(position,{position.x+width,header.y},color(IM_COL32(15,21,19,255),s.bodyOpacity));
+    draw->AddRectFilled(header,{header.x+2*S,header.y+headerHeight},color(Mint,.8f));
+    hudText(draw,{header.x+11*S,header.y+7*S},T(s,Text::Loot),14);
+    if(arranging && !o.visible) hudText(draw,{header.x+width-74*S,header.y+9*S},T(s,Text::Hidden),10,Muted);
+    ImGui::SetCursorScreenPos(arranging ? ImVec2{position.x+3*S,position.y} : ImVec2{header.x+3*S,header.y});
+    ImGui::BeginDisabled(!u.interactive);
+    ImGui::InvisibleButton("drag",{width-(arranging ? 6.f : 34.f)*S,arranging ? height : headerHeight});
+    if(u.interactive && ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) {
+        const auto delta=ImGui::GetIO().MouseDelta;
+        const auto moved=fitOverlayPosition({anchor.x+delta.x/display.x,anchor.y+delta.y/display.y},display.x,display.y,width,maxHeight,OverlayAnchor::BottomRight);
+        if(arranging) u.placement.move(2,moved);
+        else { o.x=moved.x; o.y=moved.y; u.changed=true; }
+    }
+    hint(T(s,arranging ? Text::PlacementHint : Text::FeedHint));
+    ImGui::EndDisabled();
+    const float cx=header.x+width-15*S,cy=header.y+14*S;
+    if(arranging) {
+        for(int x:{-2,2}) for(int y:{-3,3}) draw->AddCircleFilled({cx+x*S,cy+y*S},S,color(Mint));
+    } else {
+        const float direction=o.expanded ? 1.f : -1.f;
+        draw->AddLine({cx-4*S,cy-2*S*direction},{cx,cy+2*S*direction},color(Mint),1.6f*S);
+        draw->AddLine({cx,cy+2*S*direction},{cx+4*S,cy-2*S*direction},color(Mint),1.6f*S);
+    }
+    if(!count && arranging) hudText(draw,{position.x+11*S,header.y-27*S},T(s,u.feedError ? Text::FeedError : Text::FeedEmpty),14,Muted);
+    draw->PushClipRect(position,{position.x+width,header.y},true);
+    for(size_t i=0;i<count;++i) {
+        const auto index=u.lootFeed.size()-count+i;
+        const auto& entry=u.lootFeed[index]; const auto& change=entry.change;
+        auto& motion=u.lootMotion[entry.token%u.lootMotion.size()];
+        const float target=(count-i)*rowHeight;
+        if(motion.token!=entry.token) motion={entry.token,target-8*S};
+        motion.offset=approach(motion.offset,target,dt,s.animations);
+        const float y=header.y-motion.offset;
+        const float alpha=u.lootFeed.alpha(index,s.animations);
+        const auto ink=change.gain ? IM_COL32(139,228,175,255) : IM_COL32(239,145,145,255);
+        const bool coins=change.kind==LootChangeKind::Penya;
+        const auto name=coins ? std::string(T(s,Text::Coins)) : itemName(s,u,change.itemId,change.name);
+        const auto* visual=coins ? nullptr : itemVisual(u,change.itemId);
+        const auto icon=coins ? u.lootPenyaIcon : visual ? visual->icon : ImTextureID{};
+        if(coins && icon) itemIcon(draw,{position.x+10*S,y+5*S},20*S,icon,alpha);
+        else if(coins) lootCoinIcon(draw,{position.x+8*S,y+3*S},alpha,24*S);
+        else itemIcon(draw,{position.x+8*S,y+3*S},24*S,icon,alpha);
+        const auto amount=std::string(change.gain ? "+" : "−")+grouped(change.amount);
+        const float amountWidth=ImGui::GetFont()->CalcTextSizeA(14*S,10000,0,amount.c_str()).x;
+        const auto label=clippedLabel(name,width-54*S-amountWidth,14*S);
+        draw->AddText(ImGui::GetFont(),14*S,{position.x+39*S,y+7*S},color(White,alpha),label.c_str());
+        draw->AddText(ImGui::GetFont(),14*S,{position.x+width-10*S-amountWidth,y+7*S},color(ink,alpha),amount.c_str());
+        ImGui::SetCursorScreenPos({position.x+3*S,y}); ImGui::Dummy({width-6*S,rowHeight});
+        hint((name+"  "+amount).c_str());
+    }
+    draw->PopClipRect(); ImGui::PopID(); ImGui::End(); ImGui::PopStyleVar(4);
+}
+void overlayControls(const Settings& s,UiState& u,OverlaySettings& overlay,int index,bool details=false) {
+    const auto& area=details ? u.farmDetailsControl : u.overlayControls[index];
+    if(u.placement.active() || area.max.x<=area.min.x || area.max.y<=area.min.y) return;
+    // Keep this window's input flags stable between frames so the very first
+    // pointer-down is handled, including when move/down arrive in one frame.
+    const auto id=details ? std::string("###farm-details-control") : std::string("###overlay-control-")+std::to_string(index);
+    ImGui::SetNextWindowPos(area.min); ImGui::SetNextWindowSize({area.max.x-area.min.x,area.max.y-area.min.y});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{0,0});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize,0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize,{0,0});
+    ImGui::Begin(id.c_str(),nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoSavedSettings|
+        ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoNav|ImGuiWindowFlags_NoBackground|
+        ImGuiWindowFlags_NoScrollbar|ImGuiWindowFlags_NoScrollWithMouse|ImGuiWindowFlags_NoFocusOnAppearing|
+        ImGuiWindowFlags_NoBringToFrontOnFocus);
+    // Bodies can move forward in ImGui's display order after Alt interaction.
+    // Keep their small controls above them without changing keyboard focus.
+    ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+    if(ImGui::InvisibleButton("expand",{area.max.x-area.min.x,area.max.y-area.min.y})) {
+        if(details) u.farmDetails=!u.farmDetails;
+        else { overlay.expanded=!overlay.expanded; u.changed=true; }
+    }
+    hint(T(s,details ? (u.farmDetails ? Text::HideFarmDetails : Text::ShowFarmDetails) : (overlay.expanded ? Text::Collapse : Text::Expand)));
+    ImGui::End(); ImGui::PopStyleVar(3);
+}
+
+template<class Left,class Right>
+void columns(const char* id,Left left,Right right) {
+    const bool split=ImGui::GetContentRegionAvail().x>=540*S;
+    if(ImGui::BeginTable(id,split ? 2 : 1,ImGuiTableFlags_SizingStretchSame|ImGuiTableFlags_NoSavedSettings)) {
+        ImGui::TableNextColumn(); left();
+        ImGui::TableNextColumn(); right();
+        ImGui::EndTable();
+    }
+}
+std::string countRatio(uint64_t count,uint64_t attempts,bool hasCount,bool hasAttempts) {
+    if(!hasCount) return Dash;
+    auto value=grouped(count);
+    if(hasAttempts && attempts) value+="  ("+percentage(100.*static_cast<double>(count)/attempts,true)+")";
+    return value;
+}
+void incomingRows(const Settings& s,uint32_t fields,uint64_t damage,uint64_t hits,uint64_t attempts,uint64_t dodges,uint64_t blocks) {
+    auto has=[&](uint32_t field) { return (fields&field)==field; };
+    row(T(s,Text::IncomingDamage),has(FarmIncomingDamage) ? grouped(damage).c_str() : Dash,IncomingInk);
+    row(T(s,Text::IncomingHits),has(FarmIncomingHits) ? grouped(hits).c_str() : Dash);
+    row(T(s,Text::IncomingAttempts),has(FarmIncomingAttempts) ? grouped(attempts).c_str() : Dash);
+    row(T(s,Text::Dodges),countRatio(dodges,attempts,has(FarmDodges),has(FarmIncomingAttempts)).c_str());
+    row(T(s,Text::Blocks),countRatio(blocks,attempts,has(FarmBlocks),has(FarmIncomingAttempts)).c_str());
+}
+void lootTable(const Settings& s,const UiState& u,uint32_t fields,const std::array<FarmLootItem,128>& items,uint32_t count) {
+    if(!(fields&FarmLoot) && !count) {
+        ImGui::TextDisabled("%s",T(s,Text::NoData));
+        return;
+    }
+    if(!count) { ImGui::TextDisabled("%s",T(s,Text::NoLoot)); return; }
+    if(ImGui::BeginTable("loot-items",2,ImGuiTableFlags_BordersInnerH|ImGuiTableFlags_SizingStretchProp|ImGuiTableFlags_NoSavedSettings)) {
+        ImGui::TableSetupColumn(T(s,Text::Item),ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn(T(s,Text::Quantity),ImGuiTableColumnFlags_WidthFixed,132*S);
+        ImGui::TableHeadersRow();
+        for(uint32_t i=0;i<std::min(count,static_cast<uint32_t>(items.size()));++i) {
+            const auto& item=items[i];
+            ImGui::TableNextRow(0,29*S); ImGui::TableNextColumn();
+            const auto name=itemName(s,u,item.itemId,item.name);
+            const auto* visual=itemVisual(u,item.itemId);
+            itemIcon(ImGui::GetWindowDrawList(),ImGui::GetCursorScreenPos(),24*S,visual ? visual->icon : ImTextureID{});
+            ImGui::Dummy({24*S,24*S}); ImGui::SameLine(0,7*S);
+            ImGui::TextWrapped("%s",name.c_str());
+            const auto id="#"+std::to_string(item.itemId); hint(id.c_str());
+            ImGui::TableNextColumn();
+            const auto quantity=grouped(item.quantity);
+            const float available=ImGui::GetContentRegionAvail().x;
+            const float measured=ImGui::CalcTextSize(quantity.c_str()).x;
+            const float font=18*S*std::min(1.f,available/std::max(1.f,measured));
+            auto p=ImGui::GetCursorScreenPos();
+            p.x+=std::max(0.f,available-std::min(measured,available));
+            ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(),font,p,color(White),quantity.c_str());
+            ImGui::Dummy({available,22*S}); hint(quantity.c_str());
+        }
+        ImGui::EndTable();
+    }
+}
+void overview(const Settings& s,const UiState& u) {
+    columns("overview-top",[&] {
+        section(T(s,Text::Experience));
+        row(T(s,Text::ExperienceHour),u.hasData && liveKnown(u,FarmExperience) ? number(xpHour(u),true,s.language).c_str() : Dash);
+        row(T(s,Text::Received),retained(u,FarmExperience,u.snapshot.experience,number(u.snapshot.experience,true,s.language)).c_str());
+        row(T(s,Text::NextLevel),eta(s,u).c_str()); hint(T(s,Text::EtaHint));
+    },[&] {
+        section(T(s,Text::FarmShort));
+        row(T(s,Text::KilledMobs),retained(u,FarmKills,u.killedMobs,grouped(u.killedMobs)).c_str());
+        moneyRow(s,u);
+        row(T(s,Text::PenyaHour),u.hasData && liveKnown(u,FarmMoney) ? number(u.statistics.view().penyaPerHour,true,s.language).c_str() : Dash);
+    });
+    ImGui::Dummy({0,12*S});
+    columns("overview-bottom",[&] {
+        section(T(s,Text::Damage));
+        row(T(s,Text::Dps),liveKnown(u,FarmDamage) ? number(dps(u),true,s.language).c_str() : Dash,DpsInk);
+        row(T(s,Text::TotalDamage),retained(u,FarmDamage,u.snapshot.damage,number(u.snapshot.damage,true,s.language)).c_str(),DamageInk);
+        row(T(s,Text::IncomingDamage),known(u,FarmIncomingDamage) ? grouped(u.farm.totals().incomingDamage).c_str() : Dash,IncomingInk);
+    },[&] {
+        section(T(s,Text::Loot));
+        const auto& total=u.farm.totals();
+        lootTable(s,u,total.knownFields,total.loot,total.lootItems);
+    });
+}
+void damagePage(const Settings& s,const UiState& u) {
+    columns("combat-columns",[&] {
+        section(T(s,Text::Outgoing));
+        row(T(s,Text::TotalDamage),retained(u,FarmDamage,u.snapshot.damage,number(u.snapshot.damage,true,s.language)).c_str(),DamageInk);
+        row(T(s,Text::Hits),retained(u,FarmHits,u.snapshot.hits,grouped(u.snapshot.hits)).c_str());
+        row(T(s,Text::PeakHit),retained(u,FarmPeak,u.farm.totals().peakHit,number(u.farm.totals().peakHit)).c_str(),CriticalInk);
+        ImGui::Dummy({0,12*S});
+        section(T(s,Text::RecentCombat)); hint(T(s,Text::RecentHint));
+        row(T(s,Text::Dps),liveKnown(u,FarmDamage) ? number(dps(u),true,s.language).c_str() : Dash,DpsInk);
+        const auto& recent=u.liveCombat.view();
+        row(T(s,Text::HitRate),percentage(recent.hitPercent,recent.accuracyAvailable).c_str(),Mint);
+        row(T(s,Text::MissRate),percentage(recent.missPercent,recent.accuracyAvailable).c_str(),IncomingInk);
+        row(T(s,Text::Critical),percentage(recent.criticalPercent,recent.criticalAvailable).c_str(),CriticalInk); hint(T(s,Text::CriticalHint));
+    },[&] {
+        section(T(s,Text::Incoming)); hint(T(s,Text::IncomingHint));
+        const auto& total=u.farm.totals();
+        incomingRows(s,total.knownFields,total.incomingDamage,total.incomingHits,total.incomingAttempts,total.dodges,total.blocks);
+    });
+}
+void experiencePage(const Settings& s,const UiState& u) {
+    row(T(s,Text::ExperienceHour),u.hasData && liveKnown(u,FarmExperience) ? number(xpHour(u),true,s.language).c_str() : Dash);
+    row(T(s,Text::Received),retained(u,FarmExperience,u.snapshot.experience,number(u.snapshot.experience)).c_str());
+    row(T(s,Text::NextLevel),eta(s,u).c_str()); hint(T(s,Text::EtaHint));
+    row(T(s,Text::Progress),known(u,FarmProgress) ? percentage(u.snapshot.levelProgress*100,true).c_str() : Dash);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,{0,0});
+    ImGui::ProgressBar(known(u,FarmProgress) ? static_cast<float>(u.snapshot.levelProgress) : 0,{-1,4*S},"");
+    ImGui::PopStyleVar();
+    ImGui::Dummy({0,15*S});
+    section(T(s,Text::Rewards));
+    moneyRow(s,u);
+}
+void lootPage(const Settings& s,const UiState& u) {
+    const auto& total=u.farm.totals();
+    lootTable(s,u,total.knownFields,total.loot,total.lootItems);
+}
+void historyPage(const Settings& s,UiState& u) {
+    if(u.historyError) {
+        ImGui::TextWrapped("%s",T(s,Text::HistoryError));
+        if(button("retry-history",T(s,Text::Retry),{130*S,32*S})) u.retryHistory=true;
+        ImGui::Spacing();
+    }
+    if(u.history.empty()) { ImGui::TextDisabled("%s",T(s,Text::NoHistory)); return; }
+    size_t visible=0;
+    for(auto record=u.history.rbegin();record!=u.history.rend() && visible<HistoryLimit;++record,++visible) {
+        char date[64]{};
+        const auto seconds=record->startedMs/1000;
+        if(seconds<=static_cast<uint64_t>(std::numeric_limits<std::time_t>::max())) {
+            const auto time=static_cast<std::time_t>(seconds);
+            if(const auto* local=std::localtime(&time))
+                std::strftime(date,sizeof date,s.language==Language::Russian ? "%d.%m.%Y %H:%M" : "%Y-%m-%d %H:%M",local);
+        }
+        const auto title=std::string(*date ? date : Dash)+"  ·  "+duration(record->activeSeconds)+
+            "###farm-"+std::to_string(record->startedMs)+"-"+std::to_string(record->endedMs);
+        ImGui::PushID(title.c_str());
+        if(ImGui::CollapsingHeader(title.c_str(),record==u.history.rbegin() ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
+            const auto fields=record->capabilities;
+            row(T(s,Text::Stopwatch),duration(record->activeSeconds).c_str());
+            const bool saved=(fields&FarmDataAvailable)!=0;
+            row(T(s,Text::Received),retained(saved,fields,FarmExperience,record->experience,number(record->experience,true,s.language)).c_str());
+            row(T(s,Text::TotalDamage),retained(saved,fields,FarmDamage,record->damage,number(record->damage,true,s.language)).c_str(),DamageInk);
+            row(T(s,Text::TotalPenya),retained(saved,fields,FarmMoney|FarmMoneySpent,record->penya || record->penyaSpent,netPenya(record->penya,record->penyaSpent)).c_str());
+            hint(T(s,Text::WalletDebitsHint));
+            row(T(s,Text::KilledMobs),retained(saved,fields,FarmKills,record->killedMobs,grouped(record->killedMobs)).c_str());
+            row(T(s,Text::PeakHit),retained(saved,fields,FarmPeak,record->peakHit,number(record->peakHit)).c_str(),CriticalInk);
+            section(T(s,Text::Incoming)); hint(T(s,Text::IncomingHint));
+            incomingRows(s,fields,record->incomingDamage,record->incomingHits,record->incomingAttempts,record->dodges,record->blocks);
+            section(T(s,Text::Loot));
+            lootTable(s,u,fields,record->loot,record->lootItems);
+        }
+        ImGui::PopID();
+    }
+}
+void overlayOption(const Settings& s,UiState& u,const char* id,Text label,OverlaySettings& overlay,Text tooltip) {
+    const float right=ImGui::GetWindowPos().x+ImGui::GetWindowContentRegionMax().x;
+    u.changed|=toggle(s,id,label,overlay.visible,tooltip);
+    const float slider=128*S;
+    if(ImGui::GetItemRectMax().x+12*S+slider<=right) ImGui::SameLine(ImGui::GetWindowContentRegionMax().x-slider);
+    ImGui::SetNextItemWidth(std::min(slider,ImGui::GetContentRegionAvail().x));
+    float percent=overlay.opacity*100;
+    ImGui::PushID(id);
+    if(ImGui::SliderFloat("###widget-opacity",&percent,0,100,"%.0f %%")) { overlay.opacity=percent*.01f; u.changed=true; }
+    hint(T(s,Text::WidgetOpacityHint)); ImGui::PopID(); ImGui::Spacing();
+}
+void overlayPage(Settings& s, UiState& u) {
+    overlayOption(s,u,"damage-visible",Text::OverlayDamage,s.damage,Text::OverlayHint);
+    overlayOption(s,u,"xp-visible",Text::OverlayExperience,s.experience,Text::OverlayHint);
+    overlayOption(s,u,"loot-visible",Text::OverlayLoot,s.loot,Text::FeedHint);
+    overlayOption(s,u,"timer-visible",Text::OverlayTimer,s.timer,Text::OverlayHint);
+    bool automatic=s.autoLeft;
+    if(toggle(s,"auto-left",Text::AutoLeft,automatic,Text::AutoLeftHint)) {
+        if(!automatic) manualLeft(s,u); else s.autoLeft=true;
+        u.changed=true;
+    }
+    ImGui::Spacing(); ImGui::Spacing();
+    if(button("arrange",T(s,Text::EditOverlays),{std::min(245*S,ImGui::GetContentRegionAvail().x),34*S},true)) beginPlacement(s,u);
+    ImGui::Spacing();
+    ImGui::TextColored(ImVec4(.54f,.66f,.61f,1),"%s",T(s,Text::MoveHint));
+    ImGui::Spacing();
+    if(button("positions",T(s,Text::ResetPositions),{std::min(245*S,ImGui::GetContentRegionAvail().x),32*S})) {
+        const Settings defaults;
+        auto reset=[](OverlaySettings& widget,const OverlaySettings& base){widget.x=base.x;widget.y=base.y;};
+        reset(s.damage,defaults.damage); reset(s.experience,defaults.experience);
+        reset(s.loot,defaults.loot); reset(s.timer,defaults.timer);
+        s.autoLeft=defaults.autoLeft; u.changed=true; u.saveSettingsNow=true;
+    }
+    hint(T(s,Text::ResetPositionsNowHint));
+    section(T(s,Text::Appearance));
+    ImGui::TextUnformatted(T(s,Text::Background));
+    ImGui::SetNextItemWidth(-1);
+    u.changed |= ImGui::SliderFloat("###opacity",&s.opacity,0,1,"%.2f");
+    hint(T(s,Text::OpacityHint));
+    ImGui::Spacing();
+    ImGui::TextUnformatted(T(s,Text::StatsBackground));
+    ImGui::SetNextItemWidth(-1);
+    u.changed |= ImGui::SliderFloat("###body-opacity",&s.bodyOpacity,0,1,"%.2f");
+    hint(T(s,Text::StatsBackgroundHint));
+    ImGui::Spacing();
+    u.changed |= toggle(s,"convert-currency",Text::ConvertCurrency,s.convertCurrency,Text::ConvertHint);
+}
+void settingsPage(Settings& s, UiState& u) {
+    section(T(s,Text::Interface));
+    ImGui::TextUnformatted(T(s,Text::LanguageLabel));
+    ImGui::SetNextItemWidth(std::min(220*S,ImGui::GetContentRegionAvail().x));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{10*S,8*S});
+    if(ImGui::BeginCombo("###language",T(s,s.language==Language::English ? Text::English : Text::Russian),ImGuiComboFlags_HeightSmall)) {
+        if(ImGui::Selectable("English",s.language==Language::English)) { s.language=Language::English; u.changed=true; }
+        if(ImGui::Selectable("Русский",s.language==Language::Russian)) { s.language=Language::Russian; u.changed=true; }
+        ImGui::EndCombo();
+    }
+    ImGui::PopStyleVar();
+    ImGui::Spacing(); ImGui::Spacing();
+    ImGui::TextUnformatted(T(s,Text::Scale));
+    ImGui::SetNextItemWidth(-1);
+    u.changed |= ImGui::SliderFloat("###scale",&s.scale,.8f,1.4f,"%.2f");
+    ImGui::Spacing();
+    if(button("window-size",T(s,Text::ResetWindowSize),{std::min(260*S,ImGui::GetContentRegionAvail().x),30*S})) u.restoreMenuSize=true;
+    hint(T(s,Text::ResetWindowSizeHint));
+    ImGui::Spacing(); ImGui::Spacing();
+    u.changed |= toggle(s,"animate",Text::Animation,s.animations,Text::AnimationHint);
+    ImGui::Spacing();
+    u.changed |= toggle(s,"cursor",Text::Cursor,s.cursor,Text::CursorHint);
+    ImGui::Spacing(); ImGui::Spacing();
+    section(T(s,Text::Updates));
+    u.changed |= toggle(s,"automatic-updates",Text::AutomaticUpdates,s.automaticUpdates,Text::AutomaticUpdatesHint);
+    ImGui::Spacing();
+    if(button("open-updates",T(s,Text::OpenUpdates),{std::min(260*S,ImGui::GetContentRegionAvail().x),30*S})) u.openUpdates=true;
+    hint(T(s,Text::UpdateCheckOnlyHint));
+}
+void updateDialog(const Settings& s,UiState& u) {
+    const bool ready=u.update.state==UpdateState::Ready || u.update.state==UpdateState::RollbackReady;
+    const auto notice=(ready ? "ready-" : "available-")+u.update.release.version;
+    if(u.menu && !u.placement.active() && (ready || u.update.state==UpdateState::Available) && u.notifiedUpdate!=notice) {
+        u.notifiedUpdate=notice; u.openUpdates=true;
+    }
+    if(u.openUpdates && u.menu && !u.placement.active()) {
+        ImGui::OpenPopup("###ftools-updates"); u.openUpdates=false;
+    }
+    const auto display=ImGui::GetIO().DisplaySize;
+    const float width=std::min(460*S,display.x-24);
+    ImGui::SetNextWindowPos({display.x*.5f,display.y*.5f},ImGuiCond_Always,{.5f,.5f});
+    ImGui::SetNextWindowSize({width,0});
+    ImGui::SetNextWindowSizeConstraints({width,0},{width,display.y-24});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{22*S,18*S});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,{8*S,10*S});
+    ImGui::PushFont(nullptr,16*S);
+    const auto title=std::string(T(s,Text::Updates))+"###ftools-updates";
+    if(ImGui::BeginPopupModal(title.c_str(),nullptr,ImGuiWindowFlags_NoTitleBar|ImGuiWindowFlags_NoMove|
+        ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoSavedSettings)) {
+        if(!u.menu || u.placement.active() || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        const auto origin=ImGui::GetWindowPos();
+        ImGui::GetWindowDrawList()->AddRectFilled(origin,{origin.x+width,origin.y+2*S},color(Mint));
+        if(u.logo) { ImGui::Image(u.logo,{102*S,102*S*500/1600}); ImGui::SameLine(0,18*S); }
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Mint),"%s",T(s,Text::Updates));
+        ImGui::Separator();
+        Text message=Text::UpdateIdle;
+        switch(u.update.state) {
+        case UpdateState::Unconfigured: message=Text::UpdateUnconfigured; break;
+        case UpdateState::Checking: message=Text::UpdateChecking; break;
+        case UpdateState::Current: message=Text::UpdateCurrent; break;
+        case UpdateState::Available: message=Text::UpdateAvailable; break;
+        case UpdateState::Downloading: message=Text::UpdateDownloading; break;
+        case UpdateState::Ready: message=Text::UpdateReady; break;
+        case UpdateState::RollbackReady: message=Text::UpdateRollbackReady; break;
+        case UpdateState::Installing: message=Text::UpdateInstalling; break;
+        case UpdateState::Installed: message=Text::UpdateInstalled; break;
+        case UpdateState::Restored: message=Text::UpdateRestored; break;
+        case UpdateState::Failed:
+            message=u.update.error==UpdateError::Install ? Text::UpdateInstallError : u.update.error==UpdateError::Manifest ? Text::UpdateManifestError :
+                u.update.error==UpdateError::Response ? Text::UpdateResponseError : Text::UpdateNetworkError;
+            break;
+        default: break;
+        }
+        ImGui::TextWrapped("%s",T(s,message));
+        row(T(s,Text::InstalledVersion),Version.data());
+        if(!u.update.release.version.empty()) row(T(s,Text::LatestVersion),u.update.release.version.c_str());
+        const auto& notes=s.language==Language::Russian ? u.update.release.notesRu : u.update.release.notesEn;
+        if(!notes.empty()) {
+            section(T(s,Text::ReleaseNotes));
+            ImGui::BeginChild("release-notes",{0,std::min(100*S,display.y*.2f)},ImGuiChildFlags_None);
+            ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(notes.c_str()); ImGui::PopTextWrapPos();
+            ImGui::EndChild();
+        }
+        ImGui::Separator();
+        ImGui::PushStyleColor(ImGuiCol_Text,ImGui::ColorConvertU32ToFloat4(Muted));
+        ImGui::TextWrapped("%s",T(s,Text::UpdateFoundation));
+        ImGui::PopStyleColor();
+        const bool busy=u.update.state==UpdateState::Checking || u.update.state==UpdateState::Downloading || ready || u.update.state==UpdateState::Installing;
+        const bool saveFailure=u.saveError || u.historyError || u.checkpointError;
+        if(saveFailure) ImGui::TextWrapped("%s",T(s,Text::UpdateSaveFirst));
+        if(u.update.canInstall && u.update.state==UpdateState::Available) {
+            ImGui::BeginDisabled(saveFailure);
+            if(button("download-update",T(s,Text::DownloadUpdate),{-1,32*S},true)) u.installUpdate=true;
+            ImGui::EndDisabled();
+        }
+        if(ready && u.update.canInstall) {
+            ImGui::BeginDisabled(saveFailure);
+            if(button("exit-for-update",T(s,Text::CloseForUpdate),{-1,32*S},true)) u.exitForUpdate=true;
+            ImGui::EndDisabled();
+        }
+        ImGui::BeginDisabled(u.update.state==UpdateState::Unconfigured || busy);
+        if(button("check-updates",T(s,Text::CheckUpdates),{-1,32*S},true)) u.checkUpdates=true;
+        ImGui::EndDisabled();
+        hint(T(s,Text::UpdateCheckOnlyHint));
+        if(u.update.rollback && u.update.canInstall && !busy) {
+            ImGui::BeginDisabled(saveFailure);
+            if(button("rollback-update",T(s,Text::RestoreUpdate),{-1,30*S})) u.rollbackUpdate=true;
+            ImGui::EndDisabled();
+        }
+        if(button("close-updates",T(s,u.update.state==UpdateState::Available ? Text::Later : Text::Close),{-1,30*S})) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    ImGui::PopFont(); ImGui::PopStyleVar(2);
+}
+int calculatorInput(ImGuiInputTextCallbackData* data) {
+    auto& c=*static_cast<Calculator*>(data->UserData);
+    if(data->EventFlag==ImGuiInputTextFlags_CallbackCharFilter) {
+        auto& ch=data->EventChar;
+        if(ch=='=') {c.keyboardEquals=true;return 1;}
+        if(ch==',' ) ch='.';
+        if(ch==0x00d7) ch='*';if(ch==0x00f7) ch='/';if(ch==0x2212) ch='-';
+        return (ch>='0' && ch<='9') || ch=='.' || ch=='+' || ch=='-' || ch=='*' || ch=='/' ||
+            ch=='%' || ch=='(' || ch==')' || ch=='e' || ch=='E' || ch==' ' ? 0 : 1;
+    }
+    if(data->EventFlag==ImGuiInputTextFlags_CallbackEdit) {
+        const auto old=c.expression();
+        if(c.evaluated && data->BufTextLen>static_cast<int>(old.size()) &&
+           std::memcmp(data->Buf,old.data(),old.size())==0) {
+            const char next=data->Buf[old.size()];
+            if((next>='0' && next<='9') || next=='.' || next=='(') data->DeleteChars(0,static_cast<int>(old.size()));
+        }
+        for(int i=0;i<data->BufTextLen;++i) if(calculationOperator(data->Buf[i])) {
+            const auto start=static_cast<int>(precedingCalculationOperator({data->Buf,static_cast<std::size_t>(data->BufTextLen)},i));
+            if(start<i) {data->DeleteChars(start,i-start);i=start;}
+        }
+        c.edited();
+    }
+    if(c.placeCursor) {
+        data->CursorPos=std::clamp(c.cursor,0,data->BufTextLen);
+        data->SelectionStart=data->SelectionEnd=data->CursorPos;c.placeCursor=false;
+    }
+    c.cursor=data->CursorPos;c.selectionStart=data->SelectionStart;c.selectionEnd=data->SelectionEnd;
+    return 0;
+}
+void calculatorPage(const Settings& s,UiState& u) {
+    auto& c=u.calculator;
+    const auto available=ImGui::GetContentRegionAvail();
+    const float width=std::min(420*S,available.x),gap=7*S,displayHeight=84*S;
+    const float keyHeight=std::clamp((available.y-displayHeight-22*S-12*S-gap*5)/6,30*S,48*S);
+    const auto cursor=ImGui::GetCursorScreenPos();
+    const ImVec2 p{cursor.x+std::max(0.f,(available.x-width)*.5f),cursor.y};
+    auto* draw=ImGui::GetWindowDrawList();
+    const ImVec2 displayEnd{p.x+width,p.y+displayHeight};
+    draw->AddRectFilled(p,displayEnd,color(IM_COL32(22,33,28,255)),14*S);
+    draw->AddRect(p,displayEnd,color(Border,.8f),14*S);
+    const auto measured=ImGui::GetFont()->CalcTextSizeA(28*S,10000,0,c.input[0] ? c.input.data() : "0");
+    const float inputSize=std::clamp(28*S*(width-32*S)/std::max(1.f,measured.x),18*S,28*S);
+    const float inputWidth=std::min(width-28*S,std::max(8*S,measured.x*(inputSize/(28*S))+6*S));
+    ImGui::SetCursorScreenPos({p.x+width-14*S-inputWidth,p.y+displayHeight-inputSize-13*S});
+    ImGui::PushStyleColor(ImGuiCol_FrameBg,ImVec4(0,0,0,0));
+    ImGui::PushStyleColor(ImGuiCol_NavCursor,ImVec4(0,0,0,0));
+    ImGui::PushStyleColor(ImGuiCol_Text,ImGui::ColorConvertU32ToFloat4(c.evaluated ? Mint : White));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,{0,0});
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize,0);
+    ImGui::PushFont(nullptr,inputSize);ImGui::SetNextItemWidth(inputWidth);
+    if(measured.x*(inputSize/(28*S))<width-32*S)
+        if(auto* input=ImGui::GetInputTextState(ImGui::GetID("###calculator-expression"))) input->Scroll.x=0;
+    if(!u.calculatorWasOpen || c.focus) {ImGui::SetKeyboardFocusHere();c.focus=false;}
+    const bool enter=ImGui::InputTextWithHint("###calculator-expression","0",c.input.data(),c.input.size(),
+        ImGuiInputTextFlags_EnterReturnsTrue|ImGuiInputTextFlags_CallbackCharFilter|
+        ImGuiInputTextFlags_CallbackEdit|ImGuiInputTextFlags_CallbackAlways,calculatorInput,&c);
+    if(ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsMouseHoveringRect(p,displayEnd) && !ImGui::IsItemHovered()) {
+        c.cursor=c.selectionStart=c.selectionEnd=static_cast<int>(c.expression().size());c.focus=c.placeCursor=true;
+    }
+    ImGui::PopFont();ImGui::PopStyleVar(2);ImGui::PopStyleColor(3);
+    if(enter || c.keyboardEquals) {c.keyboardEquals=false;c.equals();ImGui::ClearActiveID();}
+    const auto preview=calculate(c.expression());
+    if(c.error==CalculationError::None) {
+        std::string detail=c.evaluated ? c.previous : std::string{};
+        if(!c.evaluated && !c.expression().empty() && preview.error==CalculationError::None) {
+            const auto result=calculationNumber(preview.value);
+            if(result!=c.expression()) detail="= "+result;
+        }
+        const auto measure=ImGui::GetFont()->CalcTextSizeA(13*S,10000,0,detail.c_str());
+        draw->PushClipRect({p.x+14*S,p.y+8*S},{p.x+width-14*S,p.y+29*S},true);
+        text(draw,{p.x+width-14*S-measure.x,p.y+10*S},detail.c_str(),13,Muted);draw->PopClipRect();
+    } else {
+        const auto error=c.error==CalculationError::DivisionByZero ? Text::CalculatorDivisionError :
+            c.error==CalculationError::Range ? Text::CalculatorRangeError : c.error==CalculationError::Limit ?
+            Text::CalculatorLimitError : Text::CalculatorExpressionError;
+        ImGui::SetCursorScreenPos({p.x+14*S,p.y+8*S});ImGui::PushFont(nullptr,12*S);
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX()+width-28*S);
+        ImGui::TextColored(ImVec4(.94f,.57f,.57f,1),"%s",T(s,error));
+        ImGui::PopTextWrapPos();ImGui::PopFont();
+    }
+    const float top=p.y+displayHeight+12*S,cell=(width-gap*3)/4;
+    struct Key {const char* id;const char* label;const char* input;};
+    constexpr Key keys[]{
+        {"clear","C",""},{"open","(","("},{"close",")",")"},{"backspace","",""},
+        {"seven","7","7"},{"eight","8","8"},{"nine","9","9"},{"divide","÷","/"},
+        {"four","4","4"},{"five","5","5"},{"six","6","6"},{"multiply","×","*"},
+        {"one","1","1"},{"two","2","2"},{"three","3","3"},{"subtract","−","-"},
+        {"percent","%","%"},{"zero","0","0"},{"decimal",".","."},{"add","+","+"}};
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,6*S);
+    for(unsigned i=0;i<std::size(keys);++i) {
+        const auto& key=keys[i];
+        ImGui::SetCursorScreenPos({p.x+(i%4)*(cell+gap),top+(i/4)*(keyHeight+gap)});
+        const bool action=i<4 || i%4==3 || i==16;
+        ImGui::PushStyleColor(ImGuiCol_Button,action ? ImVec4(.16f,.23f,.20f,1) : ImVec4(.13f,.18f,.16f,1));
+        ImGui::PushStyleColor(ImGuiCol_Text,action ? ImGui::ColorConvertU32ToFloat4(Mint) : ImGui::ColorConvertU32ToFloat4(White));
+        ImGui::PushFont(nullptr,21*S);
+        const bool operation=i>=4 && i%4==3;
+        const bool pressed=button(key.id,operation ? "" : key.label,{cell,keyHeight});
+        ImGui::PopFont();ImGui::PopStyleColor(2);
+        if(operation) {
+            const auto min=ImGui::GetItemRectMin(),max=ImGui::GetItemRectMax();
+            const float cx=(min.x+max.x)*.5f,cy=(min.y+max.y)*.5f,r=5*S;
+            if(i==11) {
+                draw->AddLine({cx-r,cy-r},{cx+r,cy+r},color(Mint),1.7f*S);
+                draw->AddLine({cx-r,cy+r},{cx+r,cy-r},color(Mint),1.7f*S);
+            } else {
+                draw->AddLine({cx-r,cy},{cx+r,cy},color(Mint),1.7f*S);
+                if(i==19) draw->AddLine({cx,cy-r},{cx,cy+r},color(Mint),1.7f*S);
+                if(i==7) {draw->AddCircleFilled({cx,cy-r},1.25f*S,color(Mint));draw->AddCircleFilled({cx,cy+r},1.25f*S,color(Mint));}
+            }
+        }
+        if(i==3) {
+            const auto min=ImGui::GetItemRectMin(),max=ImGui::GetItemRectMax();
+            const float cx=(min.x+max.x)*.5f,cy=(min.y+max.y)*.5f;
+            ImVec2 points[]{{cx-10*S,cy},{cx-4*S,cy-7*S},{cx+10*S,cy-7*S},{cx+10*S,cy+7*S},{cx-4*S,cy+7*S}};
+            draw->AddPolyline(points,5,color(Mint),ImDrawFlags_Closed,1.4f*S);
+            draw->AddLine({cx-2*S,cy-3*S},{cx+4*S,cy+3*S},color(Mint),1.3f*S);
+            draw->AddLine({cx-2*S,cy+3*S},{cx+4*S,cy-3*S},color(Mint),1.3f*S);
+        }
+        if(i==0) hint(T(s,Text::CalculatorClear));
+        else if(i==3) hint(T(s,Text::CalculatorBackspace));
+        else if(i==16) hint(T(s,Text::CalculatorPercent));
+        if(pressed) {if(i==0)c.clear();else if(i==3)c.backspace();else c.insert(key.input);ImGui::ClearActiveID();}
+    }
+    ImGui::SetCursorScreenPos({p.x,top+5*(keyHeight+gap)});ImGui::PushFont(nullptr,23*S);
+    if(button("equals","",{width,keyHeight},true)) {c.equals();ImGui::ClearActiveID();}
+    const auto equalsMin=ImGui::GetItemRectMin(),equalsMax=ImGui::GetItemRectMax();
+    const float eqx=(equalsMin.x+equalsMax.x)*.5f,eqy=(equalsMin.y+equalsMax.y)*.5f;
+    draw->AddLine({eqx-6*S,eqy-2.5f*S},{eqx+6*S,eqy-2.5f*S},color(Mint),1.8f*S);
+    draw->AddLine({eqx-6*S,eqy+2.5f*S},{eqx+6*S,eqy+2.5f*S},color(Mint),1.8f*S);
+    ImGui::PopFont();hint(T(s,Text::CalculatorEquals));ImGui::PopStyleVar();
+}
+void icon(ImDrawList* d, ImVec2 p, int index, ImU32 ink) {
+    const float x=p.x,y=p.y;
+    if(index==0) {
+        for(int i=0;i<4;++i) d->AddRect({x+(i%2)*10*S,y+(i/2)*10*S},{x+(i%2)*10*S+6*S,y+(i/2)*10*S+6*S},ink,1*S,0,1.3f*S);
+    } else if(index==1) {
+        d->AddLine({x,y+16*S},{x+5*S,y+6*S},ink,2*S);
+        d->AddLine({x+5*S,y+6*S},{x+10*S,y+11*S},ink,2*S);
+        d->AddLine({x+10*S,y+11*S},{x+17*S,y},ink,2*S);
+    } else if(index==2) {
+        d->AddCircle({x+8*S,y+8*S},8*S,ink,20,1.5f*S);
+        d->AddLine({x+3*S,y+8*S},{x+8*S,y+3*S},ink,1.5f*S);
+        d->AddLine({x+8*S,y+3*S},{x+13*S,y+8*S},ink,1.5f*S);
+        d->AddLine({x+8*S,y+3*S},{x+8*S,y+14*S},ink,1.5f*S);
+    } else if(index==3) {
+        d->AddRect({x,y},{x+17*S,y+13*S},ink,2*S,0,1.5f*S);
+        d->AddRect({x+7*S,y+6*S},{x+21*S,y+18*S},ink,2*S,0,1.5f*S);
+    } else if(index==4) {
+        for(int i=0;i<3;++i) {
+            float yy=y+(i*7+1)*S,xx=x+(i==1 ? 12 : 5)*S;
+            d->AddLine({x,yy},{x+18*S,yy},ink,1.3f*S);
+            d->AddCircleFilled({xx,yy},2.5f*S,ink);
+        }
+    } else if(index==5) {
+        d->AddCircle({x+8*S,y+8*S},8*S,ink,20,1.4f*S);
+        d->AddLine({x+8*S,y+3*S},{x+8*S,y+8*S},ink,1.5f*S);
+        d->AddLine({x+8*S,y+8*S},{x+12*S,y+10*S},ink,1.5f*S);
+    } else if(index==7) {
+        d->AddRect({x+2*S,y},{x+17*S,y+20*S},ink,2*S,0,1.4f*S);
+        d->AddLine({x+5*S,y+6*S},{x+14*S,y+6*S},ink,1.3f*S);
+        for(int i=0;i<6;++i) d->AddCircleFilled({x+(6+(i%2)*7)*S,y+(11+(i/2)*3)*S},S,ink);
+    } else {
+        d->AddRect({x+1*S,y+4*S},{x+17*S,y+17*S},ink,0,0,1.4f*S);
+        d->AddLine({x+1*S,y+4*S},{x+8*S,y},ink,1.4f*S);
+        d->AddLine({x+8*S,y},{x+17*S,y+4*S},ink,1.4f*S);
+        d->AddLine({x+9*S,y+8*S},{x+9*S,y+15*S},ink,1.4f*S);
+    }
+}
+}
+void style() {
+    auto& s=ImGui::GetStyle();
+    s=ImGuiStyle{};
+    s.WindowRounding=2; s.ChildRounding=0; s.FrameRounding=2; s.PopupRounding=2;
+    s.WindowBorderSize=0; s.FrameBorderSize=0; s.PopupBorderSize=1;
+    s.WindowPadding={16,16}; s.FramePadding={9,4}; s.ItemSpacing={8,3}; s.CellPadding={10,3};
+    s.ScrollbarSize=6; s.GrabMinSize=12; s.GrabRounding=2;
+    s.Colors[ImGuiCol_Text]={.90f,.95f,.93f,1};
+    s.Colors[ImGuiCol_TextDisabled]={.40f,.52f,.47f,1};
+    s.Colors[ImGuiCol_WindowBg]={.115f,.145f,.132f,1};
+    s.Colors[ImGuiCol_ChildBg]={0,0,0,0};
+    s.Colors[ImGuiCol_PopupBg]={.105f,.14f,.12f,.99f};
+    s.Colors[ImGuiCol_Border]={.23f,.28f,.25f,1};
+    s.Colors[ImGuiCol_FrameBg]={.16f,.20f,.18f,1};
+    s.Colors[ImGuiCol_FrameBgHovered]={.15f,.24f,.20f,1};
+    s.Colors[ImGuiCol_FrameBgActive]={.18f,.30f,.24f,1};
+    s.Colors[ImGuiCol_CheckboxSelectedBg]={.13f,.25f,.20f,1};
+    s.Colors[ImGuiCol_Button]={.19f,.24f,.21f,1};
+    s.Colors[ImGuiCol_ButtonHovered]={.18f,.31f,.25f,1};
+    s.Colors[ImGuiCol_ButtonActive]={.24f,.40f,.32f,1};
+    s.Colors[ImGuiCol_Header]={.18f,.23f,.20f,1};
+    s.Colors[ImGuiCol_HeaderHovered]={.20f,.36f,.29f,1};
+    s.Colors[ImGuiCol_HeaderActive]={.25f,.44f,.34f,1};
+    s.Colors[ImGuiCol_CheckMark]={.65f,.93f,.82f,1};
+    s.Colors[ImGuiCol_SliderGrab]={.55f,.82f,.70f,1};
+    s.Colors[ImGuiCol_SliderGrabActive]={.72f,1,.87f,1};
+    s.Colors[ImGuiCol_PlotHistogram]={.55f,.84f,.71f,1};
+    s.Colors[ImGuiCol_ScrollbarBg]={0,0,0,0};
+    s.Colors[ImGuiCol_ScrollbarGrab]={.19f,.31f,.25f,1};
+    s.Colors[ImGuiCol_NavCursor]={.65f,.93f,.82f,1};
+    s.Colors[ImGuiCol_ResizeGrip]={.65f,.93f,.82f,.12f};
+    s.Colors[ImGuiCol_ResizeGripHovered]={.65f,.93f,.82f,.35f};
+    s.Colors[ImGuiCol_ResizeGripActive]={.65f,.93f,.82f,.65f};
+    s.Colors[ImGuiCol_TextSelectedBg]={.40f,.75f,.60f,.25f};
+    s.Colors[ImGuiCol_TableHeaderBg]={.13f,.17f,.15f,1};
+    s.Colors[ImGuiCol_TableBorderLight]={.20f,.25f,.22f,1};
+    s.Colors[ImGuiCol_ModalWindowDimBg]={0,.02f,.01f,.55f};
+}
+void drawUi(Settings& s, UiState& u, float dt) {
+    const auto display=ImGui::GetIO().DisplaySize;
+    if(display.x<64 || display.y<64) return;
+    auto fit=layout(display.x,display.y,s.scale);
+    S=fit.scale;
+    style(); ImGui::GetStyle().ScaleAllSizes(S);
+    ImGui::PushFont(nullptr,18*S);
+    u.interactive=u.placement.active() || ImGui::GetIO().KeyAlt;
+    u.stackTolerance=12*S/display.x;
+    u.farmDetailsFade=approach(u.farmDetailsFade,u.farmDetails ? 1.f : 0.f,dt,s.animations);
+    const bool arranging=u.placement.active();
+    u.autoLayout=autoLeftLayout(display.x,display.y,S,{(29+161*u.damageExpand)*S,(29+(161+48*u.farmDetailsFade)*u.experienceExpand)*S,28*S},
+        {arranging || (s.damage.visible && s.damage.opacity>0),arranging || (s.experience.visible && s.experience.opacity>0),
+         arranging || (s.timer.visible && s.timer.opacity>0 && (u.farm.phase()!=FarmPhase::Idle || u.farm.seconds()>0))},u.hud);
+    if(s.autoLeft && !u.placement.active()) {
+        u.effectiveTimer=u.autoLayout.positions[2]; u.effectiveTimer.x+=timerChipWidth(s,u)/(2*display.x);
+    }
+    if(s.autoLeft && !u.placement.active()) u.effectiveLeft={u.autoLayout.positions[0],u.autoLayout.positions[1]};
+    for(auto& gain:u.gains) gain.age+=dt;
+    overlay(s,u,s.damage,true,dt);
+    u.damageReduction=u.overlays[0].max.y>u.overlays[0].min.y ? std::max(0.f,190*S-(u.overlays[0].max.y-u.overlays[0].min.y))/display.y : 0;
+    overlay(s,u,s.experience,false,dt);
+    lootOverlay(s,u,dt);
+    timerOverlay(s,u);
+    overlayControls(s,u,s.damage,0);
+    overlayControls(s,u,s.experience,1);
+    overlayControls(s,u,s.experience,1,true);
+    overlayControls(s,u,s.loot,2);
+    u.menuFade=approach(u.menuFade,u.menu && !u.placement.active() ? 1.f : 0.f,dt,s.animations);
+    if(u.placement.active()) {
+        ImGui::SetNextWindowPos({display.x*.5f,72*std::max(1.f,S)},ImGuiCond_Always,{.5f,0});
+        ImGui::SetNextWindowSize({std::min(530*S,display.x-16),0});
+        ImGui::SetNextWindowBgAlpha(.94f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{12*S,10*S});
+        ImGui::PushFont(nullptr,16*S);
+        ImGui::Begin("###arrange",nullptr,ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoMove);
+        ImGui::TextWrapped("%s",T(s,Text::PlacementHint));
+        ImGui::Spacing();
+        const float room=ImGui::GetContentRegionAvail().x,gap=ImGui::GetStyle().ItemSpacing.x;
+        const float required=std::max({ImGui::CalcTextSize(T(s,Text::SavePositions)).x,
+            ImGui::CalcTextSize(T(s,Text::Cancel)).x,ImGui::CalcTextSize(T(s,Text::ResetPositions)).x})+2*ImGui::GetStyle().FramePadding.x;
+        const bool oneRow=room>=required*3+gap*2;
+        const float actionWidth=oneRow ? (room-gap*2)/3 : (room-gap)/2;
+        if(button("save-positions",T(s,Text::SavePositions),{actionWidth,28*S},true)) {
+            u.placement.apply(s,u.damageReduction,u.stackTolerance); u.saveSettingsNow=true; u.menu=true;
+        }
+        ImGui::SameLine();
+        if(button("cancel-positions",T(s,Text::Cancel),{actionWidth,28*S})) { u.placement.cancel(); u.menu=true; }
+        if(oneRow) ImGui::SameLine();
+        if(button("reset-positions",T(s,Text::ResetPositions),{oneRow ? actionWidth : room,28*S})) resetPlacement(s,u);
+        hint(T(s,Text::PlacementResetHint));
+        ImGui::End();
+        ImGui::PopFont(); ImGui::PopStyleVar();
+    }
+    if(u.menuFade>.005f && !u.placement.active()) {
+        ImGui::PushStyleVar(ImGuiStyleVar_Alpha,u.menuFade);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{0,0});
+        if(u.menuSize.x==0) u.menuSize={std::min(840*S,fit.width),std::min(520*S,fit.height)};
+        u.menuSize.x=std::min(u.menuSize.x,display.x-20);
+        u.menuSize.y=std::min(u.menuSize.y,display.y-20);
+        const bool opened=u.menu && !u.placement.active();
+        if(opened && !u.menuWasOpen) u.menuPosition={(display.x-u.menuSize.x)*.5f,(display.y-u.menuSize.y)*.5f};
+        u.menuPosition={keepOnScreen(u.menuPosition.x,u.menuSize.x,display.x,10),keepOnScreen(u.menuPosition.y,u.menuSize.y,display.y,10)};
+        ImGui::SetNextWindowSize(u.menuSize);
+        ImGui::SetNextWindowPos(u.menuPosition);
+        ImGui::SetNextWindowSizeConstraints({std::min(620*S,display.x-20),std::min(470*S,display.y-20)},
+                                          {std::max(1.f,display.x-u.menuPosition.x-10),std::max(1.f,display.y-u.menuPosition.y-10)});
+        ImGuiWindowFlags flags=ImGuiWindowFlags_NoTitleBar|ImGuiWindowFlags_NoSavedSettings|
+            ImGuiWindowFlags_NoScrollbar|ImGuiWindowFlags_NoScrollWithMouse|ImGuiWindowFlags_NoMove;
+        if(!u.menu || u.placement.active()) flags|=ImGuiWindowFlags_NoInputs;
+        ImGui::Begin("###ftools-menu",nullptr,flags);
+        ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+        auto p=ImGui::GetWindowPos(), size=ImGui::GetWindowSize();
+        u.menuSize=size;
+        bool narrow=size.x/S<720;
+        float nav=narrow ? 46*S : 132*S;
+        auto* d=ImGui::GetWindowDrawList();
+        d->AddRectFilled(p,{p.x+nav,p.y+size.y},color(IM_COL32(25,33,29,255)),2*S,ImDrawFlags_RoundCornersLeft);
+        d->AddLine({p.x+nav,p.y+16*S},{p.x+nav,p.y+size.y-16*S},color(Border,.55f));
+        if(u.logo) {
+            // The compact sidebar uses the emblem from the same horizontal artwork.
+            const float width=(narrow ? 36.f : 116.f)*S;
+            const float height=(narrow ? 36.f*500/544 : 116.f*500/1600)*S;
+            ImVec2 origin{p.x+(nav-width)*.5f,p.y+16*S};
+            d->AddImage(u.logo,origin,{origin.x+width,origin.y+height},{0,0},{narrow ? .34f : 1.f,1},color(IM_COL32_WHITE));
+        } else if(narrow) text(d,{p.x+16*S,p.y+20*S},"F",21,Mint);
+        else {
+            text(d,{p.x+17*S,p.y+20*S},"FTools",23,Mint);
+        }
+        const Text pages[]={Text::Overview,Text::Damage,Text::Experience,Text::Overlays,Text::Settings,Text::History,Text::Loot,Text::Calculator};
+        const int order[]={0,1,2,6,3,5,7,4};
+        if(u.page<0 || u.page>7) u.page=0;
+        constexpr int pageCount=8;
+        const float navStep=std::min(36*S,(size.y-125*S)/pageCount);
+        const float navHeight=std::min(30*S,navStep-3*S);
+        for(int position=0;position<pageCount;++position) {
+            const int i=order[position];
+            ImVec2 q{p.x+8*S,p.y+69*S+position*navStep};
+            ImGui::SetCursorScreenPos(q);
+            ImGui::PushID(i);
+            bool selected=u.page==i;
+            bool clicked=ImGui::InvisibleButton("nav",{nav-16*S,navHeight});
+            bool hovered=ImGui::IsItemHovered();
+            auto id=ImGui::GetID("hover");
+            auto* storage=ImGui::GetStateStorage();
+            float glow=approach(storage->GetFloat(id,0),hovered ? 1.f : 0.f,dt,s.animations);
+            storage->SetFloat(id,glow);
+            if(glow>.01f) d->AddRectFilled(q,{q.x+nav-16*S,q.y+navHeight},color(Mint,glow*.04f));
+            if(selected) d->AddRectFilled({p.x,q.y+7*S},{p.x+2*S,q.y+23*S},color(Mint));
+            if(narrow) icon(d,{q.x+6*S,q.y+6*S},i,color(selected ? Mint : Muted));
+            else text(d,{q.x+10*S,q.y+5*S},T(s,pages[i]),16,selected ? Mint : Muted);
+            if(narrow) hint(T(s,pages[i]));
+            if(clicked) u.page=i;
+            ImGui::PopID();
+        }
+        const char* versionLabel=T(s,Text::VersionLabel);
+        const float versionLabelSize=narrow ? 10.f : 11.f;
+        const auto versionLabelWidth=ImGui::GetFont()->CalcTextSizeA(versionLabelSize*S,10000,0,versionLabel).x;
+        if(narrow) {
+            text(d,{p.x+(nav-versionLabelWidth)*.5f,p.y+size.y-43*S},versionLabel,versionLabelSize,Muted);
+            text(d,{p.x+16*S,p.y+size.y-28*S},Version.data(),12,White);
+        } else {
+            text(d,{p.x+16*S,p.y+size.y-27*S},versionLabel,versionLabelSize,Muted);
+            text(d,{p.x+16*S+versionLabelWidth+4*S,p.y+size.y-28*S},Version.data(),12,White);
+        }
+        ImGui::SetCursorPos({8*S,size.y-48*S});
+        const float updateWidth=narrow ? nav-16*S : versionLabelWidth+24*S;
+        if(ImGui::InvisibleButton("open-updates-footer",{updateWidth,40*S})) u.openUpdates=true;
+        hint(T(s,Text::OpenUpdates));
+        if(u.update.state==UpdateState::Available)
+            d->AddCircleFilled({p.x+nav-9*S,p.y+size.y-23*S},2.5f*S,color(Mint));
+        const char* credit=T(s,Text::AuthorCredit);
+        const auto creditWidth=ImGui::GetFont()->CalcTextSizeA(12*S,10000,0,credit).x;
+        const float creditLeft=narrow ? nav+20*S : nav-16*S-creditWidth;
+        const auto nameOffset=std::string_view(credit).rfind(' ');
+        const char* nickname=nameOffset==std::string_view::npos ? credit : credit+nameOffset+1;
+        const auto prefixWidth=ImGui::GetFont()->CalcTextSizeA(12*S,10000,0,credit,nickname).x;
+        const ImVec2 creditPos{p.x+creditLeft,p.y+size.y-28*S};
+        d->AddText(ImGui::GetFont(),12*S,creditPos,color(Muted),credit,nickname);
+        text(d,{creditPos.x+prefixWidth,creditPos.y},nickname,12,IM_COL32(196,222,209,255));
+        float left=nav+20*S;
+        ImGui::SetCursorPos({left,10*S});
+        ImGui::InvisibleButton("move-menu",{size.x-left-55*S,37*S});
+        if(ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) u.restoreMenuSize=true;
+        hint(T(s,Text::MoveWindowHint));
+        if(ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) {
+            const auto delta=ImGui::GetIO().MouseDelta;
+            u.menuPosition={keepOnScreen(p.x+delta.x,size.x,display.x,10),keepOnScreen(p.y+delta.y,size.y,display.y,10)};
+        }
+        text(d,{p.x+left,p.y+20*S},T(s,pages[u.page]),21);
+        ImGui::SetCursorPos({size.x-44*S,15*S});
+        if(ImGui::InvisibleButton("close",{28*S,28*S})) u.menu=false;
+        hint(T(s,Text::Close));
+        float cx=p.x+size.x-30*S,cy=p.y+29*S;
+        d->AddLine({cx-4*S,cy-4*S},{cx+4*S,cy+4*S},color(Muted),1.6f*S);
+        d->AddLine({cx+4*S,cy-4*S},{cx-4*S,cy+4*S},color(Muted),1.6f*S);
+        const bool calculator=u.page==7;
+        ImGui::SetCursorPos({left,56*S});
+        if(!calculator) {ImGui::PushFont(nullptr,16*S); sessionControls(s,u,true); ImGui::PopFont();}
+        auto timer=duration(u.farm.seconds());
+        auto timerWidth=ImGui::GetFont()->CalcTextSizeA(18*S,10000,0,timer.c_str()).x;
+        const bool wrapToolbar=size.x-left-22*S<335*S;
+        if(!calculator) text(d,{p.x+size.x-22*S-timerWidth,p.y+(wrapToolbar ? 94 : 61)*S},timer.c_str(),18);
+        const float header=calculator ? 56.f : wrapToolbar ? 128.f : 98.f;
+        d->AddLine({p.x+left,p.y+header*S},{p.x+size.x-22*S,p.y+header*S},color(Border,.7f));
+        ImGui::SetCursorPos({left,(header+10)*S});
+        ImGui::PushID(u.page);
+        ImGui::BeginChild("content",{size.x-left-22*S,size.y-(header+46)*S},ImGuiChildFlags_None);
+        switch(u.page) {
+        case 0: overview(s,u); break;
+        case 1: damagePage(s,u); break;
+        case 2: experiencePage(s,u); break;
+        case 3: overlayPage(s,u); break;
+        case 4: settingsPage(s,u); break;
+        case 5: historyPage(s,u); break;
+        case 6: lootPage(s,u); break;
+        case 7: calculatorPage(s,u); break;
+        }
+        ImGui::EndChild();
+        ImGui::PopID();
+        const bool error=u.saveError || u.historyError || u.checkpointError;
+        Text status=Text::Count;
+        if(u.historyError) status=Text::HistoryErrorShort;
+        else if(u.checkpointError) status=Text::CheckpointError;
+        else if(u.saveError) status=Text::SavedError;
+        else if(u.sourceState==SourceState::Waiting) status=Text::WaitingCharacter;
+        else if(u.sourceState==SourceState::Unsupported) status=Text::UnsupportedClient;
+        else if(u.sourceState==SourceState::Error) status=Text::ReadError;
+        else if(u.feedError) status=Text::FeedError;
+        else if(s.autoLeft && u.autoLayout.limited) status=Text::AutoFitHint;
+        const float statusLeft=std::max(left,creditLeft+creditWidth+16*S);
+        if(status!=Text::Count) text(d,{p.x+statusLeft,p.y+size.y-24*S},T(s,status),12,error ? IM_COL32(242,174,149,255) : Muted);
+        if(error) {
+            ImGui::SetCursorPos({size.x-117*S,size.y-38*S});
+            if(button("retry",T(s,Text::Retry),{95*S,30*S})) {
+                if(u.historyError) u.retryHistory=true;
+                if(u.checkpointError) u.retryCheckpoint=true;
+                if(u.saveError) u.changed=true;
+            }
+        }
+        ImGui::End();
+        ImGui::PopStyleVar(2);
+    }
+    updateDialog(s,u);
+    // Popups remain above the explicitly ordered menu and overlay controls.
+    for(const auto& popup:ImGui::GetCurrentContext()->OpenPopupStack)
+        if(popup.Window && popup.Window->Active) ImGui::BringWindowToDisplayFront(popup.Window);
+    if(u.restoreMenuSize) {
+        u.menuSize={std::min(840*S,fit.width),std::min(520*S,fit.height)};
+        u.menuPosition={(display.x-u.menuSize.x)*.5f,(display.y-u.menuSize.y)*.5f};
+        u.restoreMenuSize=false;
+    }
+    u.menuWasOpen=u.menu && !u.placement.active();
+    u.calculatorWasOpen=u.menuWasOpen && u.page==7;
+    ImGui::PopFont();
+}
+void addGain(UiState& state,bool coins,double amount) {
+    if(amount<=0) return;
+    for(size_t i=state.gains.size()-1;i>0;--i) state.gains[i]=state.gains[i-1];
+    state.gains[0]={coins,amount,0};
+}
+void drawCursor(float scale) {
+    auto mouse=ImGui::GetIO().MousePos;
+    if(!ImGui::IsMousePosValid()) return;
+    // Same four-point pointer silhouette requested by the owner; independent mint styling.
+    ImVec2 p[4]={{0,0},{19,8},{11,11},{8,18}};
+    for(auto& point:p) { point.x=std::floor(mouse.x)+point.x*scale; point.y=std::floor(mouse.y)+point.y*scale; }
+    auto* d=ImGui::GetForegroundDrawList();
+    ImVec2 shadow[4];
+    for(int i=0;i<4;++i) shadow[i]={p[i].x+1.5f*scale,p[i].y+2*scale};
+    d->AddConcavePolyFilled(shadow,4,IM_COL32(0,8,5,120));
+    d->AddConcavePolyFilled(p,4,IM_COL32(201,255,233,255));
+    d->AddPolyline(p,4,IM_COL32(67,145,117,255),ImDrawFlags_Closed,1.2f*scale);
+}
+}

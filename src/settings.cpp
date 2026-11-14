@@ -1,0 +1,93 @@
+#include "settings.hpp"
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <windows.h>
+namespace ftools {
+namespace {
+float bounded(float v, float lo, float hi, float fallback) {
+    return std::isfinite(v) ? std::clamp(v, lo, hi) : fallback;
+}
+void position(OverlaySettings& o,const OverlaySettings& defaults) {
+    o.x = bounded(o.x, 0, 1, defaults.x);
+    o.y = bounded(o.y, 0, 1, defaults.y);
+    o.opacity = bounded(o.opacity,0,1,1);
+}
+}
+void sanitize(Settings& s) {
+    s.scale = bounded(s.scale, .8f, 1.4f, 1);
+    s.opacity = bounded(s.opacity, 0, 1, .78f);
+    s.bodyOpacity = bounded(s.bodyOpacity,0,1,0);
+    const Settings defaults;
+    position(s.damage,defaults.damage); position(s.experience,defaults.experience); position(s.loot,defaults.loot); position(s.timer,defaults.timer);
+}
+Settings loadSettings(const std::filesystem::path& path) {
+    Settings s;
+    std::ifstream file(path);
+    std::string line;
+    while (std::getline(file, line)) {
+        if (line.size() > 256) continue;
+        auto split = line.find('=');
+        if (split == std::string::npos) continue;
+        auto key = line.substr(0, split), value = line.substr(split + 1);
+        if (key == "language") { s.language = value == "ru" ? Language::Russian : Language::English; continue; }
+        std::istringstream input(value);
+        if (key == "scale") input >> s.scale;
+        else if (key == "opacity") input >> s.opacity;
+        else if (key == "bodyOpacity") input >> s.bodyOpacity;
+        else if (key == "animations") input >> s.animations;
+        else if (key == "automaticUpdates") { if(value=="0" || value=="1") s.automaticUpdates=value=="1"; }
+        else if (key == "cursor") input >> s.cursor;
+        else if (key == "convertCurrency") input >> s.convertCurrency;
+        else if (key == "autoLeft") input >> s.autoLeft;
+        else if (key == "damage.visible") input >> s.damage.visible;
+        else if (key == "damage.open") input >> s.damage.expanded;
+        else if (key == "damage.x") input >> s.damage.x;
+        else if (key == "damage.y") input >> s.damage.y;
+        else if (key == "damage.opacity") input >> s.damage.opacity;
+        else if (key == "experience.visible") input >> s.experience.visible;
+        else if (key == "experience.open") input >> s.experience.expanded;
+        else if (key == "experience.x") input >> s.experience.x;
+        else if (key == "experience.y") input >> s.experience.y;
+        else if (key == "experience.opacity") input >> s.experience.opacity;
+        else if (key == "loot.visible") input >> s.loot.visible;
+        else if (key == "loot.expanded") input >> s.loot.expanded;
+        else if (key == "loot.x") input >> s.loot.x;
+        else if (key == "loot.y") input >> s.loot.y;
+        else if (key == "loot.opacity") input >> s.loot.opacity;
+        else if (key == "timer.visible") input >> s.timer.visible;
+        else if (key == "timer.expanded") input >> s.timer.expanded;
+        else if (key == "timer.x") input >> s.timer.x;
+        else if (key == "timer.y") input >> s.timer.y;
+        else if (key == "timer.opacity") input >> s.timer.opacity;
+    }
+    sanitize(s);
+    return s;
+}
+bool saveSettings(const std::filesystem::path& path, const Settings& settings) {
+    if (path.empty()) return false;
+    auto s = settings;
+    sanitize(s);
+    std::error_code error;
+    if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path(), error);
+    if (error) return false;
+    auto temp = path; temp += L".tmp";
+    std::ofstream file(temp, std::ios::trunc);
+    if (!file) return false;
+    file << "format=1\nlanguage=" << (s.language == Language::Russian ? "ru" : "en")
+         << std::setprecision(7) << "\nscale=" << s.scale << "\nopacity=" << s.opacity
+         << "\nbodyOpacity=" << s.bodyOpacity << "\nanimations=" << s.animations << "\ncursor=" << s.cursor << "\nconvertCurrency=" << s.convertCurrency << "\nautoLeft=" << s.autoLeft;
+    file << "\nautomaticUpdates=" << s.automaticUpdates;
+    auto overlay = [&](const char* name, const OverlaySettings& o, bool legacy = false) {
+        file << '\n' << name << ".visible=" << o.visible << '\n' << name << (legacy ? ".open=" : ".expanded=") << o.expanded
+             << '\n' << name << ".x=" << o.x << '\n' << name << ".y=" << o.y << '\n' << name << ".opacity=" << o.opacity;
+    };
+    overlay("damage", s.damage,true); overlay("experience", s.experience,true); overlay("loot",s.loot); overlay("timer",s.timer);
+    file << '\n'; file.flush();
+    if (!file) return false;
+    file.close();
+    return MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+}
+}

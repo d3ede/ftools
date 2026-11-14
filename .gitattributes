@@ -1,0 +1,16 @@
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.zip binary
+
+# Preserve upstream formatting in unmodified dependencies and license text.
+vendor/** -whitespace
+assets/fonts/OFL.txt -whitespace

@@ -1,0 +1,19 @@
+LIBRARY version
+EXPORTS
+    GetFileVersionInfoA=KERNELBASE.GetFileVersionInfoA @1
+    GetFileVersionInfoByHandle=KERNELBASE.GetFileVersionInfoByHandle @2
+    GetFileVersionInfoExA=KERNELBASE.GetFileVersionInfoExA @3
+    GetFileVersionInfoExW=KERNELBASE.GetFileVersionInfoExW @4
+    GetFileVersionInfoSizeA=KERNELBASE.GetFileVersionInfoSizeA @5
+    GetFileVersionInfoSizeExA=KERNELBASE.GetFileVersionInfoSizeExA @6
+    GetFileVersionInfoSizeExW=KERNELBASE.GetFileVersionInfoSizeExW @7
+    GetFileVersionInfoSizeW=KERNELBASE.GetFileVersionInfoSizeW @8
+    GetFileVersionInfoW=KERNELBASE.GetFileVersionInfoW @9
+    VerFindFileA=KERNELBASE.VerFindFileA @10
+    VerFindFileW=KERNELBASE.VerFindFileW @11
+    VerInstallFileA=FTools_VerInstallFileA @12
+    VerInstallFileW=FTools_VerInstallFileW @13
+    VerLanguageNameA=KERNELBASE.VerLanguageNameA @14
+    VerLanguageNameW=KERNELBASE.VerLanguageNameW @15
+    VerQueryValueA=KERNELBASE.VerQueryValueA @16
+    VerQueryValueW=KERNELBASE.VerQueryValueW @17

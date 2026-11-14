@@ -1,0 +1,81 @@
+#pragma once
+#include "settings.hpp"
+#include "statistics.hpp"
+#include "history.hpp"
+#include "placement.hpp"
+#include "loot_feed.hpp"
+#include "auto_left.hpp"
+#include "updater.hpp"
+#include "calculator.hpp"
+#include <ftools/api.h>
+#include <array>
+#include <imgui.h>
+namespace ftools {
+enum class SourceState { None, Connected, Waiting, Unsupported, Error };
+struct Rect {
+    ImVec2 min{}, max{};
+    bool contains(float x, float y) const { return x >= min.x && y >= min.y && x < max.x && y < max.y; }
+};
+struct UiState {
+    UpdateStatus update;
+    bool openUpdates=false, checkUpdates=false;
+    bool installUpdate=false, rollbackUpdate=false;
+    bool exitForUpdate=false;
+    std::string notifiedUpdate;
+    bool menu = false, preview = false;
+    OverlayPlacement placement;
+    bool saveSettingsNow=false;
+    bool hasData = false, sourceAvailable=false, changed = false, saveError = false;
+    SourceState sourceState=SourceState::None;
+    int page = 0;
+    Calculator calculator;
+    bool calculatorWasOpen=false;
+    float menuFade = 0, damageExpand = 0, experienceExpand = 0;
+    ImVec2 menuPosition{}, menuSize{};
+    bool menuWasOpen=false;
+    bool restoreMenuSize=false;
+    double previewTime = 0;
+    FarmSession farm;
+    FarmHistory history;
+    uint32_t sessionCommand=0;
+    bool historyError=false, retryHistory=false;
+    bool checkpointError=false,retryCheckpoint=false;
+    uint32_t knownFields=0;
+    RollingStatistics statistics;
+    RollingStatistics liveCombat;
+    uint32_t liveFields=0;
+    bool liveAvailable=false,mobDamageKnown=false;
+    uint64_t mobDamage=0;
+    float damageReduction=0,stackTolerance=0;
+    struct Gain { bool coins=false; double amount=0; float age=0; };
+    std::array<Gain, 5> gains{};
+    ImTextureID penyaIcon=0, perinIcon=0, lootPenyaIcon=0, logo=0;
+    struct ItemVisual { uint64_t itemId=0; std::array<char,128> name{}; ImTextureID icon=0; bool described=false; };
+    std::array<ItemVisual,256> itemVisuals{};
+    size_t itemVisualCount=0;
+    LootFeed lootFeed;
+    struct LootMotion { uint64_t token=0; float offset=0; };
+    std::array<LootMotion,LootFeed::Capacity> lootMotion{};
+    bool feedAvailable=false, feedError=false;
+    struct ExperienceDelta { uint64_t amount=0; double percent=0; bool gain=true,percentKnown=false,available=false; } lastExperience;
+    struct PenyaDelta { uint64_t amount=0; bool available=false,gain=true; } lastPenya;
+    bool farmDetails=false;
+    float farmDetailsFade=0;
+    Rect farmDetailsControl;
+    HudBounds hud;
+    AutoLeftLayout autoLayout;
+    std::array<OverlayPosition,2> effectiveLeft{};
+    OverlayPosition effectiveTimer{};
+    FToolsSnapshot snapshot{};
+    uint64_t killedMobs=0;
+    bool knowsKilledMobs=false;
+    std::array<Rect,4> overlayControls{};
+    bool overlayMouseCapture=false;
+    std::array<Rect, 4> overlays{};
+    bool interactive = false;
+};
+void style();
+void drawUi(Settings& settings, UiState& state, float dt);
+void drawCursor(float scale);
+void addGain(UiState& state, bool coins, double amount);
+}
