@@ -1,13 +1,11 @@
 #pragma once
 #include "client_source.hpp"
+#include "client_layout.hpp"
 #include <cstddef>
 #include <span>
 
 namespace ftools::source {
-inline constexpr char ClientSha256[] = "81c9e4fb0d5d9248163b622bb048b4840205f81dcdf1fc9e7bf83662c0117245";
-inline constexpr std::uint32_t PreferredBase = 0x400000, MaxLevel = 200;
-inline constexpr std::array<std::uint32_t,8> ClientHandlers{
-    0x4845a0,0x484dc0,0x4852c0,0x72ed60,0x489790,0x488a20,0x489fd0,0x488c10};
+inline constexpr std::uint32_t MaxLevel = 200;
 struct Memory {
     virtual ~Memory() = default;
     virtual bool read(std::uint32_t address, std::span<std::byte> output) const noexcept = 0;
@@ -20,10 +18,10 @@ struct RawSample {
     std::uint64_t damage = 0, penya = 0, kills = 0;
     std::uint32_t characterId = 0;
 };
-Status readRaw(const Memory& memory, std::uint32_t base, RawSample& output) noexcept;
-bool readItemMetadata(const Memory&,std::uint32_t base,std::uint64_t itemId,ItemMetadata&) noexcept;
-bool readHudLayout(const Memory&,std::uint32_t base,HudLayout&) noexcept;
-bool experienceDifference(const Memory&,std::uint32_t base,std::uint32_t beforeLevel,std::uint64_t beforeXp,
+Status readRaw(const Memory& memory, const ClientLayout& layout, RawSample& output) noexcept;
+bool readItemMetadata(const Memory&,const ClientLayout& layout,std::uint64_t itemId,ItemMetadata&) noexcept;
+bool readHudLayout(const Memory&,const ClientLayout& layout,HudLayout&) noexcept;
+bool experienceDifference(const Memory&,const ClientLayout& layout,std::uint32_t beforeLevel,std::uint64_t beforeXp,
     std::uint32_t afterLevel,std::uint64_t afterXp,Change&) noexcept;
 struct InventorySlot {
     std::uint32_t player=0,owner=0,character=0,container=0,storage=0,index=0,record=0,itemId=0;
@@ -31,11 +29,11 @@ struct InventorySlot {
 };
 // Authoritative item-attribute updates use a different container enum from receipts.
 bool decodeMainInventoryUpdate(std::span<const std::byte>,std::uint32_t& slot) noexcept;
-bool readMainInventorySlot(const Memory&,std::uint32_t base,std::uint32_t slot,InventorySlot&) noexcept;
+bool readMainInventorySlot(const Memory&,const ClientLayout& layout,std::uint32_t slot,InventorySlot&) noexcept;
 bool confirmedInventoryChange(const InventorySlot& before,const InventorySlot& after,Change&) noexcept;
 class ProgressTracker {
 public:
-    Status observe(const Memory& memory, std::uint32_t base, const RawSample& raw, Sample& output) noexcept;
+    Status observe(const Memory& memory, const ClientLayout& layout, const RawSample& raw, Sample& output) noexcept;
     void reset() noexcept { *this = {}; }
 private:
     RawSample previous_{};

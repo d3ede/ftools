@@ -1,10 +1,23 @@
 # Explicit client source
 
-The native profile supports one x86 executable only: file length 9,286,656,
-SHA-256 `81c9e4fb0d5d9248163b622bb048b4840205f81dcdf1fc9e7bf83662c0117245`,
-image size `0xb04000`. A different file or patched handler prologue is rejected.
-Addresses are relative to the loaded module, not a guessed process address.
-No client binaries or captured player data are distributed.
+The native profile discovers a compatible x86 ABI in the loaded executable. It
+reads bounded PE sections once per connection and requires unique instruction
+anchors for eight handlers, the player singleton, XP thresholds, window list,
+farm vtable and item properties. Absolute operands and relative calls supply the
+actual loaded addresses, including the object lookup and registry. Independent
+references must agree; code must be in readable executable sections, mutable
+globals in writable non-executable data, and the farm vtable in read-only data
+with an executable first entry. Section ranges, architecture and image bounds
+are checked. Temporary code snapshots are released after discovery.
+
+There is no file hash, timestamp, fixed file/image size or legacy-address
+fallback. Resource-only changes and relocated compatible code/data can pass;
+missing/ambiguous anchors, patched prologues and inconsistent references fail
+before event hooks are installed. Native field offsets, calling conventions and
+packet layouts still describe the supported ABI: arbitrary recompilation or
+structure/protocol changes are not guaranteed compatible. Runtime coherence,
+capacity and value checks remain enabled. No client binaries or captured player
+data are distributed.
 
 ## Acquisition
 
@@ -111,7 +124,7 @@ exports forward to the system implementation; the two installation functions
 resolve the absolute system `version.dll` lazily. The Windows 10/11 path forwards
 the other functions directly to KernelBase. FTools attachment never runs under
 the loader lock: `DllMain` starts a worker without waiting on it. Only an
-executable named `Neuz.exe` starts that worker; the existing exact-client guard
+executable named `Neuz.exe` starts that worker; the ABI discovery guard
 still determines whether FTools may attach. A visible login/loading window is
 insufficient: before creating a probe graphics device or installing any hooks,
 the native host requires a verified character/XP sample and a valid in-world HUD.
@@ -150,7 +163,15 @@ or counters are maintained. Keep these files in ignored build output.
 The build runs synthetic decoding/coherence, raw-vs-smoothed counters, XP level
 transitions/loss, independent directional outcomes, native block/miss precedence,
 money/conversion, signed item changes, XP event crossings/losses, Windows-1251
-names, icon-path bounds, HUD rectangles, batch/loot capacity and unsupported-client checks. A separate x86
+names, icon-path bounds, HUD rectangles, batch/loot capacity and unsupported-client checks. Discovery tests cover resource/metadata changes,
+rebasing and independently moved code/data, duplicate or patched handler anchors,
+inconsistent operands/calls, section protection/range errors, unreadable memory,
+truncated headers and a foreign architecture. The source decoder also reads
+through moved global addresses; an isolated binding test installs all eight event
+hooks on its own functions and checks forwarding, stop/restart and changed-target
+rejection. An explicit offline check of the
+newer local executable found all required bindings; its live operation remains
+unverified. A separate x86
 test installs/removes a hook on its own synthetic thiscall function, verifies
 forwarded arguments and original results. Presentation tests check forwarding,
 Ex slots, private slots/RTTI and foreign table ownership, and call SetRenderTarget

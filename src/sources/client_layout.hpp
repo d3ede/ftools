@@ -1,0 +1,19 @@
+#pragma once
+#include <array>
+#include <cstdint>
+#include <string_view>
+
+namespace ftools::source {
+struct Memory;
+inline constexpr std::size_t ClientHandlerCount = 8;
+// Absolute addresses discovered in the loaded image; no legacy address fallback.
+struct ClientLayout {
+    std::uint32_t base = 0, size = 0;
+    std::array<std::uint32_t, ClientHandlerCount> handlers{};
+    std::uint32_t player = 0, experience = 0, windows = 0, farmVtable = 0;
+    std::uint32_t items = 0, itemCount = 0, objects = 0, lookup = 0;
+    bool operator==(const ClientLayout&) const = default;
+};
+// Discovery reads bounded PE sections once per connection, never per frame/hit.
+bool discoverClientLayout(const Memory&, std::uint32_t base, ClientLayout&);
+}

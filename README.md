@@ -81,7 +81,7 @@ Choose **Download update** when a newer version is available. FTools checks the 
 
 ## Compatibility and saved data
 
-FTools currently supports **one verified Homesickness client build**. It checks the executable hash and native handler signatures; changed or unsupported clients are rejected. Native startup, F10 and overlays have been confirmed on that build. Other clients and broader compatibility with FENB have not been verified. Server permission for this implementation has not been established.
+FTools discovers the supported **32-bit Homesickness client ABI** from unique instruction signatures and validated code/data references. A changed executable hash, file size or resource section alone no longer blocks startup; compatible code/data may move. Missing or ambiguous signatures and inconsistent references reject the connection before gameplay hooks are installed. Changes to native structures or packet formats may still require an FTools update. Native startup, F10 and overlays were confirmed on the original client; the newer local client passes offline discovery, but live operation on it and broader compatibility with FENB remain unverified. Server permission for this implementation has not been established.
 
 FTools reads known client fields and temporarily hooks native event handlers. It does not intercept network traffic, automate gameplay or bypass anti-cheat. A connected DLL remains loaded until game exit.
 

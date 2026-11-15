@@ -6,6 +6,7 @@
 
 using namespace ftools::source;
 namespace {
+const ClientLayout TestLayout{0x400000,0xb04000,{},0xc41ccc,0xc6f860,0xd1d364,0xba4e44,0xc6c314,0xc6c324,0xc6c12c,0x6d7180};
 struct MemoryImage final : Memory {
     std::map<std::uint32_t, std::byte> bytes;
     std::uint32_t unstableAt = 0;
@@ -47,60 +48,75 @@ struct Fixture {
 void rawReads() {
     Fixture f;
     RawSample raw;
-    assert(readRaw(f.memory, PreferredBase, raw) == Status::Ok);
+    assert(readRaw(f.memory, TestLayout, raw) == Status::Ok);
     assert(raw.playerId == 77 && raw.level == 66 && raw.xp == 25 && raw.requiredXp == 100 && !raw.farmKnown);
     f.farm();
-    assert(readRaw(f.memory, PreferredBase, raw) == Status::Ok);
+    assert(readRaw(f.memory, TestLayout, raw) == Status::Ok);
     assert(raw.farmKnown && raw.kills == 7 && raw.damage == 100 && raw.penya == 500); // raw, never smoothed 999/888
     f.memory.put(Fixture::Farm + 0x1080, std::uint32_t{2});
-    assert(readRaw(f.memory, PreferredBase, raw) == Status::Ok && !raw.farmKnown);
+    assert(readRaw(f.memory, TestLayout, raw) == Status::Ok && !raw.farmKnown);
     f.memory.put(Fixture::Farm, std::uint32_t{0x1234});
-    assert(readRaw(f.memory, PreferredBase, raw) == Status::Unsupported);
+    assert(readRaw(f.memory, TestLayout, raw) == Status::Unsupported);
     f.memory.put(Fixture::Farm, std::uint32_t{0xba4e44});
     f.memory.unstableAt = Fixture::Player + 0x64c;
     const auto previous = raw.xp;
-    assert(readRaw(f.memory, PreferredBase, raw) == Status::Unstable && raw.xp == previous);
+    assert(readRaw(f.memory, TestLayout, raw) == Status::Unstable && raw.xp == previous);
     f.memory.unstableAt = 0;
     f.memory.put(Fixture::Player + 0x64c, std::array<std::uint32_t, 3>{66, 100, 0});
-    assert(readRaw(f.memory, PreferredBase, raw) == Status::InvalidData);
+    assert(readRaw(f.memory, TestLayout, raw) == Status::InvalidData);
     f.memory.put(0xc41ccc, std::uint32_t{0});
-    assert(readRaw(f.memory, PreferredBase, raw) == Status::Waiting);
+    assert(readRaw(f.memory, TestLayout, raw) == Status::Waiting);
     f.memory.put(0xc41ccc, std::uint32_t{0x777777});
-    assert(readRaw(f.memory, PreferredBase, raw) == Status::ReadError);
-    assert(readRaw(f.memory, UINT32_MAX, raw) == Status::Unsupported);
+    assert(readRaw(f.memory, TestLayout, raw) == Status::ReadError);
+    assert(readRaw(f.memory, ClientLayout{}, raw) == Status::Unsupported);
     Fixture tooMany; tooMany.memory.put(0xd1d368, std::int32_t{257});
-    assert(readRaw(tooMany.memory, PreferredBase, raw) == Status::InvalidData);
+    assert(readRaw(tooMany.memory, TestLayout, raw) == Status::InvalidData);
+}
+void movedGlobals() {
+    Fixture f;f.farm();
+    auto layout=TestLayout;
+    constexpr std::uint32_t shift=0x300000;
+    layout.player+=shift;layout.experience+=shift;layout.windows+=shift;layout.farmVtable+=shift;
+    layout.items+=shift;layout.itemCount+=shift;layout.objects+=shift;layout.lookup+=shift;
+    std::map<std::uint32_t,std::byte> moved;
+    for(const auto& [address,value] : f.memory.bytes) moved[address>=TestLayout.base ? address+shift : address]=value;
+    f.memory.bytes=std::move(moved);f.memory.put(Fixture::Farm,layout.farmVtable);
+    RawSample raw;assert(readRaw(f.memory,layout,raw)==Status::Ok && raw.farmKnown && raw.kills==7 && raw.xp==25);
+    ProgressTracker tracker;Sample sample;
+    assert(tracker.observe(f.memory,layout,raw,sample)==Status::Ok);
+    raw.level=67;raw.xp=10;raw.requiredXp=200;
+    assert(tracker.observe(f.memory,layout,raw,sample)==Status::Ok && sample.experience==85);
 }
 void progression() {
     Fixture f;
     ProgressTracker tracker;
     RawSample raw{Fixture::Player, 77, 66, 90, 100};
     Sample sample;
-    assert(tracker.observe(f.memory, PreferredBase, raw, sample) == Status::Ok);
+    assert(tracker.observe(f.memory, TestLayout, raw, sample) == Status::Ok);
     assert(sample.experience == 0 && sample.generation == 1 && !(sample.known & Damage) && (sample.known & Progress));
     raw.level = 67; raw.xp = 10; raw.requiredXp = 200;
-    assert(tracker.observe(f.memory, PreferredBase, raw, sample) == Status::Ok);
+    assert(tracker.observe(f.memory, TestLayout, raw, sample) == Status::Ok);
     assert(sample.experience == 20 && sample.experienceLost == 0 && sample.experienceToNextLevel == 190);
     assert(std::abs(sample.experiencePercent - 15) < 1e-8);
     raw.xp = 5;
-    assert(tracker.observe(f.memory, PreferredBase, raw, sample) == Status::Ok);
+    assert(tracker.observe(f.memory, TestLayout, raw, sample) == Status::Ok);
     assert(sample.experience == 20 && sample.experienceLost == 5);
     raw.level = 68; raw.xp = 20; raw.requiredXp = 400;
-    assert(tracker.observe(f.memory, PreferredBase, raw, sample) == Status::Ok && sample.experience == 235);
+    assert(tracker.observe(f.memory, TestLayout, raw, sample) == Status::Ok && sample.experience == 235);
     raw.playerId = 88;
-    assert(tracker.observe(f.memory, PreferredBase, raw, sample) == Status::Ok && sample.generation == 2 && sample.experience == 0);
+    assert(tracker.observe(f.memory, TestLayout, raw, sample) == Status::Ok && sample.generation == 2 && sample.experience == 0);
     raw.xp = 400;
-    assert(tracker.observe(f.memory, PreferredBase, raw, sample) == Status::InvalidData && sample.experience == 0);
+    assert(tracker.observe(f.memory, TestLayout, raw, sample) == Status::InvalidData && sample.experience == 0);
     tracker.reset(); raw = {Fixture::Player, 77, 66, 90, 100};
-    assert(tracker.observe(f.memory, PreferredBase, raw, sample) == Status::Ok);
+    assert(tracker.observe(f.memory, TestLayout, raw, sample) == Status::Ok);
     raw.level = 68; raw.xp = 20; raw.requiredXp = 400;
-    assert(tracker.observe(f.memory, PreferredBase, raw, sample) == Status::Ok && sample.experience == 230);
+    assert(tracker.observe(f.memory, TestLayout, raw, sample) == Status::Ok && sample.experience == 230);
     tracker.reset(); raw={Fixture::Player,77,66,25,100}; raw.characterId=1234;
-    assert(tracker.observe(f.memory,PreferredBase,raw,sample)==Status::Ok);
+    assert(tracker.observe(f.memory,TestLayout,raw,sample)==Status::Ok);
     raw.player+=0x1000; raw.playerId=88; raw.xp=30;
-    assert(tracker.observe(f.memory,PreferredBase,raw,sample)==Status::Ok && sample.generation==1 && sample.experience==5);
+    assert(tracker.observe(f.memory,TestLayout,raw,sample)==Status::Ok && sample.generation==1 && sample.experience==5);
     raw.characterId=5678;
-    assert(tracker.observe(f.memory,PreferredBase,raw,sample)==Status::Ok && sample.generation==2 && sample.experience==0);
+    assert(tracker.observe(f.memory,TestLayout,raw,sample)==Status::Ok && sample.generation==2 && sample.experience==0);
 }
 void nativeEvents() {
     EventTotals totals;
@@ -151,16 +167,16 @@ void metadata() {
     std::strcpy(icon.data(),"Itm_GenGemRedCrystal.dds");
     memory.put(property+4,name); memory.put(property+0x2a4,icon);
     ItemMetadata result;
-    assert(readItemMetadata(memory,PreferredBase,id,result));
+    assert(readItemMetadata(memory,TestLayout,id,result));
     assert(std::strcmp(result.name.data(),reinterpret_cast<const char*>(u8"Красный кристалл"))==0);
     assert(std::strcmp(result.icon.data(),icon.data())==0);
     name.fill('x'); memory.put(property+4,name);
-    assert(readItemMetadata(memory,PreferredBase,id,result) && !result.name[0]);
+    assert(readItemMetadata(memory,TestLayout,id,result) && !result.name[0]);
     name={};std::strcpy(name.data(),"Crystal");memory.put(property+4,name);
     icon={};std::strcpy(icon.data(),"../unsafe.dds");memory.put(property+0x2a4,icon);
-    assert(readItemMetadata(memory,PreferredBase,id,result) && !result.icon[0]);
+    assert(readItemMetadata(memory,TestLayout,id,result) && !result.icon[0]);
     memory.put(property,std::uint32_t{1});
-    assert(!readItemMetadata(memory,PreferredBase,id,result) && !result.name[0]);
+    assert(!readItemMetadata(memory,TestLayout,id,result) && !result.name[0]);
     EventTotals changes; changes.reset(77);
     for(unsigned i=0;i<256;++i) assert(changes.money(i,i+1));
     assert(!changes.money(256,257) && changes.sample().penya==256);
@@ -170,14 +186,14 @@ void metadata() {
 }
 void experienceEvents() {
     Fixture f; Change event;
-    assert(experienceDifference(f.memory,PreferredBase,66,90,67,10,event));
+    assert(experienceDifference(f.memory,TestLayout,66,90,67,10,event));
     assert(event.kind==ChangeKind::Experience && event.gain && event.amount==20 && event.percentKnown && std::abs(event.percent-15)<1e-8);
-    assert(experienceDifference(f.memory,PreferredBase,67,10,66,90,event));
+    assert(experienceDifference(f.memory,TestLayout,67,10,66,90,event));
     assert(!event.gain && event.amount==20 && std::abs(event.percent-15)<1e-8);
-    assert(experienceDifference(f.memory,PreferredBase,66,90,68,20,event) && event.amount==230 && std::abs(event.percent-115)<1e-8);
-    assert(experienceDifference(f.memory,PreferredBase,66,25,66,25,event) && !event.amount);
-    assert(!experienceDifference(f.memory,PreferredBase,66,100,67,10,event));
-    assert(!experienceDifference(f.memory,PreferredBase,66,1,200,1,event));
+    assert(experienceDifference(f.memory,TestLayout,66,90,68,20,event) && event.amount==230 && std::abs(event.percent-115)<1e-8);
+    assert(experienceDifference(f.memory,TestLayout,66,25,66,25,event) && !event.amount);
+    assert(!experienceDifference(f.memory,TestLayout,66,100,67,10,event));
+    assert(!experienceDifference(f.memory,TestLayout,66,1,200,1,event));
     EventTotals totals; totals.reset(77);
     assert(totals.experience(20,true,15) && totals.experience(5,false,2.5));
     const auto& sample=totals.sample();
@@ -205,11 +221,11 @@ void hudLayout() {
     f.memory.put(buffs+0x58,std::array<int,4>{0,172,272,332});
     f.memory.put(chat+0x58,std::array<int,4>{0,952,464,1080});
     f.memory.put(taskbar+0x58,std::array<int,4>{320,1032,1600,1080});
-    assert(readHudLayout(f.memory,PreferredBase,result) && result.known && result.width==1920 && result.height==1080 && result.leftTop==332 && result.leftBottom==952);
+    assert(readHudLayout(f.memory,TestLayout,result) && result.known && result.width==1920 && result.height==1080 && result.leftTop==332 && result.leftBottom==952);
     f.memory.put(buffs+0x58,std::array<int,4>{0,172,272,1400});
-    assert(readHudLayout(f.memory,PreferredBase,result) && result.leftTop==112);
+    assert(readHudLayout(f.memory,TestLayout,result) && result.leftTop==112);
     f.memory.put(root+0x58,std::array<int,4>{0,0,0,0});
-    assert(!readHudLayout(f.memory,PreferredBase,result) && !result.known);
+    assert(!readHudLayout(f.memory,TestLayout,result) && !result.known);
 }
 void mobDamage() {
     EventTotals totals; totals.reset(77);
@@ -246,7 +262,7 @@ void inventoryUpdates() {
     f.memory.put(container+0xc,std::uint32_t{124}); f.memory.put(container+0x10,storage);
     f.memory.put(record+8,std::uint32_t{4482}); f.memory.put(record+0x70,std::uint16_t{5});
     InventorySlot before,after; Change change;
-    assert(readMainInventorySlot(f.memory,PreferredBase,slot,before) && before.itemId==4482 && before.quantity==5);
+    assert(readMainInventorySlot(f.memory,TestLayout,slot,before) && before.itemId==4482 && before.quantity==5);
     std::array<std::byte,15> packet{};
     packet[1]=std::byte{7}; packet[2]=std::byte{0}; packet[11]=std::byte{1};
     std::uint32_t decoded=99;
@@ -257,16 +273,16 @@ void inventoryUpdates() {
     for(unsigned kind:{0,2,3,4,255}) {packet[11]=static_cast<std::byte>(kind); assert(!decodeMainInventoryUpdate(packet,decoded));}
     packet[11]=std::byte{1}; packet[12]=std::byte{1}; assert(!decodeMainInventoryUpdate(packet,decoded)); packet[12]=std::byte{0};
     for(unsigned length=0;length<15;++length) assert(!decodeMainInventoryUpdate(std::span(packet).first(length),decoded));
-    assert(readMainInventorySlot(f.memory,PreferredBase,slot,after) && !confirmedInventoryChange(before,after,change)); // rejected/no-op action
+    assert(readMainInventorySlot(f.memory,TestLayout,slot,after) && !confirmedInventoryChange(before,after,change)); // rejected/no-op action
     f.memory.put(record+0x70,std::uint16_t{3});
-    assert(readMainInventorySlot(f.memory,PreferredBase,slot,after) && confirmedInventoryChange(before,after,change));
+    assert(readMainInventorySlot(f.memory,TestLayout,slot,after) && confirmedInventoryChange(before,after,change));
     assert(change.kind==ChangeKind::Item && change.itemId==4482 && !change.gain && change.amount==2);
     EventTotals totals; totals.reset(77);
     assert(totals.inventory(before.itemId,before.quantity,after.quantity));
     before=after;
     assert(!confirmedInventoryChange(before,after,change)); // second absolute packet cannot duplicate the loss
     f.memory.put(record+8,std::uint32_t{0}); // native Clear leaves the old quantity in memory
-    assert(readMainInventorySlot(f.memory,PreferredBase,slot,after) && after.quantity==0 && confirmedInventoryChange(before,after,change));
+    assert(readMainInventorySlot(f.memory,TestLayout,slot,after) && after.quantity==0 && confirmedInventoryChange(before,after,change));
     assert(!change.gain && change.amount==3);
     assert(totals.inventory(before.itemId,before.quantity,after.quantity));
     assert(totals.sample().changeCount==2 && totals.sample().changes[0].amount+totals.sample().changes[1].amount==5);
@@ -280,13 +296,13 @@ void inventoryUpdates() {
     different=after; different.record+=0xc8; assert(!confirmedInventoryChange(before,different,change));
     different=after; different.container+=0x18; assert(!confirmedInventoryChange(before,different,change));
     different=before; different.quantity=7; assert(confirmedInventoryChange(before,different,change) && change.gain && change.amount==4);
-    assert(!readMainInventorySlot(f.memory,PreferredBase,124,after));
-    f.memory.put(Fixture::Player+0xa0c,container+0x18); assert(!readMainInventorySlot(f.memory,PreferredBase,slot,after));
+    assert(!readMainInventorySlot(f.memory,TestLayout,124,after));
+    f.memory.put(Fixture::Player+0xa0c,container+0x18); assert(!readMainInventorySlot(f.memory,TestLayout,slot,after));
     f.memory.put(Fixture::Player+0xa0c,container); f.memory.put(record+8,std::uint32_t{4482});
-    f.memory.put(record+0x70,std::uint16_t{0xffff}); assert(!readMainInventorySlot(f.memory,PreferredBase,slot,after));
+    f.memory.put(record+0x70,std::uint16_t{0xffff}); assert(!readMainInventorySlot(f.memory,TestLayout,slot,after));
 }
 }
 int main() {
-    rawReads(); progression(); nativeEvents(); metadata(); experienceEvents(); hudLayout(); inventoryUpdates(); mobDamage();
+    rawReads(); movedGlobals(); progression(); nativeEvents(); metadata(); experienceEvents(); hudLayout(); inventoryUpdates(); mobDamage();
     std::cout << "Source decoding, raw counters, XP transitions, incoming outcomes, receipts and bounds passed\n";
 }

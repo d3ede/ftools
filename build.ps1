@@ -18,12 +18,12 @@ node tools/embed-updater.mjs build/generated/update_worker.hpp
 if($LASTEXITCODE){throw 'Update worker embedding failed'}
 $imgui='vendor/imgui-1.92.9b'
 $minhook='vendor/minhook-1.3.4'
-$source=@('src/sources/client_source.cpp','src/sources/source_core.cpp','src/sources/event_tap.cpp')
+$source=@('src/sources/client_layout.cpp','src/sources/client_source.cpp','src/sources/source_core.cpp','src/sources/event_tap.cpp')
 $hooks=@('-x','c++',"$minhook/src/buffer.c","$minhook/src/hook.c","$minhook/src/trampoline.c","$minhook/src/hde/hde32.c",'-x','none')
 $options=@('-std=c++20','-O2','-static','-Wall','-Wextra','-Wno-unused-parameter','-DIMGUI_DISABLE_DEMO_WINDOWS','-DIMGUI_DISABLE_DEBUG_TOOLS','-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD','-Isrc','-Iinclude','-Ibuild',"-I$imgui")
 $sources=@('src/runtime.cpp','src/ui.cpp','src/settings.cpp','src/icons.cpp','src/history.cpp','src/checkpoint.cpp','src/updater.cpp',"$imgui/imgui.cpp","$imgui/imgui_draw.cpp","$imgui/imgui_tables.cpp","$imgui/imgui_widgets.cpp","$imgui/backends/imgui_impl_dx9.cpp","$imgui/backends/imgui_impl_win32.cpp")
 $options+="-I$minhook/include"
-& $Compiler @options '-DFTOOLS_BUILD_DLL' '-shared' @sources @source 'src/native_host.cpp' @hooks 'src/ftools.def' '-Wl,--kill-at,--exclude-all-symbols' '-ld3d9' '-lcomctl32' '-limm32' '-ldwmapi' '-lgdi32' '-lgdiplus' '-lshell32' '-lshlwapi' '-lwinhttp' '-lbcrypt' '-o' "$OutputDirectory/FTools.dll"
+& $Compiler @options '-DFTOOLS_BUILD_DLL' '-shared' @sources @source 'src/native_host.cpp' @hooks 'src/ftools.def' '-Wl,--kill-at,--exclude-all-symbols' '-ld3d9' '-lcomctl32' '-limm32' '-ldwmapi' '-lgdi32' '-lgdiplus' '-lshell32' '-lshlwapi' '-lwinhttp' '-o' "$OutputDirectory/FTools.dll"
 if($LASTEXITCODE){throw 'FTools DLL build failed'}
 node tools/verify-binary.mjs "$OutputDirectory/FTools.dll"
 if($LASTEXITCODE){throw 'FTools binary verification failed'}
@@ -33,9 +33,9 @@ if($LASTEXITCODE){throw 'Startup loader build failed'}
 if($LASTEXITCODE){throw 'FTools preview build failed'}
 & $Compiler @options 'tools/release_probe.cpp' 'src/updater.cpp' '-lwinhttp' '-o' "$OutputDirectory/FTools-release-probe.exe"
 if($LASTEXITCODE){throw 'Release channel probe build failed'}
-& $Compiler @options '-municode' @hooks 'tools/source_probe.cpp' @source '-lbcrypt' '-o' "$OutputDirectory/FTools-source-probe.exe"
+& $Compiler @options '-municode' @hooks 'tools/source_probe.cpp' @source '-o' "$OutputDirectory/FTools-source-probe.exe"
 if($LASTEXITCODE){throw 'Source probe build failed'}
-& $Compiler @options '-municode' @hooks 'tools/attach_game.cpp' @source '-lbcrypt' '-o' "$OutputDirectory/FTools-attach.exe"
+& $Compiler @options '-municode' @hooks 'tools/attach_game.cpp' @source '-o' "$OutputDirectory/FTools-attach.exe"
 if($LASTEXITCODE){throw 'Game attach helper build failed'}
 New-Item -ItemType Directory -Force -Path "$OutputDirectory/licenses" | Out-Null
 Copy-Item -LiteralPath "$imgui/LICENSE.txt" -Destination "$OutputDirectory/licenses/ImGui-LICENSE.txt" -Force
@@ -124,14 +124,22 @@ if($Tests) {
     if($LASTEXITCODE){throw 'Event collector test build failed'}
     & './build/FTools-event-tests.exe'
     if($LASTEXITCODE){throw 'Event collector tests failed'}
+    & $Compiler @options '-UNDEBUG' 'tests/client_layout_test.cpp' 'src/sources/client_layout.cpp' '-o' 'build/FTools-client-layout-tests.exe'
+    if($LASTEXITCODE){throw 'Client layout test build failed'}
+    & './build/FTools-client-layout-tests.exe'
+    if($LASTEXITCODE){throw 'Client layout tests failed'}
     & $Compiler @options '-UNDEBUG' 'tests/source_test.cpp' 'src/sources/source_core.cpp' '-o' 'build/FTools-source-tests.exe'
     if($LASTEXITCODE){throw 'Source test build failed'}
     & './build/FTools-source-tests.exe'
     if($LASTEXITCODE){throw 'Source tests failed'}
-    & $Compiler @options '-UNDEBUG' @hooks 'tests/source_hook_test.cpp' @source '-lbcrypt' '-o' 'build/FTools-hook-tests.exe'
+    & $Compiler @options '-UNDEBUG' @hooks 'tests/source_hook_test.cpp' @source '-o' 'build/FTools-hook-tests.exe'
     if($LASTEXITCODE){throw 'Hook test build failed'}
     & './build/FTools-hook-tests.exe'
     if($LASTEXITCODE){throw 'Hook tests failed'}
+    & $Compiler @options '-UNDEBUG' @hooks 'tests/source_binding_test.cpp' @source '-o' 'build/FTools-source-binding-tests.exe'
+    if($LASTEXITCODE){throw 'Source binding test build failed'}
+    & './build/FTools-source-binding-tests.exe'
+    if($LASTEXITCODE){throw 'Source binding tests failed'}
     & $Compiler @options '-UNDEBUG' 'tests/presentation_hook_test.cpp' '-ld3d9' '-o' 'build/FTools-presentation-tests.exe'
     if($LASTEXITCODE){throw 'Presentation test build failed'}
     & './build/FTools-presentation-tests.exe'

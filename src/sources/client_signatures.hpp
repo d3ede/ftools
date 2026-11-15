@@ -1,0 +1,56 @@
+#pragma once
+#include <array>
+#include <cstdint>
+#include <string_view>
+
+// Instruction anchors for the supported x86 ABI. Only addresses/relative calls are masked.
+namespace ftools::source::signatures {
+inline constexpr std::string_view hit =
+    "53 8B DC 83 EC 08 83 E4 F8 83 C4 04 55 8B 6B 04 89 6C 24 04 8B EC 6A FF 68 ?? ?? ?? ?? 64 "
+    "A1 00 00 00 00 50 53 83 EC 68 A1 ?? ?? ?? ?? 33 C5 89 45 EC 56 57 50 8D 45 F4 64 A3 00 00 "
+    "00 00 89 4D 9C 8B 43 0C 89 45 90";
+inline constexpr std::string_view death =
+    "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 18 A1 ?? ?? ?? ?? 33 C5 89 45 F0 "
+    "56 57 50 8D 45 F4 64 A3 00 00 00 00 89 4D E0";
+inline constexpr std::string_view receipt =
+    "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC E4 00 00 00 A1 ?? ?? ?? ?? 33 C5 "
+    "89 45 F0 56 57 50 8D 45 F4 64 A3 00 00 00 00 8B 75 0C 8D 8D 28 FF FF FF E8 ?? ?? ?? ?? 56 "
+    "8D 8D 28 FF FF FF C7 45 FC 00 00 00 00 E8 ?? ?? ?? ?? 8B 7E 08 8B 46 0C 8D 4F 04";
+inline constexpr std::string_view deserialize =
+    "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC D4 00 00 00 A1 ?? ?? ?? ?? 33 C5 "
+    "89 45 F0 53 56 57 50 8D 45 F4 64 A3 00 00 00 00 8B D9 89 9D 24 FF FF FF 8B 75 08 F6 06 01";
+inline constexpr std::string_view money =
+    "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 18 56 57 A1 ?? ?? ?? ?? 33 C5 50 "
+    "8D 45 F4 64 A3 00 00 00 00 8B 75 0C";
+inline constexpr std::string_view quantity =
+    "55 8B EC 53 56 8B 75 0C 57 8B 56 08 8B 46 0C 8D 4A 01 3B C8 77 04 8A 3A EB 04 32 FF 8B C8";
+inline constexpr std::string_view experience =
+    "55 8B EC 83 E4 F8 8B 55 0C 83 EC 0C 8B 4A 0C 53 56 8B 72 08 57 8D 46 08 3B C1";
+inline constexpr std::string_view itemUpdate =
+    "55 8B EC 83 EC 14 53 56 8B 75 0C 57 8B 46 08 8B 4E 0C 40 3B C1 8B F9 0F 46 F8 89 7E 08";
+inline constexpr std::string_view player =
+    "A1 ?? ?? ?? ?? 05 20 03 00 00 50 E8 ?? ?? ?? ?? A1 ?? ?? ?? ?? 8B 8F 8C 10 00 00 05 D8 11 00 00";
+inline constexpr std::string_view xp =
+    "8B 91 4C 06 00 00 C1 E2 05 8B 82 ?? ?? ?? ?? 8B 92 ?? ?? ?? ?? C3";
+inline constexpr std::string_view windows =
+    "8B 0D ?? ?? ?? ?? 33 C0 85 C9 7E 1F 8B 35 ?? ?? ?? ?? 85 C0 78 2C 3B C1 7D 28 8B 14 86 81 7A 30 F1 03 00 00";
+inline constexpr std::string_view farm =
+    "C7 03 ?? ?? ?? ?? 0F 84 ?? ?? ?? ?? E8 ?? ?? ?? ?? 85 C0 0F 84 ?? ?? ?? ?? 8B 10 8B C8";
+inline constexpr std::string_view items =
+    "55 8B EC 8B 55 08 A1 ?? ?? ?? ?? 57 8B F9 85 D2 78 3D 3B D0 7D 39 56 72 04 33 F6 EB 08 A1 "
+    "?? ?? ?? ?? 8B 34 90";
+inline constexpr std::string_view lookup =
+    "55 8B EC 83 EC 08 53 8B 5D 08 0F B6 C3 35 C5 9D 1C 81 69 D0 93 01 00 01 8B C3 C1 E8 08 0F "
+    "B6 C0 56 8B F1 33 D0 8B C3 C1 E8 10 0F B6 C0 69 CA 93 01 00 01 C1 EB 18 33 C8 69 C1 93 01 "
+    "00 01 8B CE 33 C3 69 C0 93 01 00 01 50 8D 45 08 50 8D 45 F8 50 E8 ?? ?? ?? ?? 8B 48 04 85 "
+    "C9 74 1A 3B 4E 04 74 15 8B 45 0C 8B 49 0C 5E 5B 89 08 B8 01 00 00 00 8B E5 5D C2 08 00";
+inline constexpr std::array handlers{hit, death, receipt, deserialize, money, quantity, experience, itemUpdate};
+struct Guard { std::size_t handler; std::uint32_t offset; std::string_view bytes; };
+// Character type, inventory storage/stride and quantity width used by the decoders.
+inline constexpr std::array guards{
+    Guard{4, 0x7d, "83 B8 70 01 00 00 05 0F 44 F8"},
+    Guard{5, 0x82, "8B 8C 81 0C 0A 00 00 3B 51 0C 73 68 69 F2 C8 00 00 00 03 71 10 83 7E 08 00"},
+    Guard{5, 0xae, "66 89 7E 70"},
+    Guard{6, 0x70, "83 B8 70 01 00 00 05 0F 44 C8"}
+};
+}

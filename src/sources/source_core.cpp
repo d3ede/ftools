@@ -11,10 +11,6 @@ template<class T> bool read(const Memory& memory, std::uint32_t address, T& outp
     if(address < 0x10000 || std::uint64_t(address) + sizeof(T) > 0x100000000ull) return false;
     return memory.read(address, std::as_writable_bytes(std::span<T>(&output, 1)));
 }
-std::uint32_t at(std::uint32_t base, std::uint32_t va) noexcept {
-    const auto value = std::uint64_t(base) + va - PreferredBase;
-    return value <= UINT32_MAX ? static_cast<std::uint32_t>(value) : 0;
-}
 template<class T> T field(const std::array<std::byte, 40>& bytes, std::size_t offset) noexcept {
     T value{}; std::memcpy(&value, bytes.data() + offset, sizeof value); return value;
 }
@@ -22,16 +18,16 @@ bool add(std::uint64_t& value, std::uint64_t amount) noexcept {
     if(amount > UINT64_MAX - value) return false;
     value += amount; return true;
 }
-bool threshold(const Memory& memory, std::uint32_t base, std::uint32_t level, std::uint64_t& result) noexcept {
+bool threshold(const Memory& memory, const ClientLayout& layout, std::uint32_t level, std::uint64_t& result) noexcept {
     std::int64_t value = 0;
-    if(level == 0 || level >= MaxLevel || !read(memory, at(base, 0xc6f860 + level * 32), value) || value <= 0) return false;
+    if(level == 0 || level >= MaxLevel || !read(memory, layout.experience + level * 32, value) || value <= 0) return false;
     result = static_cast<std::uint64_t>(value); return true;
 }
 }
-Status readRaw(const Memory& memory, std::uint32_t base, RawSample& output) noexcept {
+Status readRaw(const Memory& memory, const ClientLayout& layout, RawSample& output) noexcept {
     RawSample result;
-    if(base < 0x10000 || std::uint64_t(base) + 0x928000 > UINT32_MAX) return Status::Unsupported;
-    if(!read(memory, at(base, 0xc41ccc), result.player)) return Status::ReadError;
+    if(layout.base < 0x10000 || !layout.size || std::uint64_t(layout.base) + layout.size > UINT32_MAX) return Status::Unsupported;
+    if(!read(memory, layout.player, result.player)) return Status::ReadError;
     if(!result.player) return Status::Waiting;
     std::array<std::uint32_t, 3> actor{};
     std::uint32_t actorType = 0, deleted = 0;
@@ -41,10 +37,10 @@ Status readRaw(const Memory& memory, std::uint32_t base, RawSample& output) noex
     if((deleted & 1) || actorType != 5 || !result.playerId || !result.characterId) return Status::Waiting;
     result.level = actor[0];
     const auto xp = std::uint64_t(actor[1]) | (std::uint64_t(actor[2]) << 32);
-    if(!threshold(memory, base, result.level, result.requiredXp) || xp >= result.requiredXp) return Status::InvalidData;
+    if(!threshold(memory, layout, result.level, result.requiredXp) || xp >= result.requiredXp) return Status::InvalidData;
     result.xp = xp;
     struct Windows { std::uint32_t entries; std::int32_t count; } windows{};
-    if(!read(memory, at(base, 0xd1d364), windows)) return Status::ReadError;
+    if(!read(memory, layout.windows, windows)) return Status::ReadError;
     if(windows.count < 0 || windows.count > 256) return Status::InvalidData;
     std::array<std::uint32_t, 256> pointers{};
     if(windows.count && !memory.read(windows.entries, std::as_writable_bytes(std::span(pointers).first(windows.count)))) return Status::ReadError;
@@ -55,7 +51,7 @@ Status readRaw(const Memory& memory, std::uint32_t base, RawSample& output) noex
         if(result.farm) return Status::InvalidData;
         std::uint32_t vtable = 0;
         if(!read(memory, pointers[i], vtable)) return Status::ReadError;
-        if(vtable != at(base, 0xba4e44)) return Status::Unsupported;
+        if(vtable != layout.farmVtable) return Status::Unsupported;
         std::array<std::byte, 40> bytes{};
         if(!read(memory, pointers[i] + 0x1080, bytes)) return Status::ReadError;
         result.farm = pointers[i]; result.farmState = field<std::uint32_t>(bytes, 0);
@@ -68,8 +64,8 @@ Status readRaw(const Memory& memory, std::uint32_t base, RawSample& output) noex
     std::uint32_t playerAfter = 0;
     std::array<std::uint32_t, 3> actorAfter{};
     Windows windowsAfter{};
-    if(!read(memory, at(base, 0xc41ccc), playerAfter) || !read(memory, result.player + 0x64c, actorAfter) ||
-       !read(memory, at(base, 0xd1d364), windowsAfter)) return Status::ReadError;
+    if(!read(memory, layout.player, playerAfter) || !read(memory, result.player + 0x64c, actorAfter) ||
+       !read(memory, layout.windows, windowsAfter)) return Status::ReadError;
     if(playerAfter != result.player || actorAfter != actor || windowsAfter.entries != windows.entries || windowsAfter.count != windows.count)
         return Status::Unstable;
     if(result.farm) {
@@ -77,17 +73,17 @@ Status readRaw(const Memory& memory, std::uint32_t base, RawSample& output) noex
         std::uint32_t id = 0, vtable = 0;
         if(!read(memory, result.farm, vtable) || !read(memory, result.farm + 0x30, id) ||
            !read(memory, result.farm + 0x1080, again)) return Status::ReadError;
-        if(vtable != at(base, 0xba4e44) || id != 0x3de || field<std::uint32_t>(again, 0) != result.farmState ||
+        if(vtable != layout.farmVtable || id != 0x3de || field<std::uint32_t>(again, 0) != result.farmState ||
            field<std::int32_t>(again, 4) != static_cast<std::int64_t>(result.kills) ||
            field<std::int64_t>(again, 16) != static_cast<std::int64_t>(result.damage) ||
            field<std::int64_t>(again, 32) != static_cast<std::int64_t>(result.penya)) return Status::Unstable;
     }
     output = result; return Status::Ok;
 }
-bool readItemMetadata(const Memory& memory,std::uint32_t base,std::uint64_t id,ItemMetadata& output) noexcept {
+bool readItemMetadata(const Memory& memory,const ClientLayout& layout,std::uint64_t id,ItemMetadata& output) noexcept {
     output={};
     std::uint32_t table=0,count=0,property=0,actualId=0;
-    if(!id || id>UINT32_MAX || !read(memory,at(base,0xc6c314),table) || !read(memory,at(base,0xc6c324),count) ||
+    if(!id || id>UINT32_MAX || !read(memory,layout.items,table) || !read(memory,layout.itemCount,count) ||
        count>1000000 || id>=count || !read(memory,table+static_cast<std::uint32_t>(id)*4,property) ||
        !property || !read(memory,property,actualId) || actualId!=id) return false;
     std::array<char,64> nativeName{},nativeIcon{};
@@ -114,10 +110,10 @@ bool readItemMetadata(const Memory& memory,std::uint32_t base,std::uint64_t id,I
     }
     output=result; return true;
 }
-bool readHudLayout(const Memory& memory,std::uint32_t base,HudLayout& output) noexcept {
+bool readHudLayout(const Memory& memory,const ClientLayout& layout,HudLayout& output) noexcept {
     output={};
     std::array<std::uint32_t,2> windows{};
-    if(!read(memory,at(base,0xd1d364),windows) || windows[1]>256) return false;
+    if(!read(memory,layout.windows,windows) || windows[1]>256) return false;
     std::array<std::uint32_t,256> pointers{};
     if(windows[1] && !memory.read(windows[0],std::as_writable_bytes(std::span(pointers).first(windows[1])))) return false;
     std::array<std::int32_t,4> viewport{},status{},buffs{},chat{},taskbar{};
@@ -148,9 +144,9 @@ bool decodeMainInventoryUpdate(std::span<const std::byte> packet,std::uint32_t& 
     if((kind!=0 && kind!=8) || container!=1) return false;
     slot=std::to_integer<std::uint32_t>(packet[1]); return true;
 }
-bool readMainInventorySlot(const Memory& memory,std::uint32_t base,std::uint32_t slot,InventorySlot& output) noexcept {
+bool readMainInventorySlot(const Memory& memory,const ClientLayout& layout,std::uint32_t slot,InventorySlot& output) noexcept {
     InventorySlot result; std::uint32_t flags=0,type=0,capacity=0;
-    if(!read(memory,at(base,0xc41ccc),result.player) || result.player<0x10000 ||
+    if(!read(memory,layout.player,result.player) || result.player<0x10000 ||
        std::uint64_t(result.player)+0xa10>UINT32_MAX ||
        !read(memory,result.player+4,flags) || (flags&1) ||
        !read(memory,result.player+0x170,type) || type!=5 ||
@@ -181,15 +177,15 @@ bool confirmedInventoryChange(const InventorySlot& before,const InventorySlot& a
     result.amount=result.gain ? quantity-before.quantity : before.quantity-quantity;
     output=result; return true;
 }
-bool experienceDifference(const Memory& memory,std::uint32_t base,std::uint32_t beforeLevel,std::uint64_t beforeXp,
+bool experienceDifference(const Memory& memory,const ClientLayout& layout,std::uint32_t beforeLevel,std::uint64_t beforeXp,
     std::uint32_t afterLevel,std::uint64_t afterXp,Change& output) noexcept {
     std::uint64_t beforeRequired=0,afterRequired=0;
-    if(!threshold(memory,base,beforeLevel,beforeRequired) || !threshold(memory,base,afterLevel,afterRequired) ||
+    if(!threshold(memory,layout,beforeLevel,beforeRequired) || !threshold(memory,layout,afterLevel,afterRequired) ||
        beforeXp>=beforeRequired || afterXp>=afterRequired) return false;
     auto low=beforeXp,high=afterXp;
     for(auto level=std::min(beforeLevel,afterLevel);level<std::max(beforeLevel,afterLevel);++level) {
         std::uint64_t needed=0;
-        if(!threshold(memory,base,level,needed) || !add(beforeLevel<afterLevel ? high : low,needed)) return false;
+        if(!threshold(memory,layout,level,needed) || !add(beforeLevel<afterLevel ? high : low,needed)) return false;
     }
     const auto percentage=static_cast<double>((static_cast<long double>(afterLevel)+static_cast<long double>(afterXp)/afterRequired-
         beforeLevel-static_cast<long double>(beforeXp)/beforeRequired)*100);
@@ -198,7 +194,7 @@ bool experienceDifference(const Memory& memory,std::uint32_t base,std::uint32_t 
     result.amount=result.gain ? high-low : low-high;result.percent=std::abs(percentage);result.percentKnown=true;
     output=result; return true;
 }
-Status ProgressTracker::observe(const Memory& memory, std::uint32_t base, const RawSample& raw, Sample& output) noexcept {
+Status ProgressTracker::observe(const Memory& memory, const ClientLayout& layout, const RawSample& raw, Sample& output) noexcept {
     auto candidate = *this;
     if(!raw.playerId || !raw.requiredXp || raw.xp >= raw.requiredXp || raw.level == 0 || raw.level >= MaxLevel) return Status::InvalidData;
     const auto key = raw.characterId ? raw.characterId : raw.playerId;
@@ -212,12 +208,12 @@ Status ProgressTracker::observe(const Memory& memory, std::uint32_t base, const 
         if(before.level <= raw.level) {
             for(auto level = before.level; level < raw.level; ++level) {
                 std::uint64_t needed = 0;
-                if(!threshold(memory, base, level, needed) || !add(high, needed)) return Status::InvalidData;
+                if(!threshold(memory, layout, level, needed) || !add(high, needed)) return Status::InvalidData;
             }
         } else {
             for(auto level = raw.level; level < before.level; ++level) {
                 std::uint64_t needed = 0;
-                if(!threshold(memory, base, level, needed) || !add(low, needed)) return Status::InvalidData;
+                if(!threshold(memory, layout, level, needed) || !add(low, needed)) return Status::InvalidData;
             }
         }
         if(high >= low) {

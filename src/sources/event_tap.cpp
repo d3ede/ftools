@@ -22,7 +22,8 @@ std::array<Record, Capacity> queue{};
 std::size_t queued = 0;
 Status queueStatus = Status::Ok;
 std::atomic<bool> enabled{false};
-std::uint32_t moduleBase = 0, totalsOwner = 0;
+ClientLayout clientLayout;
+std::uint32_t totalsOwner = 0;
 HMODULE moduleReference = nullptr;
 bool initialized = false, parked = false;
 using Handler = void (__thiscall*)(void*, std::uint32_t, void*);
@@ -31,7 +32,7 @@ Handler originalHit = nullptr, originalDeath = nullptr, originalReceipt = nullpt
 Handler originalStat = nullptr;
 Handler originalQuantity=nullptr,originalExperience=nullptr,originalItemUpdate=nullptr;
 Deserialize originalDeserialize = nullptr;
-std::array<void*,ClientHandlers.size()> targets{};
+std::array<void*,ClientHandlerCount> targets{};
 std::size_t created = 0;
 struct ReceiptContext {
     ReceiptContext* previous = nullptr;
@@ -39,7 +40,6 @@ struct ReceiptContext {
     bool parsed = false;
 };
 thread_local ReceiptContext* receiptContext = nullptr;
-std::uint32_t address(std::uint32_t va) noexcept { return moduleBase + va - PreferredBase; }
 bool bytes(std::uintptr_t ptr, void* output, std::size_t count) noexcept {
     if(ptr < 0x10000 || ptr > UINT32_MAX || count > 256 || std::uint64_t(ptr) + count > 0x100000000ull) return false;
     SIZE_T read = 0;
@@ -63,7 +63,7 @@ void push(const Record& record) noexcept {
     ReleaseSRWLockExclusive(&queueLock);
 }
 bool player(std::uint32_t& pointer, std::uint32_t& id, std::uint32_t& character) noexcept {
-    if(!read(address(0xc41ccc), pointer) || !pointer) return false;
+    if(!read(clientLayout.player, pointer) || !pointer) return false;
     std::uint32_t type = 0, flags = 0;
     return read(pointer + 4, flags) && !(flags & 1) && read(pointer + 0x170, type) && type == 5 &&
         read(pointer + 0x2d4, id) && id && read(pointer + 0x320, character) && character;
@@ -76,9 +76,9 @@ bool payload(void* archive, void* output, std::size_t size) noexcept {
 }
 std::uint32_t object(std::uint32_t id) noexcept {
     using Lookup = int (__thiscall*)(void*, std::uint32_t, void**);
-    auto lookup = reinterpret_cast<Lookup>(address(0x6d7180));
+    auto lookup = reinterpret_cast<Lookup>(clientLayout.lookup);
     void* result = nullptr;
-    if(!lookup(reinterpret_cast<void*>(address(0xc6c12c)), id, &result)) return 0;
+    if(!lookup(reinterpret_cast<void*>(clientLayout.objects), id, &result)) return 0;
     const auto ptr = reinterpret_cast<std::uintptr_t>(result);
     std::uint32_t type = 0, flags = 0;
     if(!read(ptr + 4, flags) || (flags & 1) || !read(ptr + 0x170, type) || type != 5) return 0;
@@ -184,12 +184,12 @@ void __fastcall quantityHook(void* self,void*,std::uint32_t receiver,void* archi
     struct Quantity {std::uint8_t bag,slot;std::uint16_t count;} update{};
     const LocalMemory memory; InventorySlot before;
     const bool capture=enabled.load(std::memory_order_acquire) && payload(archive,&update,sizeof update) && update.bag==0 &&
-        readMainInventorySlot(memory,moduleBase,update.slot,before) && before.owner==receiver && before.itemId && before.quantity;
+        readMainInventorySlot(memory,clientLayout,update.slot,before) && before.owner==receiver && before.itemId && before.quantity;
     SetLastError(beforeError); originalQuantity(self,receiver,archive);
     const auto afterError=GetLastError();
     if(capture) {
         InventorySlot after; Change change;
-        if(readMainInventorySlot(memory,moduleBase,update.slot,after) && confirmedInventoryChange(before,after,change)) {
+        if(readMainInventorySlot(memory,clientLayout,update.slot,after) && confirmedInventoryChange(before,after,change)) {
             Record event;event.owner=before.owner;event.character=before.character;event.inventory=true;
             event.itemId=before.itemId;event.quantity=after.quantity;event.previousQuantity=before.quantity;push(event);
         }
@@ -201,13 +201,13 @@ void __fastcall itemUpdateHook(void* self,void*,std::uint32_t receiver,void* arc
     std::array<std::byte,15> packet{}; std::uint32_t slot=0;
     const LocalMemory memory; InventorySlot before;
     const bool capture=enabled.load(std::memory_order_acquire) && payload(archive,packet.data(),packet.size()) &&
-        decodeMainInventoryUpdate(packet,slot) && readMainInventorySlot(memory,moduleBase,slot,before) &&
+        decodeMainInventoryUpdate(packet,slot) && readMainInventorySlot(memory,clientLayout,slot,before) &&
         before.owner==receiver && before.itemId && before.quantity;
     SetLastError(beforeError); originalItemUpdate(self,receiver,archive);
     const auto afterError=GetLastError();
     if(capture) {
         InventorySlot after; Change change;
-        if(readMainInventorySlot(memory,moduleBase,slot,after) && confirmedInventoryChange(before,after,change)) {
+        if(readMainInventorySlot(memory,clientLayout,slot,after) && confirmedInventoryChange(before,after,change)) {
             Record event;event.owner=before.owner;event.character=before.character;event.inventory=true;
             event.itemId=before.itemId;event.quantity=after.quantity;event.previousQuantity=before.quantity;push(event);
         }
@@ -226,7 +226,7 @@ void __fastcall experienceHook(void* self,void*,std::uint32_t receiver,void* arc
         const auto beforeXp=std::uint64_t(before[1])|(std::uint64_t(before[2])<<32);
         const auto afterXp=std::uint64_t(after[1])|(std::uint64_t(after[2])<<32);
         const LocalMemory memory;
-        if(experienceDifference(memory,moduleBase,before[0],beforeXp,after[0],afterXp,event.xp)) {
+        if(experienceDifference(memory,clientLayout,before[0],beforeXp,after[0],afterXp,event.xp)) {
             if(event.xp.amount) push(event);
         } else fault(Status::InvalidData);
     }
@@ -246,20 +246,20 @@ bool cleanup() noexcept {
     return ok;
 }
 }
-bool startEventTap(std::uint32_t base) noexcept {
-    if(enabled.load() || parked || (initialized && (moduleBase != base || created != targets.size()))) return false;
-    moduleBase = base;
+bool startEventTap(const ClientLayout& layout) noexcept {
+    if(enabled.load() || parked || (initialized && (clientLayout != layout || created != targets.size()))) return false;
     if(!initialized) {
+        clientLayout = layout; // Immutable once native callbacks can read the binding.
         if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
             reinterpret_cast<LPCWSTR>(&startEventTap), &moduleReference)) return false;
         const auto init = MH_Initialize();
         if(init != MH_OK && init != MH_ERROR_ALREADY_INITIALIZED) return false;
         initialized = true;
-        for(std::size_t i=0;i<targets.size();++i) targets[i]=reinterpret_cast<void*>(address(ClientHandlers[i]));
-        const std::array<void*,ClientHandlers.size()> detours{reinterpret_cast<void*>(&hitHook), reinterpret_cast<void*>(&deathHook),
+        for(std::size_t i=0;i<targets.size();++i) targets[i]=reinterpret_cast<void*>(clientLayout.handlers[i]);
+        const std::array<void*,ClientHandlerCount> detours{reinterpret_cast<void*>(&hitHook), reinterpret_cast<void*>(&deathHook),
             reinterpret_cast<void*>(&receiptHook), reinterpret_cast<void*>(&deserializeHook), reinterpret_cast<void*>(&statHook),
             reinterpret_cast<void*>(&quantityHook),reinterpret_cast<void*>(&experienceHook),reinterpret_cast<void*>(&itemUpdateHook)};
-        const std::array<void**,ClientHandlers.size()> originals{reinterpret_cast<void**>(&originalHit), reinterpret_cast<void**>(&originalDeath),
+        const std::array<void**,ClientHandlerCount> originals{reinterpret_cast<void**>(&originalHit), reinterpret_cast<void**>(&originalDeath),
             reinterpret_cast<void**>(&originalReceipt), reinterpret_cast<void**>(&originalDeserialize), reinterpret_cast<void**>(&originalStat),
             reinterpret_cast<void**>(&originalQuantity),reinterpret_cast<void**>(&originalExperience),reinterpret_cast<void**>(&originalItemUpdate)};
         for(std::size_t i = 0; i < targets.size(); ++i) {

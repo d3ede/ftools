@@ -1,0 +1,172 @@
+#include "client_layout.hpp"
+#include "client_signatures.hpp"
+#include "source_core.hpp"
+#include <windows.h>
+#include <algorithm>
+#include <cstring>
+#include <vector>
+
+namespace ftools::source {
+namespace {
+using Pattern = std::vector<int>;
+Pattern parse(std::string_view text) {
+    Pattern result;
+    while(!text.empty()) {
+        const auto end = text.find(' ');
+        const auto token = text.substr(0, end);
+        auto hex = [](char c) { return c >= '0' && c <= '9' ? c-'0' : c >= 'A' && c <= 'F' ? c-'A'+10 : -1; };
+        if(token == "??") result.push_back(-1);
+        else if(token.size() == 2 && hex(token[0]) >= 0 && hex(token[1]) >= 0)
+            result.push_back(hex(token[0])*16+hex(token[1]));
+        else return {};
+        if(end == std::string_view::npos) break;
+        text.remove_prefix(end+1);
+    }
+    return result;
+}
+bool matches(std::span<const std::byte> bytes, const Pattern& pattern) {
+    if(pattern.empty() || bytes.size() < pattern.size()) return false;
+    for(std::size_t i=0; i<pattern.size(); ++i)
+        if(pattern[i] >= 0 && std::to_integer<int>(bytes[i]) != pattern[i]) return false;
+    return true;
+}
+class Image {
+    struct Section {
+        std::uint32_t address, size, flags;
+        std::vector<std::byte> code;
+    };
+    const Memory& memory;
+    std::uint32_t base, size = 0;
+    std::vector<Section> sections;
+    template<class T> bool read(std::uint32_t address, T& value) const {
+        return address >= base && std::uint64_t(address)+sizeof(T) <= std::uint64_t(base)+size &&
+            memory.read(address, std::as_writable_bytes(std::span(&value, 1)));
+    }
+public:
+    Image(const Memory& input, std::uint32_t address) : memory(input), base(address) {}
+    bool load() {
+        if(base < 0x10000 || std::uint64_t(base)+4096 > UINT32_MAX) return false;
+        size = 4096;
+        IMAGE_DOS_HEADER dos{};
+        IMAGE_NT_HEADERS32 nt{};
+        if(!read(base, dos) || dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew <= 0 || dos.e_lfanew > 3072 ||
+           !read(base+dos.e_lfanew, nt) || nt.Signature != IMAGE_NT_SIGNATURE ||
+           nt.FileHeader.Machine != IMAGE_FILE_MACHINE_I386 || nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC ||
+           nt.FileHeader.SizeOfOptionalHeader != sizeof(IMAGE_OPTIONAL_HEADER32) ||
+           !nt.FileHeader.NumberOfSections || nt.FileHeader.NumberOfSections > 32 ||
+           nt.OptionalHeader.SizeOfImage < 4096 || nt.OptionalHeader.SizeOfImage > 128*1024*1024 ||
+           std::uint64_t(base)+nt.OptionalHeader.SizeOfImage > UINT32_MAX) return false;
+        size = nt.OptionalHeader.SizeOfImage;
+        const auto table = base+dos.e_lfanew+24+nt.FileHeader.SizeOfOptionalHeader;
+        std::size_t totalCode = 0;
+        for(unsigned i=0; i<nt.FileHeader.NumberOfSections; ++i) {
+            IMAGE_SECTION_HEADER header{};
+            if(!read(table+i*sizeof(header), header)) return false;
+            const auto length = header.Misc.VirtualSize;
+            if(!length || header.VirtualAddress < 4096 || header.VirtualAddress >= size || length > size-header.VirtualAddress)
+                return false;
+            const auto start = base+header.VirtualAddress;
+            for(const auto& previous : sections)
+                if(start < previous.address+previous.size && previous.address < start+length) return false;
+            Section section{start, length, header.Characteristics, {}};
+            if((header.Characteristics & (IMAGE_SCN_MEM_EXECUTE|IMAGE_SCN_MEM_READ)) == (IMAGE_SCN_MEM_EXECUTE|IMAGE_SCN_MEM_READ)) {
+                if(header.Characteristics & (IMAGE_SCN_MEM_WRITE|IMAGE_SCN_MEM_DISCARDABLE)) return false;
+                totalCode += length;
+                if(totalCode > 64*1024*1024) return false;
+                section.code.resize(length);
+                for(std::size_t offset=0; offset<length; offset+=65536) {
+                    const auto count = std::min<std::size_t>(65536, length-offset);
+                    if(!memory.read(start+static_cast<std::uint32_t>(offset), std::span(section.code).subspan(offset, count))) return false;
+                }
+            }
+            sections.push_back(std::move(section));
+        }
+        return totalCode != 0;
+    }
+    bool region(std::uint32_t address, std::size_t count, std::uint32_t required, std::uint32_t forbidden) const {
+        for(const auto& section : sections)
+            if(address >= section.address && address-section.address < section.size && count <= section.size-(address-section.address))
+                return (section.flags & required) == required && !(section.flags & (forbidden|IMAGE_SCN_MEM_DISCARDABLE));
+        return false;
+    }
+    bool data(std::uint32_t address, std::size_t count) const {
+        return region(address, count, IMAGE_SCN_MEM_READ|IMAGE_SCN_MEM_WRITE, IMAGE_SCN_MEM_EXECUTE);
+    }
+    bool code(std::uint32_t address, std::string_view text) const {
+        const auto pattern = parse(text);
+        for(const auto& section : sections)
+            if(address >= section.address && address-section.address < section.code.size())
+                return matches(std::span(section.code).subspan(address-section.address), pattern);
+        return false;
+    }
+    std::uint32_t find(std::string_view text) const {
+        const auto pattern = parse(text);
+        if(pattern.empty() || pattern[0] < 0) return 0;
+        std::uint32_t result = 0;
+        for(const auto& section : sections) {
+            if(section.code.size() < pattern.size()) continue;
+            const auto limit = section.code.size()-pattern.size();
+            for(std::size_t i=0; i<=limit; ++i) {
+                if(std::to_integer<int>(section.code[i]) != pattern[0] || !matches(std::span(section.code).subspan(i), pattern)) continue;
+                if(result) return 0; // Multiple matches are not a usable ABI binding.
+                result = section.address+static_cast<std::uint32_t>(i);
+            }
+        }
+        return result;
+    }
+    std::uint32_t value(std::uint32_t address) const {
+        std::uint32_t result = 0;
+        return read(address, result) ? result : 0;
+    }
+    std::uint32_t call(std::uint32_t address) const {
+        if(!code(address, "E8 ?? ?? ?? ??")) return 0;
+        const auto target = std::int64_t(address)+5+static_cast<std::int32_t>(value(address+1));
+        return target >= base && target < std::int64_t(base)+size ? static_cast<std::uint32_t>(target) : 0;
+    }
+    std::uint32_t imageSize() const { return size; }
+};
+}
+bool discoverClientLayout(const Memory& memory, std::uint32_t base, ClientLayout& output) {
+    // Leave the caller's binding untouched on every rejection.
+    Image image(memory, base);
+    if(!image.load()) return false;
+    ClientLayout result; result.base=base; result.size=image.imageSize();
+    for(std::size_t i=0; i<result.handlers.size(); ++i) {
+        result.handlers[i]=image.find(signatures::handlers[i]);
+        if(!result.handlers[i]) return false;
+        for(std::size_t j=0; j<i; ++j) if(result.handlers[j]==result.handlers[i]) return false;
+    }
+    for(const auto& guard : signatures::guards)
+        if(!image.code(result.handlers[guard.handler]+guard.offset,guard.bytes)) return false;
+    const auto player=image.find(signatures::player), xp=image.find(signatures::xp);
+    const auto windows=image.find(signatures::windows), farm=image.find(signatures::farm), items=image.find(signatures::items);
+    if(!player || !xp || !windows || !farm || !items) return false;
+    result.player=image.value(player+1);
+    result.experience=image.value(xp+11);
+    result.windows=image.value(windows+14);
+    result.farmVtable=image.value(farm+2);
+    result.itemCount=image.value(items+7);
+    result.items=image.value(items+30);
+    const auto money=result.handlers[4];
+    if(!image.code(money+0x5f, "B9 ?? ?? ?? ?? 8D 45 EC 50 FF 75 08 E8 ?? ?? ?? ??")) return false;
+    result.objects=image.value(money+0x60);
+    result.lookup=image.call(money+0x6b);
+    // Independent references must agree before any function is called or patched.
+    if(image.value(player+17)!=result.player || image.value(xp+17)!=result.experience+4 ||
+       image.value(windows+2)!=result.windows+4 || image.value(farm-5)!=result.player ||
+       !image.code(farm-7,"83 3D ?? ?? ?? ?? 00") ||
+       !image.code(result.handlers[2]+0x74,"8B 35 ?? ?? ?? ?? 81 C6 64 06 00 00") ||
+       image.value(result.handlers[2]+0x76)!=result.player ||
+       image.call(result.handlers[2]+0x49)!=result.handlers[3] || !image.code(result.lookup,signatures::lookup) ||
+       !image.code(result.handlers[5]+0x4d,"B9 ?? ?? ?? ?? E8 ?? ?? ?? ??") ||
+       image.value(result.handlers[5]+0x4e)!=result.objects || image.call(result.handlers[5]+0x52)!=result.lookup ||
+       !image.code(result.handlers[6]+0x5c,"B9 ?? ?? ?? ?? E8 ?? ?? ?? ??") ||
+       image.value(result.handlers[6]+0x5d)!=result.objects || image.call(result.handlers[6]+0x61)!=result.lookup) return false;
+    if(!image.data(result.player,4) || !image.data(result.experience,200*32) || !image.data(result.windows,8) ||
+       !image.data(result.items,4) || !image.data(result.itemCount,4) || !image.data(result.objects,24) ||
+       !image.region(result.farmVtable,4,IMAGE_SCN_MEM_READ,IMAGE_SCN_MEM_EXECUTE|IMAGE_SCN_MEM_WRITE) ||
+       !image.region(image.value(result.farmVtable),16,IMAGE_SCN_MEM_READ|IMAGE_SCN_MEM_EXECUTE,IMAGE_SCN_MEM_WRITE)) return false;
+    output=result;
+    return true;
+}
+}

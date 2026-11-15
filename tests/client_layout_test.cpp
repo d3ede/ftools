@@ -1,0 +1,142 @@
+#include "sources/source_core.hpp"
+#include "sources/client_signatures.hpp"
+#include <windows.h>
+#include <cassert>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <vector>
+
+using namespace ftools::source;
+namespace {
+struct ImageMemory final : Memory {
+    std::uint32_t base=0x400000;
+    std::vector<std::byte> image=std::vector<std::byte>(0x14000);
+    std::uint32_t unreadable=0;
+    bool read(std::uint32_t address,std::span<std::byte> output) const noexcept override {
+        if(address<base || std::uint64_t(address-base)+output.size()>image.size() ||
+           (unreadable && address<=unreadable && std::uint64_t(address)+output.size()>unreadable)) return false;
+        std::memcpy(output.data(),image.data()+address-base,output.size());return true;
+    }
+    template<class T> void put(std::uint32_t address,const T& value) {
+        assert(address>=base && std::uint64_t(address-base)+sizeof value<=image.size());
+        std::memcpy(image.data()+address-base,&value,sizeof value);
+    }
+    void pattern(std::uint32_t address,std::string_view text) {
+        while(!text.empty()) {
+            const auto end=text.find(' ');const auto token=text.substr(0,end);
+            const auto value=token=="??" ? 0 : std::stoul(std::string(token),nullptr,16);
+            put(address++,static_cast<std::uint8_t>(value));
+            if(end==std::string_view::npos) break;
+            text.remove_prefix(end+1);
+        }
+    }
+    void call(std::uint32_t at,std::uint32_t target) {
+        put(at,std::uint8_t{0xe8});put(at+1,static_cast<std::int32_t>(std::int64_t(target)-at-5));
+    }
+};
+struct Fixture {
+    ImageMemory memory;
+    ClientLayout expected;
+    std::uint32_t playerAnchor,xpAnchor,windowsAnchor,farmAnchor,itemsAnchor;
+    // Shift every code/data anchor independently of the load base.
+    Fixture(std::uint32_t base=0x400000,std::uint32_t shift=0) {
+        memory.base=base;
+        IMAGE_DOS_HEADER dos{};dos.e_magic=IMAGE_DOS_SIGNATURE;dos.e_lfanew=0x80;memory.put(base,dos);
+        IMAGE_NT_HEADERS32 nt{};nt.Signature=IMAGE_NT_SIGNATURE;nt.FileHeader.Machine=IMAGE_FILE_MACHINE_I386;
+        nt.FileHeader.NumberOfSections=3;nt.FileHeader.SizeOfOptionalHeader=sizeof(IMAGE_OPTIONAL_HEADER32);
+        nt.OptionalHeader.Magic=IMAGE_NT_OPTIONAL_HDR32_MAGIC;nt.OptionalHeader.SizeOfImage=memory.image.size();
+        nt.OptionalHeader.ImageBase=0x400000;memory.put(base+0x80,nt);
+        IMAGE_SECTION_HEADER section{};section.VirtualAddress=0x1000;section.Misc.VirtualSize=0x5000;
+        section.Characteristics=IMAGE_SCN_MEM_READ|IMAGE_SCN_MEM_EXECUTE;memory.put(base+0x178,section);
+        section.VirtualAddress=0x6000;section.Misc.VirtualSize=0x1000;section.Characteristics=IMAGE_SCN_MEM_READ;
+        memory.put(base+0x1a0,section);
+        section.VirtualAddress=0x7000;section.Misc.VirtualSize=0xd000;section.Characteristics=IMAGE_SCN_MEM_READ|IMAGE_SCN_MEM_WRITE;
+        memory.put(base+0x1c8,section);
+        expected.base=base;expected.size=memory.image.size();
+        for(std::size_t i=0;i<8;++i) {
+            expected.handlers[i]=base+0x1100+static_cast<std::uint32_t>(i)*0x300+shift;
+            memory.pattern(expected.handlers[i],signatures::handlers[i]);
+        }
+        for(const auto& guard : signatures::guards) memory.pattern(expected.handlers[guard.handler]+guard.offset,guard.bytes);
+        expected.lookup=base+0x3000+shift;memory.pattern(expected.lookup,signatures::lookup);
+        expected.player=base+0x7100+shift;expected.experience=base+0x8000+shift;
+        expected.windows=base+0x7200+shift;expected.farmVtable=base+0x6100+shift;
+        expected.items=base+0xa000+shift;expected.itemCount=base+0xa100+shift;expected.objects=base+0xa200+shift;
+        playerAnchor=base+0x3200+shift;xpAnchor=base+0x3300+shift;windowsAnchor=base+0x3400+shift;
+        farmAnchor=base+0x3507+shift;itemsAnchor=base+0x3600+shift;
+        memory.pattern(playerAnchor,signatures::player);memory.put(playerAnchor+1,expected.player);memory.put(playerAnchor+17,expected.player);
+        memory.pattern(xpAnchor,signatures::xp);memory.put(xpAnchor+11,expected.experience);memory.put(xpAnchor+17,expected.experience+4);
+        memory.pattern(windowsAnchor,signatures::windows);memory.put(windowsAnchor+2,expected.windows+4);memory.put(windowsAnchor+14,expected.windows);
+        memory.pattern(farmAnchor-7,"83 3D ?? ?? ?? ?? 00");memory.put(farmAnchor-5,expected.player);
+        memory.pattern(farmAnchor,signatures::farm);memory.put(farmAnchor+2,expected.farmVtable);
+        memory.pattern(itemsAnchor,signatures::items);memory.put(itemsAnchor+7,expected.itemCount);memory.put(itemsAnchor+30,expected.items);
+        memory.pattern(expected.handlers[2]+0x74,"8B 35 ?? ?? ?? ?? 81 C6 64 06 00 00");memory.put(expected.handlers[2]+0x76,expected.player);
+        memory.call(expected.handlers[2]+0x49,expected.handlers[3]);
+        memory.pattern(expected.handlers[4]+0x5f,"B9 ?? ?? ?? ?? 8D 45 EC 50 FF 75 08 E8 ?? ?? ?? ??");
+        memory.put(expected.handlers[4]+0x60,expected.objects);memory.call(expected.handlers[4]+0x6b,expected.lookup);
+        memory.pattern(expected.handlers[5]+0x4d,"B9 ?? ?? ?? ?? E8 ?? ?? ?? ??");
+        memory.put(expected.handlers[5]+0x4e,expected.objects);memory.call(expected.handlers[5]+0x52,expected.lookup);
+        memory.pattern(expected.handlers[6]+0x5c,"B9 ?? ?? ?? ?? E8 ?? ?? ?? ??");
+        memory.put(expected.handlers[6]+0x5d,expected.objects);memory.call(expected.handlers[6]+0x61,expected.lookup);
+        memory.put(expected.farmVtable,expected.handlers[0]);
+    }
+    void reject() {
+        ClientLayout actual=expected;
+        assert(!discoverClientLayout(memory,memory.base,actual));assert(actual==expected);
+    }
+    void accept() {
+        ClientLayout actual;assert(discoverClientLayout(memory,memory.base,actual));assert(actual==expected);
+    }
+};
+void discovery() {
+    Fixture{}.accept();Fixture{0x17000000,0x90}.accept();
+    auto resources=Fixture{};resources.memory.image.resize(0x16000);
+    resources.expected.size=0x16000;resources.memory.put(resources.memory.base+0x80+offsetof(IMAGE_NT_HEADERS32,OptionalHeader)+offsetof(IMAGE_OPTIONAL_HEADER32,SizeOfImage),std::uint32_t{0x16000});
+    resources.memory.put(resources.memory.base+0x80+offsetof(IMAGE_NT_HEADERS32,FileHeader)+offsetof(IMAGE_FILE_HEADER,TimeDateStamp),std::uint32_t{123456});
+    resources.memory.put(resources.memory.base+0x13700,std::uint32_t{0xdeadbeef});resources.accept();
+    // Every missing/modified event anchor fails closed, without changing the output.
+    for(unsigned i=0;i<8;++i) {Fixture f;f.memory.put(f.expected.handlers[i],std::uint8_t{0xe9});f.reject();}
+    for(unsigned i=0;i<8;++i) {Fixture f;f.memory.pattern(f.memory.base+0x4800,signatures::handlers[i]);f.reject();}
+    for(const auto& guard : signatures::guards) {Fixture f;f.memory.put(f.expected.handlers[guard.handler]+guard.offset,std::uint8_t{0});f.reject();}
+    {Fixture f;f.memory.put(f.playerAnchor+17,f.expected.player+4);f.reject();}
+    {Fixture f;f.memory.put(f.xpAnchor+17,f.expected.experience+8);f.reject();}
+    {Fixture f;f.memory.put(f.windowsAnchor+2,f.expected.windows+8);f.reject();}
+    {Fixture f;f.memory.put(f.expected.handlers[2]+0x76,f.expected.player+4);f.reject();}
+    {Fixture f;f.memory.call(f.expected.handlers[2]+0x49,f.expected.handlers[3]+1);f.reject();}
+    {Fixture f;f.memory.call(f.expected.handlers[4]+0x6b,f.expected.lookup+1);f.reject();}
+    {Fixture f;f.memory.put(f.expected.handlers[5]+0x4e,f.expected.objects+4);f.reject();}
+    {Fixture f;f.memory.call(f.expected.handlers[6]+0x61,f.expected.lookup+1);f.reject();}
+    {Fixture f;f.memory.put(f.expected.lookup+0x66,std::uint8_t{0x04});f.reject();}
+    {Fixture f;f.memory.put(f.expected.farmVtable,f.expected.player);f.reject();}
+    {Fixture f;f.memory.put(f.itemsAnchor+30,f.expected.handlers[0]);f.reject();}
+    {Fixture f;f.memory.put(f.memory.base+0x178+offsetof(IMAGE_SECTION_HEADER,Characteristics),std::uint32_t{IMAGE_SCN_MEM_READ|IMAGE_SCN_MEM_EXECUTE|IMAGE_SCN_MEM_WRITE});f.reject();}
+    {Fixture f;f.memory.put(f.memory.base+0x1a0+offsetof(IMAGE_SECTION_HEADER,VirtualAddress),std::uint32_t{0x2000});f.reject();}
+    {Fixture f;f.memory.put(f.memory.base+0x80+offsetof(IMAGE_NT_HEADERS32,FileHeader)+offsetof(IMAGE_FILE_HEADER,Machine),std::uint16_t{IMAGE_FILE_MACHINE_AMD64});f.reject();}
+    {Fixture f;f.memory.unreadable=f.memory.base+0x2000;f.reject();}
+    {Fixture f;f.memory.image.resize(0x180);f.reject();}
+}
+// Explicit offline verification of a local executable. Never loads or executes it.
+void file(const char* path) {
+    std::ifstream stream(path,std::ios::binary|std::ios::ate);assert(stream);
+    const auto length=stream.tellg();assert(length>0 && length<128*1024*1024);
+    std::vector<std::byte> bytes(static_cast<std::size_t>(length));stream.seekg(0);stream.read(reinterpret_cast<char*>(bytes.data()),length);assert(stream);
+    auto get=[&]<class T>(std::size_t offset,T& value){assert(offset+sizeof value<=bytes.size());std::memcpy(&value,bytes.data()+offset,sizeof value);};
+    IMAGE_DOS_HEADER dos{};get(0,dos);assert(dos.e_magic==IMAGE_DOS_SIGNATURE && dos.e_lfanew>0);
+    IMAGE_NT_HEADERS32 nt{};get(dos.e_lfanew,nt);assert(nt.Signature==IMAGE_NT_SIGNATURE && nt.OptionalHeader.SizeOfImage<=128*1024*1024);
+    ImageMemory memory;memory.base=nt.OptionalHeader.ImageBase;memory.image.resize(nt.OptionalHeader.SizeOfImage);
+    assert(nt.OptionalHeader.SizeOfHeaders<=bytes.size() && nt.OptionalHeader.SizeOfHeaders<=memory.image.size());
+    std::memcpy(memory.image.data(),bytes.data(),nt.OptionalHeader.SizeOfHeaders);
+    for(unsigned i=0;i<nt.FileHeader.NumberOfSections;++i) {
+        IMAGE_SECTION_HEADER section{};get(dos.e_lfanew+24+nt.FileHeader.SizeOfOptionalHeader+i*sizeof section,section);
+        assert(std::uint64_t(section.PointerToRawData)+section.SizeOfRawData<=bytes.size() && std::uint64_t(section.VirtualAddress)+section.SizeOfRawData<=memory.image.size());
+        std::memcpy(memory.image.data()+section.VirtualAddress,bytes.data()+section.PointerToRawData,section.SizeOfRawData);
+    }
+    ClientLayout layout;assert(discoverClientLayout(memory,memory.base,layout));
+    std::cout<<"Local client layout verified: handlers="<<layout.handlers.size()<<", player=0x"<<std::hex<<layout.player<<", XP=0x"<<layout.experience<<", windows=0x"<<layout.windows<<std::dec<<"\n";
+}
+}
+int main(int argc,char** argv) {
+    discovery();if(argc==2)file(argv[1]);else assert(argc==1);
+    std::cout<<"Client discovery: rebasing, moved code/data, resource changes, ambiguity, ABI and PE rejection passed\n";
+}

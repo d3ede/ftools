@@ -61,7 +61,7 @@ Optional parameters: `--width 1280 --height 800`, `--settings <path>`,
 synthetic sample. It cannot be combined with `--smoke`. This mode supplies only
 the fields available to external reads, not in-process combat/loot events.
 Use F10 to open its production panel. See [SOURCES.md](SOURCES.md) for explicit
-native-host commands, exact supported client and remaining live checks.
+native-host commands, supported client ABI and remaining live checks.
 For reproducible automated checks use `--smoke --settings build/check/settings.ini
 --captures build/check/captures`; keep both destinations under ignored build data.
 GUI executables must be waited on explicitly when testing from PowerShell;
@@ -124,6 +124,16 @@ format migration, overflow and failed saves. The independent event collector
 tests run separately. Client-source tests cover XP transitions, raw counters,
 native outcomes, money, loot limits and character/object changes; the hook test
 checks the x86 calling convention, forwarding and removal using its own function.
+Client-layout tests exercise moved code/data and rebased images, resource changes,
+ambiguous/patched signatures, conflicting references and invalid PE sections.
+Source tests also decode through moved globals. A separate event-binding test
+installs all eight hooks on its own functions, checks both calling conventions
+and last-error preservation, then stops/restarts collection and rejects a changed
+binding.
+For an explicit read-only, offline check of a local executable, run
+`./build/FTools-client-layout-tests.exe <client-executable>` after `-Tests`. This
+maps file sections into disposable test memory without launching the client; it
+does not establish live gameplay compatibility.
 Presentation tests preserve public/private method slots and RTTI, check foreign
 ownership, and exercise a real DX9 device while its method table is substituted.
 It then runs the actual DLL in a DX9 host in EN and RU: F10/repeat/Escape,
