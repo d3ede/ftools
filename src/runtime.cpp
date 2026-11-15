@@ -362,7 +362,7 @@ public:
             ui.sourceAvailable=false; ui.sourceState=liveStatus==source::Status::Unsupported ? SourceState::Unsupported : SourceState::Error;
             return E_FAIL;
         }
-        live=std::move(next); pollLive(true); return S_OK;
+        live=std::move(next); live->hideLootNotifications(settings.hideLootNotifications); pollLive(true); return S_OK;
     }
     void disconnectSource() {
         if(live) pollLive(true);
@@ -546,7 +546,10 @@ public:
             if(!checkpointLoaded && checkpointCharacter) bindCharacter(checkpointCharacter,this->now());
             saveActive(true);
         }
-        if(ui.changed) { dirty=true; edited=GetTickCount64(); ui.changed=false; }
+        if(ui.changed) {
+            if(live) live->hideLootNotifications(settings.hideLootNotifications);
+            dirty=true; edited=GetTickCount64(); ui.changed=false;
+        }
         if(ui.saveSettingsNow) { ui.saveSettingsNow=false; dirty=true; save(); }
         else if(dirty && GetTickCount64()-edited>350) save();
         POINT p{}; GetCursorPos(&p); ScreenToClient(window,&p);

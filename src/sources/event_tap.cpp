@@ -3,6 +3,9 @@
 #include <MinHook.h>
 #include <atomic>
 #include <cstring>
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
 
 namespace ftools::source {
 namespace {
@@ -21,7 +24,8 @@ SRWLOCK queueLock = SRWLOCK_INIT;
 std::array<Record, Capacity> queue{};
 std::size_t queued = 0;
 Status queueStatus = Status::Ok;
-std::atomic<bool> enabled{false};
+std::atomic<bool> enabled{false}, hideLootNotifications{false};
+thread_local bool moneyGain=false, lootNotification=false;
 ClientLayout clientLayout;
 std::uint32_t totalsOwner = 0;
 HMODULE moduleReference = nullptr;
@@ -32,7 +36,30 @@ Handler originalHit = nullptr, originalDeath = nullptr, originalReceipt = nullpt
 Handler originalStat = nullptr;
 Handler originalQuantity=nullptr,originalExperience=nullptr,originalItemUpdate=nullptr;
 Deserialize originalDeserialize = nullptr;
-std::array<void*,ClientHandlerCount> targets{};
+using Notification = void (__thiscall*)(void*,const char*,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t);
+using CenterText = void (__stdcall*)(const char*,std::uint32_t,std::uint32_t,std::uint32_t);
+Notification originalNotification=nullptr;
+CenterText originalCenterText=nullptr;
+std::array<void*,ClientHandlerCount+2> targets{};
+struct ScopedFlag {
+    bool& flag; bool previous;
+    ScopedFlag(bool& target,bool value) : flag(target),previous(target) {flag=value;}
+    ~ScopedFlag() {flag=previous;}
+};
+void __fastcall notificationHook(void* self,void*,const char* text,std::uint32_t object,std::uint32_t color,std::uint32_t type,std::uint32_t extra) {
+#ifdef _MSC_VER
+    const auto caller=reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+#else
+    const auto caller=reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
+#endif
+    ScopedFlag scope(lootNotification,caller==clientLayout.receiptNotificationReturn ||
+        (caller==clientLayout.moneyNotificationReturn && moneyGain));
+    originalNotification(self,text,object,color,type,extra);
+}
+void __stdcall centerTextHook(const char* text,std::uint32_t color,std::uint32_t notify,std::uint32_t extra) {
+    if(enabled.load(std::memory_order_acquire) && hideLootNotifications.load(std::memory_order_relaxed) && lootNotification) return;
+    originalCenterText(text,color,notify,extra);
+}
 std::size_t created = 0;
 struct ReceiptContext {
     ReceiptContext* previous = nullptr;
@@ -165,6 +192,7 @@ void __fastcall receiptHook(void* self, void*, std::uint32_t receiver, void* arc
 }
 void __fastcall statHook(void* self, void*, std::uint32_t receiver, void* archive) {
     const auto error = GetLastError();
+    ScopedFlag gainScope(moneyGain,false);
     if(enabled.load(std::memory_order_acquire)) {
         std::uint32_t pointer = 0, id = 0, character = 0;
         std::array<std::uint32_t, 2> update{};
@@ -172,6 +200,7 @@ void __fastcall statHook(void* self, void*, std::uint32_t receiver, void* archiv
             Record event; event.owner = id; event.character = character; event.money = true;
             if(read(pointer + 0x11cc, event.itemId)) {
                 event.quantity = static_cast<std::int32_t>(update[1]) < 0 ? 0 : update[1];
+                moneyGain=event.quantity>event.itemId;
                 push(event);
             } else fault(Status::ReadError);
         }
@@ -234,6 +263,7 @@ void __fastcall experienceHook(void* self,void*,std::uint32_t receiver,void* arc
 }
 bool cleanup() noexcept {
     enabled.store(false, std::memory_order_release);
+    hideLootNotifications.store(false,std::memory_order_relaxed);
     bool ok = true;
     for(std::size_t i = 0; i < created; ++i) {
         const auto status = MH_DisableHook(targets[i]);
@@ -255,13 +285,17 @@ bool startEventTap(const ClientLayout& layout) noexcept {
         const auto init = MH_Initialize();
         if(init != MH_OK && init != MH_ERROR_ALREADY_INITIALIZED) return false;
         initialized = true;
-        for(std::size_t i=0;i<targets.size();++i) targets[i]=reinterpret_cast<void*>(clientLayout.handlers[i]);
-        const std::array<void*,ClientHandlerCount> detours{reinterpret_cast<void*>(&hitHook), reinterpret_cast<void*>(&deathHook),
+        for(std::size_t i=0;i<ClientHandlerCount;++i) targets[i]=reinterpret_cast<void*>(clientLayout.handlers[i]);
+        targets[ClientHandlerCount]=reinterpret_cast<void*>(clientLayout.notification);
+        targets[ClientHandlerCount+1]=reinterpret_cast<void*>(clientLayout.centerText);
+        const std::array<void*,ClientHandlerCount+2> detours{reinterpret_cast<void*>(&hitHook), reinterpret_cast<void*>(&deathHook),
             reinterpret_cast<void*>(&receiptHook), reinterpret_cast<void*>(&deserializeHook), reinterpret_cast<void*>(&statHook),
-            reinterpret_cast<void*>(&quantityHook),reinterpret_cast<void*>(&experienceHook),reinterpret_cast<void*>(&itemUpdateHook)};
-        const std::array<void**,ClientHandlerCount> originals{reinterpret_cast<void**>(&originalHit), reinterpret_cast<void**>(&originalDeath),
+            reinterpret_cast<void*>(&quantityHook),reinterpret_cast<void*>(&experienceHook),reinterpret_cast<void*>(&itemUpdateHook),
+            reinterpret_cast<void*>(&notificationHook),reinterpret_cast<void*>(&centerTextHook)};
+        const std::array<void**,ClientHandlerCount+2> originals{reinterpret_cast<void**>(&originalHit), reinterpret_cast<void**>(&originalDeath),
             reinterpret_cast<void**>(&originalReceipt), reinterpret_cast<void**>(&originalDeserialize), reinterpret_cast<void**>(&originalStat),
-            reinterpret_cast<void**>(&originalQuantity),reinterpret_cast<void**>(&originalExperience),reinterpret_cast<void**>(&originalItemUpdate)};
+            reinterpret_cast<void**>(&originalQuantity),reinterpret_cast<void**>(&originalExperience),reinterpret_cast<void**>(&originalItemUpdate),
+            reinterpret_cast<void**>(&originalNotification),reinterpret_cast<void**>(&originalCenterText)};
         for(std::size_t i = 0; i < targets.size(); ++i) {
             if(MH_CreateHook(targets[i], detours[i], originals[i]) != MH_OK) { cleanup(); return false; }
             ++created;
@@ -273,6 +307,7 @@ bool startEventTap(const ClientLayout& layout) noexcept {
     if(MH_ApplyQueued() != MH_OK) { cleanup(); return false; }
     return true;
 }
+void setLootNotificationsHidden(bool hidden) noexcept {hideLootNotifications.store(hidden,std::memory_order_relaxed);}
 void stopEventTap() noexcept { if(initialized && !parked) cleanup(); }
 Status drainEventTap(std::uint32_t playerId, std::uint32_t characterId, EventTotals& totals) noexcept {
     AcquireSRWLockExclusive(&queueLock);

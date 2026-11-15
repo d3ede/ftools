@@ -32,6 +32,9 @@ struct Reader::Impl final : Memory {
 Reader::Reader() = default;
 Reader::~Reader() = default;
 void Reader::disconnect() { impl_.reset(); }
+void Reader::hideLootNotifications(bool hidden) noexcept {
+    if(impl_ && impl_->tapping) setLootNotificationsHidden(hidden);
+}
 bool Reader::describe(std::uint64_t id,ItemMetadata& output) const {
     output={}; return impl_ && readItemMetadata(*impl_,impl_->layout,id,output);
 }

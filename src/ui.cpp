@@ -898,6 +898,8 @@ void settingsPage(Settings& s, UiState& u) {
     ImGui::Spacing();
     u.changed |= toggle(s,"cursor",Text::Cursor,s.cursor,Text::CursorHint);
     ImGui::Spacing(); ImGui::Spacing();
+    u.changed |= toggle(s,"hide-loot-notifications",Text::HideLootNotifications,s.hideLootNotifications,Text::HideLootNotificationsHint);
+    ImGui::Spacing(); ImGui::Spacing();
     section(T(s,Text::Updates));
     u.changed |= toggle(s,"automatic-updates",Text::AutomaticUpdates,s.automaticUpdates,Text::AutomaticUpdatesHint);
     ImGui::Spacing();

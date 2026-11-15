@@ -14,13 +14,15 @@ int main(int argc,char** argv) {
     std::filesystem::create_directories(root);
     auto path=root/"settings.ini";
     ftools::Settings s;
-    assert(s.language==ftools::Language::English);
+    assert(s.language==ftools::Language::English && !s.hideLootNotifications);
+    s.hideLootNotifications=true;
     assert(s.damage.expanded && s.experience.expanded);
     assert(s.loot.opacity==1 && s.timer.opacity==1 && s.autoLeft);
     s.language=ftools::Language::Russian; s.opacity=.27f; s.bodyOpacity=.42f;
     s.damage.expanded=true; s.experience.visible=false; s.damage.x=.72f;
     assert(ftools::saveSettings(path,s));
     auto loaded=ftools::loadSettings(path);
+    assert(loaded.hideLootNotifications);
     assert(loaded.language==s.language && std::abs(loaded.opacity-.27f)<.0001f);
     assert(std::abs(loaded.bodyOpacity-.42f)<.0001f);
     assert(loaded.damage.expanded && !loaded.experience.visible && std::abs(loaded.damage.x-.72f)<.0001f);
@@ -29,12 +31,20 @@ int main(int argc,char** argv) {
         out<<"language=ru\ndamage.expanded=0\nexperience.expanded=0\ndamage.x=0.72\n";
     }
     loaded=ftools::loadSettings(path);
+    assert(!loaded.hideLootNotifications);
     assert(loaded.damage.expanded && loaded.experience.expanded);
     assert(loaded.language==ftools::Language::Russian && std::abs(loaded.damage.x-.72f)<.0001f);
+    for(const auto* value:{"0","1","garbage","2","-1"}) {
+        {std::ofstream out(path);out<<"language=ru\nhideLootNotifications="<<value<<'\n';}
+        loaded=ftools::loadSettings(path);
+        assert(loaded.hideLootNotifications==(std::string_view(value)=="1"));
+        assert(loaded.language==ftools::Language::Russian);
+    }
+    loaded.hideLootNotifications=false;
     loaded.damage.expanded=false; loaded.experience.expanded=false;
     assert(ftools::saveSettings(path,loaded));
     loaded=ftools::loadSettings(path);
-    assert(!loaded.damage.expanded && !loaded.experience.expanded);
+    assert(!loaded.damage.expanded && !loaded.experience.expanded && !loaded.hideLootNotifications);
     {
         std::ofstream out(path);
         out<<"format=999\nlanguage=ru\nscale=900\nopacity=-5\ndamage.x=100\ndamage.y=-50\nunknown=hello\n";

@@ -166,6 +166,19 @@ bool discoverClientLayout(const Memory& memory, std::uint32_t base, ClientLayout
        !image.data(result.items,4) || !image.data(result.itemCount,4) || !image.data(result.objects,24) ||
        !image.region(result.farmVtable,4,IMAGE_SCN_MEM_READ,IMAGE_SCN_MEM_EXECUTE|IMAGE_SCN_MEM_WRITE) ||
        !image.region(image.value(result.farmVtable),16,IMAGE_SCN_MEM_READ|IMAGE_SCN_MEM_EXECUTE,IMAGE_SCN_MEM_WRITE)) return false;
+    // Bind the exact item-receipt/wallet message call sites and the screen-only
+    // sink independently. Never classify translated text or suppress the chat path.
+    result.notification=image.find(signatures::notification);
+    result.centerText=image.find(signatures::centerText);
+    if(!result.notification || !result.centerText ||
+       !image.code(result.handlers[2]+0x406,"51 68 00 06 00 00 50 6A 00 56 B9 ?? ?? ?? ?? E8 ?? ?? ?? ??") ||
+       !image.code(money+0x47c,"51 68 00 06 00 00 50 6A 00 56 B9 ?? ?? ?? ?? E8 ?? ?? ?? ??") ||
+       image.call(result.handlers[2]+0x415)!=result.notification || image.call(money+0x48b)!=result.notification ||
+       !image.code(result.notification+0x46d,"51 6A 01") ||
+       image.call(result.notification+0x479)!=result.centerText || image.call(result.notification+0x483)!=result.centerText ||
+       !image.code(result.notification+0x530,"C2 14 00") || !image.code(result.centerText+0x25a,"C2 10 00")) return false;
+    result.receiptNotificationReturn=result.handlers[2]+0x41a;
+    result.moneyNotificationReturn=money+0x490;
     output=result;
     return true;
 }

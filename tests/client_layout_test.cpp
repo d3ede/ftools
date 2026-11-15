@@ -80,6 +80,17 @@ struct Fixture {
         memory.pattern(expected.handlers[6]+0x5c,"B9 ?? ?? ?? ?? E8 ?? ?? ?? ??");
         memory.put(expected.handlers[6]+0x5d,expected.objects);memory.call(expected.handlers[6]+0x61,expected.lookup);
         memory.put(expected.farmVtable,expected.handlers[0]);
+        expected.notification=base+0x3800+shift;expected.centerText=base+0x4000+shift;
+        expected.receiptNotificationReturn=expected.handlers[2]+0x41a;
+        expected.moneyNotificationReturn=expected.handlers[4]+0x490;
+        memory.pattern(expected.notification,signatures::notification);memory.pattern(expected.centerText,signatures::centerText);
+        for(auto at:{expected.handlers[2]+0x406,expected.handlers[4]+0x47c}) {
+            memory.pattern(at,"51 68 00 06 00 00 50 6A 00 56 B9 ?? ?? ?? ?? E8 ?? ?? ?? ??");
+            memory.call(at+15,expected.notification);
+        }
+        memory.pattern(expected.notification+0x46d,"51 6A 01");
+        memory.call(expected.notification+0x479,expected.centerText);memory.call(expected.notification+0x483,expected.centerText);
+        memory.pattern(expected.notification+0x530,"C2 14 00");memory.pattern(expected.centerText+0x25a,"C2 10 00");
     }
     void reject() {
         ClientLayout actual=expected;
@@ -99,6 +110,12 @@ void discovery() {
     for(unsigned i=0;i<8;++i) {Fixture f;f.memory.put(f.expected.handlers[i],std::uint8_t{0xe9});f.reject();}
     for(unsigned i=0;i<8;++i) {Fixture f;f.memory.pattern(f.memory.base+0x4800,signatures::handlers[i]);f.reject();}
     for(const auto& guard : signatures::guards) {Fixture f;f.memory.put(f.expected.handlers[guard.handler]+guard.offset,std::uint8_t{0});f.reject();}
+    {Fixture f;f.memory.call(f.expected.handlers[2]+0x415,f.expected.notification+1);f.reject();}
+    {Fixture f;f.memory.call(f.expected.handlers[4]+0x48b,f.expected.notification+1);f.reject();}
+    {Fixture f;f.memory.call(f.expected.notification+0x479,f.expected.centerText+1);f.reject();}
+    {Fixture f;f.memory.put(f.expected.centerText+0x25a,std::uint8_t{0xc3});f.reject();}
+    {Fixture f;f.memory.pattern(f.memory.base+0x4800,signatures::notification);f.reject();}
+    {Fixture f;f.memory.pattern(f.memory.base+0x4800,signatures::centerText);f.reject();}
     {Fixture f;f.memory.put(f.playerAnchor+17,f.expected.player+4);f.reject();}
     {Fixture f;f.memory.put(f.xpAnchor+17,f.expected.experience+8);f.reject();}
     {Fixture f;f.memory.put(f.windowsAnchor+2,f.expected.windows+8);f.reject();}

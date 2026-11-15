@@ -31,7 +31,7 @@ enum class Text {
     TotalPenya, TotalExperience, ShowFarmDetails, HideFarmDetails, LatestPenyaHint, SpentPenya, NetPenya, WalletDebitsHint, ResetPositionsNowHint, Billion, StatsBackground, StatsBackgroundHint, OverlayTotalDamage, MobDamageHint, ResetWindowSize, ResetWindowSizeHint, MoveWindowHint,
     ExperienceWithoutBonuses, ExperienceBonusesUnknown,
     Calculator, CalculatorClear, CalculatorBackspace, CalculatorPercent,
-    CalculatorExpressionError, CalculatorDivisionError, CalculatorRangeError, CalculatorLimitError, CalculatorEquals, Count
+    CalculatorExpressionError, CalculatorDivisionError, CalculatorRangeError, CalculatorLimitError, CalculatorEquals, HideLootNotifications, HideLootNotificationsHint, Count
 };
 struct Translation { const char* en; const char* ru; };
 inline constexpr auto Catalog = std::to_array<Translation>({
@@ -184,7 +184,10 @@ inline constexpr auto Catalog = std::to_array<Translation>({
     {"Cannot divide by zero", "Нельзя делить на ноль"},
     {"The number is outside the supported range", "Число выходит за допустимый диапазон"},
     {"Expression limit reached", "Превышен предел выражения"},
-    {"Calculate", "Посчитать"}
+    {"Calculate", "Посчитать"},
+    {"Hide game loot popups", "Скрывать уведомления о луте"},
+    {"Hide on-screen item and penya pickup messages. Game chat, FTools loot feed and statistics are kept. Applies to new messages.",
+     "Скрывать всплывающие сообщения о получении предметов и пенни. Игровой чат, лента лута и статистика FTools сохраняются. Действует на новые сообщения."}
 });
 static_assert(Catalog.size() == static_cast<size_t>(Text::Count));
 inline const char* tr(Language language, Text text) {

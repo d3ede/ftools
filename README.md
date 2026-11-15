@@ -50,6 +50,8 @@ An in-game Flyff toolkit for damage, experience, loot and farm sessions, with cu
 
 **Do not overwrite another tool's `version.dll`.** Keep FENB's `d3d9.dll`, configuration and profiles unchanged. FTools is a separate toolkit. Copying only `FTools.dll` does not enable automatic startup.
 
+Use **Settings → Hide game loot popups** to hide new on-screen item and penya pickup messages. They are visible by default and the preference is saved. Game chat, warnings, the FTools loot feed and statistics are preserved.
+
 Choose **Settings → Language** to change language. Enable or hide widgets under **Overlays**, then use **Arrange overlays** to position them. Changes save automatically. The archive's [INSTALL.txt](INSTALL.txt) contains short English and Russian instructions.
 
 **Manual update:** close the game and replace both FTools DLLs and notices with files from the new release. Keep `%LOCALAPPDATA%/FTools/` intact.

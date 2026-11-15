@@ -16,6 +16,7 @@ struct Settings {
     bool animations = true;
     bool automaticUpdates = false;
     bool cursor = true;
+    bool hideLootNotifications = false;
     bool convertCurrency = true;
     bool autoLeft = true;
     OverlaySettings damage;

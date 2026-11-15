@@ -114,6 +114,20 @@ int main() {
     assert(state.menuSize.x==840 && state.menuSize.y==520);
     assert(state.menuPosition.x==220 && state.menuPosition.y==140);
     assert(settings.language==Language::Russian && settings.bodyOpacity==.37f && settings.damage.opacity==.63f);
+    for(auto language:{Language::English,Language::Russian}) {
+        settings.language=language;state.page=4;state.menuSize={1100,650};frame();frame();
+        content=nullptr;
+        for(auto* window:ImGui::GetCurrentContext()->Windows)
+            if(window->ParentWindow==menu && std::string_view(window->Name).find("content")!=std::string_view::npos) content=window;
+        assert(content);
+        const auto id=ImHashStr("###toggle",0,content->GetID("hide-loot-notifications"));
+        ImGui::ActivateItemByID(id);frame();
+        assert(settings.hideLootNotifications && state.changed && settings.language==language);
+        state.changed=false;
+        ImGui::ActivateItemByID(id);frame();
+        assert(!settings.hideLootNotifications && state.changed && settings.language==language);
+        state.changed=false;
+    }
     ImGui::DestroyContext();
     std::cout<<"Full-body placement drag, held-drag cancellation and normal Alt drag passed\n";
 }

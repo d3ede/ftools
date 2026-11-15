@@ -69,6 +69,7 @@ public:
     Status poll(Sample& output);
     bool describe(std::uint64_t itemId,ItemMetadata& output) const;
     void disconnect();
+    void hideLootNotifications(bool hidden) noexcept;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

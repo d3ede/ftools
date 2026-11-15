@@ -127,9 +127,11 @@ checks the x86 calling convention, forwarding and removal using its own function
 Client-layout tests exercise moved code/data and rebased images, resource changes,
 ambiguous/patched signatures, conflicting references and invalid PE sections.
 Source tests also decode through moved globals. A separate event-binding test
-installs all eight hooks on its own functions, checks both calling conventions
-and last-error preservation, then stops/restarts collection and rejects a changed
-binding.
+installs all eight event hooks and both notification hooks on its own functions.
+It checks selective screen filtering with chat, item receipts and wallet totals
+preserved, thiscall/stdcall forwarding, last-error preservation, stop/restart and
+changed-binding rejection. UI input tests toggle loot-popup visibility in both
+languages; settings tests cover saved and legacy preferences.
 For an explicit read-only, offline check of a local executable, run
 `./build/FTools-client-layout-tests.exe <client-executable>` after `-Tests`. This
 maps file sections into disposable test memory without launching the client; it

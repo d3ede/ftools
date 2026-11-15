@@ -44,6 +44,11 @@ inline constexpr std::string_view lookup =
     "B6 C0 56 8B F1 33 D0 8B C3 C1 E8 10 0F B6 C0 69 CA 93 01 00 01 C1 EB 18 33 C8 69 C1 93 01 "
     "00 01 8B CE 33 C3 69 C0 93 01 00 01 50 8D 45 08 50 8D 45 F8 50 E8 ?? ?? ?? ?? 8B 48 04 85 "
     "C9 74 1A 3B 4E 04 74 15 8B 45 0C 8B 49 0C 5E 5B 89 08 B8 01 00 00 00 8B E5 5D C2 08 00";
+inline constexpr std::string_view notification =
+    "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 28 53 56 57 A1 ?? ?? ?? ?? 33 C5 50 "
+    "8D 45 F4 64 A3 00 00 00 00 89 4D D8 E8 ?? ?? ?? ?? 8B C8 85 C9";
+inline constexpr std::string_view centerText =
+    "55 8B EC 83 E4 F8 83 EC 18 83 3D ?? ?? ?? ?? 03 56 57 7F 1C 83 3D ?? ?? ?? ?? 00";
 inline constexpr std::array handlers{hit, death, receipt, deserialize, money, quantity, experience, itemUpdate};
 struct Guard { std::size_t handler; std::uint32_t offset; std::string_view bytes; };
 // Character type, inventory storage/stride and quantity width used by the decoders.
