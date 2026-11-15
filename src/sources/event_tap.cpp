@@ -37,10 +37,12 @@ Handler originalStat = nullptr;
 Handler originalQuantity=nullptr,originalExperience=nullptr,originalItemUpdate=nullptr;
 Deserialize originalDeserialize = nullptr;
 using Notification = void (__thiscall*)(void*,const char*,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t);
+using FloatingText = void (__stdcall*)(const char*,std::uint32_t,std::uint32_t);
 using CenterText = void (__stdcall*)(const char*,std::uint32_t,std::uint32_t,std::uint32_t);
 Notification originalNotification=nullptr;
 CenterText originalCenterText=nullptr;
-std::array<void*,ClientHandlerCount+2> targets{};
+FloatingText originalFloatingText=nullptr;
+std::array<void*,ClientHandlerCount+3> targets{};
 struct ScopedFlag {
     bool& flag; bool previous;
     ScopedFlag(bool& target,bool value) : flag(target),previous(target) {flag=value;}
@@ -56,8 +58,15 @@ void __fastcall notificationHook(void* self,void*,const char* text,std::uint32_t
         (caller==clientLayout.moneyNotificationReturn && moneyGain));
     originalNotification(self,text,object,color,type,extra);
 }
+bool hideLootPopup() noexcept {
+    return enabled.load(std::memory_order_acquire) && hideLootNotifications.load(std::memory_order_relaxed) && lootNotification;
+}
+void __stdcall floatingTextHook(const char* text,std::uint32_t color,std::uint32_t extra) {
+    if(hideLootPopup()) return;
+    originalFloatingText(text,color,extra);
+}
 void __stdcall centerTextHook(const char* text,std::uint32_t color,std::uint32_t notify,std::uint32_t extra) {
-    if(enabled.load(std::memory_order_acquire) && hideLootNotifications.load(std::memory_order_relaxed) && lootNotification) return;
+    if(hideLootPopup()) return;
     originalCenterText(text,color,notify,extra);
 }
 std::size_t created = 0;
@@ -288,14 +297,15 @@ bool startEventTap(const ClientLayout& layout) noexcept {
         for(std::size_t i=0;i<ClientHandlerCount;++i) targets[i]=reinterpret_cast<void*>(clientLayout.handlers[i]);
         targets[ClientHandlerCount]=reinterpret_cast<void*>(clientLayout.notification);
         targets[ClientHandlerCount+1]=reinterpret_cast<void*>(clientLayout.centerText);
-        const std::array<void*,ClientHandlerCount+2> detours{reinterpret_cast<void*>(&hitHook), reinterpret_cast<void*>(&deathHook),
+        targets[ClientHandlerCount+2]=reinterpret_cast<void*>(clientLayout.floatingText);
+        const std::array<void*,ClientHandlerCount+3> detours{reinterpret_cast<void*>(&hitHook), reinterpret_cast<void*>(&deathHook),
             reinterpret_cast<void*>(&receiptHook), reinterpret_cast<void*>(&deserializeHook), reinterpret_cast<void*>(&statHook),
             reinterpret_cast<void*>(&quantityHook),reinterpret_cast<void*>(&experienceHook),reinterpret_cast<void*>(&itemUpdateHook),
-            reinterpret_cast<void*>(&notificationHook),reinterpret_cast<void*>(&centerTextHook)};
-        const std::array<void**,ClientHandlerCount+2> originals{reinterpret_cast<void**>(&originalHit), reinterpret_cast<void**>(&originalDeath),
+            reinterpret_cast<void*>(&notificationHook),reinterpret_cast<void*>(&centerTextHook),reinterpret_cast<void*>(&floatingTextHook)};
+        const std::array<void**,ClientHandlerCount+3> originals{reinterpret_cast<void**>(&originalHit), reinterpret_cast<void**>(&originalDeath),
             reinterpret_cast<void**>(&originalReceipt), reinterpret_cast<void**>(&originalDeserialize), reinterpret_cast<void**>(&originalStat),
             reinterpret_cast<void**>(&originalQuantity),reinterpret_cast<void**>(&originalExperience),reinterpret_cast<void**>(&originalItemUpdate),
-            reinterpret_cast<void**>(&originalNotification),reinterpret_cast<void**>(&originalCenterText)};
+            reinterpret_cast<void**>(&originalNotification),reinterpret_cast<void**>(&originalCenterText),reinterpret_cast<void**>(&originalFloatingText)};
         for(std::size_t i = 0; i < targets.size(); ++i) {
             if(MH_CreateHook(targets[i], detours[i], originals[i]) != MH_OK) { cleanup(); return false; }
             ++created;

@@ -167,13 +167,17 @@ bool discoverClientLayout(const Memory& memory, std::uint32_t base, ClientLayout
        !image.region(result.farmVtable,4,IMAGE_SCN_MEM_READ,IMAGE_SCN_MEM_EXECUTE|IMAGE_SCN_MEM_WRITE) ||
        !image.region(image.value(result.farmVtable),16,IMAGE_SCN_MEM_READ|IMAGE_SCN_MEM_EXECUTE,IMAGE_SCN_MEM_WRITE)) return false;
     // Bind the exact item-receipt/wallet message call sites and the screen-only
-    // sink independently. Never classify translated text or suppress the chat path.
+    // sinks independently. Never classify translated text or suppress the chat path.
     result.notification=image.find(signatures::notification);
     result.centerText=image.find(signatures::centerText);
-    if(!result.notification || !result.centerText ||
+    result.floatingText=image.find(signatures::floatingText);
+    if(!result.notification || !result.centerText || !result.floatingText ||
        !image.code(result.handlers[2]+0x406,"51 68 00 06 00 00 50 6A 00 56 B9 ?? ?? ?? ?? E8 ?? ?? ?? ??") ||
        !image.code(money+0x47c,"51 68 00 06 00 00 50 6A 00 56 B9 ?? ?? ?? ?? E8 ?? ?? ?? ??") ||
        image.call(result.handlers[2]+0x415)!=result.notification || image.call(money+0x48b)!=result.notification ||
+       !image.code(result.notification+0x29c,"8B 75 08 F6 C3 01 74 0A 51 FF 75 10 56 E8 ?? ?? ?? ??") ||
+       image.call(result.notification+0x2a9)!=result.floatingText ||
+       !image.code(result.floatingText+0x145,"C2 0C 00") ||
        !image.code(result.notification+0x46d,"51 6A 01") ||
        image.call(result.notification+0x479)!=result.centerText || image.call(result.notification+0x483)!=result.centerText ||
        !image.code(result.notification+0x530,"C2 14 00") || !image.code(result.centerText+0x25a,"C2 10 00")) return false;

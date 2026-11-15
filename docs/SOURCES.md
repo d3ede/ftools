@@ -168,10 +168,10 @@ rebasing and independently moved code/data, duplicate or patched handler anchors
 inconsistent operands/calls, section protection/range errors, unreadable memory,
 truncated headers and a foreign architecture. The source decoder also reads
 through moved global addresses. Loot-popup filtering binds validated native
-item/wallet notification call sites and the screen-only sink; it preserves chat
-and accounting, filters wallet gains only, and resets on detach. Translated
+item/wallet notification call sites and both screen-only sinks (floating text and
+center notices); it preserves chat and accounting, filters wallet gains only, and resets on detach. Translated
 message text is never matched. An isolated binding test installs all eight event
-hooks plus both notification hooks on its own functions and checks selective
+hooks plus all three notification hooks on its own functions and checks selective
 screen suppression, preserved chat and item/wallet totals, forwarding,
 stop/restart and changed-target
 rejection. An explicit offline check of the

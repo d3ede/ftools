@@ -12,7 +12,7 @@ struct ClientLayout {
     std::array<std::uint32_t, ClientHandlerCount> handlers{};
     std::uint32_t player = 0, experience = 0, windows = 0, farmVtable = 0;
     std::uint32_t items = 0, itemCount = 0, objects = 0, lookup = 0;
-    std::uint32_t notification = 0, centerText = 0;
+    std::uint32_t notification = 0, centerText = 0, floatingText = 0;
     std::uint32_t receiptNotificationReturn = 0, moneyNotificationReturn = 0;
     bool operator==(const ClientLayout&) const = default;
 };
