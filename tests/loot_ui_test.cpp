@@ -89,7 +89,7 @@ int main() {
     assert(settings.loot.expanded); // first ordinary click, with no Alt and no menu
     assert(!state.sessionCommand);
     // Session XP stays in the compact overlay, including recorded partial totals.
-    // Five visible glyphs in "0.20 %"; an appended asterisk would add four vertices.
+    // Six visible glyphs in "0.200 %"; an appended asterisk would add four vertices.
     state.hasData=true;state.snapshot.experiencePercent=.2;state.snapshot.penya=4280000;state.killedMobs=12;
     for(auto language:{Language::English,Language::Russian}) for(bool detailed:{false,true}) {
         settings.language=language;state.farmDetails=detailed;frame();frame();
@@ -103,7 +103,7 @@ int main() {
             if(vertex.col==IM_COL32(231,237,235,255) && vertex.pos.x>farm->Pos.x+143 &&
                 vertex.pos.y>=farm->Pos.y+132 && vertex.pos.y<farm->Pos.y+156) ++killVertices;
         }
-        assert(vertices==20 && moneyVertices==24 && killVertices==8);
+        assert(vertices==24 && moneyVertices==24 && killVertices==8);
     }
     state.hasData=false;state.snapshot.experiencePercent=0;state.snapshot.penya=0;state.killedMobs=0;
     state.farmDetails=false;settings.language=Language::English;frame();frame();

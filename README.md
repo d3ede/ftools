@@ -30,7 +30,7 @@ An in-game Flyff toolkit for damage, experience, loot and farm sessions, with cu
 | | Features |
 | --- | --- |
 | **Damage** | Recent DPS, damage to the tracked mob, hit/miss/critical percentages and incoming combat statistics. Live DPS works independently of farming; session total damage counts only while farming is running. |
-| **Experience & farm** | Latest XP, session Total XP, smoothed XP/hour, next-level ETA, penya and confirmed kills. Pace and ETA update every five seconds after a 30-second warm-up. |
+| **Experience & farm** | Latest XP, session Total XP, smoothed XP/hour, next-level ETA, penya and confirmed kills. Latest and total XP percentages show three decimal places, or four for positive values below 0.01%. Pace and ETA update every five seconds after a 30-second warm-up. |
 | **Farm sessions** | Start, pause, resume and finish from the panel. A fixed-width clock has its own pause/resume button. Native sessions checkpoint per character and can resume after a restart; offline time and paused gains are excluded. Finish archives the result. |
 | **Loot & history** | Item totals with client names/icons, confirmed gains and removals in a compact feed, and the latest 100 completed sessions in History. Older records stay in the history file. |
 | **Currency** | Optional penya/perin conversion, compact k/kk/kkk values and exact amounts on hover. Farm Total penya is received income minus wallet debits, including transfers/conversions; it is not a change in total wealth. |

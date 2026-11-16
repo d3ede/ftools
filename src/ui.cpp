@@ -232,7 +232,7 @@ void moneyRow(const Settings& s,const UiState& u) {
 }
 float timerChipWidth(const Settings& s,const UiState& u);
 std::string xpPercentage(double percent) {
-    char value[64]; std::snprintf(value,sizeof value,percent>0 && percent<.01 ? "%.4f %%" : "%.2f %%",percent);
+    char value[64]; std::snprintf(value,sizeof value,percent>0 && percent<.01 ? "%.4f %%" : "%.3f %%",percent);
     return value;
 }
 std::string latestXp(const UiState& u) {
