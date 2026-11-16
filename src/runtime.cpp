@@ -164,7 +164,7 @@ public:
     void itemMetadata(uint64_t id,const source::ItemMetadata& metadata) {
         const auto* end=static_cast<const char*>(std::memchr(metadata.icon.data(),0,metadata.icon.size()));
         auto* visual=rememberItem(id,metadata.name,end ? std::string_view(metadata.icon.data(),end-metadata.icon.data()) : std::string_view{});
-        if(visual) visual->described=true;
+        if(visual) visual->described=metadata.icon[0]==0 || visual->icon!=0;
     }
     void savedItemMetadata() {
         if(!live) return;

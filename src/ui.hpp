@@ -7,6 +7,7 @@
 #include "auto_left.hpp"
 #include "updater.hpp"
 #include "calculator.hpp"
+#include "item_cache_limits.hpp"
 #include <ftools/api.h>
 #include <array>
 #include <imgui.h>
@@ -51,7 +52,7 @@ struct UiState {
     std::array<Gain, 5> gains{};
     ImTextureID penyaIcon=0, perinIcon=0, lootPenyaIcon=0, logo=0;
     struct ItemVisual { uint64_t itemId=0; std::array<char,128> name{}; ImTextureID icon=0; bool described=false; };
-    std::array<ItemVisual,256> itemVisuals{};
+    std::array<ItemVisual,ItemVisualCapacity> itemVisuals{};
     size_t itemVisualCount=0;
     LootFeed lootFeed;
     struct LootMotion { uint64_t token=0; float offset=0; };

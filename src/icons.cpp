@@ -109,8 +109,13 @@ IDirect3DTexture9* Icons::item(std::string_view filename) {
     if(!device_ || root_.empty() || !safeItemIcon(filename)) return nullptr;
     std::string key(filename);
     for(auto& c:key) if(c>='A' && c<='Z') c=static_cast<char>(c-'A'+'a');
-    if(const auto found=items_.find(key);found!=items_.end()) return found->second;
-    if(items_.size()>=128) return nullptr;
+    const auto found=items_.find(key);
+    if(found!=items_.end() && found->second.image) return found->second.image;
+    const auto time=GetTickCount64();
+    if(found!=items_.end() && time<found->second.retryAfter) return nullptr;
+    if(found==items_.end() && items_.size()>=ItemTextureCapacity) return nullptr;
+    auto& entry=items_[key];
+    entry.retryAfter=time+1000;
     const auto path=root_/L"Item"/std::wstring(filename.begin(),filename.end());
     IDirect3DTexture9* result=nullptr;
     if(key.ends_with(".dds")) result=dds(device_,path);
@@ -121,10 +126,10 @@ IDirect3DTexture9* Icons::item(std::string_view filename) {
             result=png(device_,path,true); Gdiplus::GdiplusShutdown(token);
         }
     }
-    items_.emplace(std::move(key),result); return result;
+    entry.image=result; return result;
 }
 Icons::~Icons() {
-    for(auto& [name,image]:items_) if(image) image->Release();
+    for(auto& [name,entry]:items_) if(entry.image) entry.image->Release();
     if(penya) penya->Release();
     if(perin) perin->Release();
     if(logo) logo->Release();

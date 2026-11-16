@@ -100,6 +100,10 @@ if($Tests) {
     if($LASTEXITCODE){throw 'DDS test build failed'}
     & './build/FTools-dds-tests.exe'
     if($LASTEXITCODE){throw 'DDS tests failed'}
+    & $Compiler @options '-UNDEBUG' 'tests/icons_test.cpp' 'src/icons.cpp' '-ld3d9' '-lgdiplus' '-lshlwapi' '-o' 'build/FTools-icon-tests.exe'
+    if($LASTEXITCODE){throw 'Icon cache test build failed'}
+    & './build/FTools-icon-tests.exe' 'build/icon-test-data'
+    if($LASTEXITCODE){throw 'Icon cache tests failed'}
     & $Compiler @options '-UNDEBUG' 'tests/mouse_ownership_test.cpp' '-o' 'build/FTools-mouse-tests.exe'
     if($LASTEXITCODE){throw 'Mouse ownership test build failed'}
     & './build/FTools-mouse-tests.exe'

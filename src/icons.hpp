@@ -4,6 +4,8 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <cstdint>
+#include "item_cache_limits.hpp"
 namespace ftools {
 class Icons {
 public:
@@ -16,6 +18,7 @@ public:
 private:
     IDirect3DDevice9* device_=nullptr;
     std::filesystem::path root_;
-    std::unordered_map<std::string,IDirect3DTexture9*> items_;
+    struct ItemTexture {IDirect3DTexture9* image=nullptr;std::uint64_t retryAfter=0;};
+    std::unordered_map<std::string,ItemTexture> items_;
 };
 }
