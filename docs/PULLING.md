@@ -1,4 +1,4 @@
-# Mob pulling estimates
+# Pack control estimates
 
 The assistant is opt-in, independent of farm sessions and disabled by default.
 It uses the existing verified in-process native hit/death handlers. It does not
@@ -44,7 +44,7 @@ visibility, warning-only filtering, highlight, radius, warning threshold,
 retention, map size, whole-widget opacity and normalized X/Y placement save in
 `settings.ini` with the `leash.` prefix. Reset affects only pulling preferences
 and observations; language, farm sessions and existing overlays stay intact.
-Placement uses the pulling tab's sliders, independently of the existing four
+Placement uses the Pack control tab's sliders, independently of the existing four
 widgets' arrangement mode.
 
 ## Verification boundary
