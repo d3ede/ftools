@@ -35,7 +35,8 @@ enum class Text {
     Leash, LeashEnable, LeashHint, LeashRadius, LeashRadiusHint, LeashWarning, LeashRetention, LeashRetentionHint,
     LeashIndicator, LeashMap, LeashWarningOnly, LeashHighlight, LeashMapSize, LeashOpacity, LeashPositionX, LeashPositionY,
     LeashTracking, LeashRemaining, LeashLimiting, LeashWaiting, LeashUnavailable, LeashIncomplete, LeashOutside,
-    LeashClear, LeashReset, LeashMapHint, LeashUnits, LeashPursuit, LeashDisplay, LeashCustomize, LeashAutoRight, LeashWorld, LeashWorldHint, LeashFollowHits, LeashFollowHint, LeashProjectionMissing, Count
+    LeashClear, LeashReset, LeashMapHint, LeashUnits, LeashPursuit, LeashDisplay, LeashCustomize, LeashAutoRight, LeashWorld, LeashWorldHint, LeashFollowHits, LeashFollowHint, LeashProjectionMissing,
+    LeashTerrainMissing,LeashUnknownAnchors,LeashUnknownHint,LeashForgetReturning,LeashForgetReturningHint,LeashNoArea,LeashGroundGaps, Count
 };
 struct Translation { const char* en; const char* ru; };
 inline constexpr auto Catalog = std::to_array<Translation>({
@@ -194,8 +195,8 @@ inline constexpr auto Catalog = std::to_array<Translation>({
      "Скрывать всплывающие сообщения о получении предметов и пенни. Игровой чат, лента лута и статистика FTools сохраняются. Действует на новые сообщения."},
     {"Pack control", "Контроль пачки"},
     {"Enable pack control", "Включить контроль пачки"},
-    {"Estimates for mobs you damage. Aggro, spawn limits and server rules are unverified; a positive margin does not guarantee pursuit.",
-     "Оценка для мобов, которым вы наносите урон. Агр, границы от спавна и правила сервера не подтверждены; положительный запас не гарантирует погоню."},
+    {"Observed combat targets, not a complete server aggro list. Hits, incoming attacks and explicit native attack destinations add mobs. A positive distance estimate does not guarantee pursuit.",
+     "Наблюдаемые боевые цели, а не полный серверный список агра. Мобы добавляются по попаданиям, входящим атакам и явным игровым целям атаки. Положительная оценка расстояния не гарантирует погоню."},
     {"Radius", "Радиус"},
     {"Game units from the selected hit anchor. The estimate includes your distance and mob displacement. 120 is an unverified reference, not a server aggro guarantee.",
      "Игровые единицы от выбранной точки попадания. Учитываются ваше расстояние и смещение моба. 120 — непроверенный ориентир, а не гарантия серверного агра."},
@@ -226,12 +227,20 @@ inline constexpr auto Catalog = std::to_array<Translation>({
     {"Pursuit", "Погоня"}, {"Display", "Отображение"},
     {"View and position", "Вид и положение"}, {"Anchor to right edge", "У правого края"},
     {"World boundary", "Граница в мире"},
-    {"One estimated contour in world coordinates, on a horizontal plane at your height. It does not follow slopes or hide behind objects. Server aggro is unknown.",
-     "Один расчётный контур в координатах мира, в горизонтальной плоскости на вашей высоте. Он не повторяет склоны и не скрывается за объектами. Серверный агр неизвестен."},
+    {"The shared contour follows the map's ground heights. Missing ground samples leave gaps; incomplete targets suppress the world contour. It does not hide behind objects or follow bridges and roofs. Server aggro is unknown.",
+     "Общий контур повторяет высоты земли на карте. Без высот остаются разрывы; при неполных целях граница в мире скрывается. Объекты не перекрывают линию; мосты и крыши не учитываются. Серверный агр неизвестен."},
     {"Move anchor on hit", "Сдвигать центр при ударе"},
     {"Off: keep the first damaging-hit position. On: use the last hit. Neither is a verified server spawn or aggro anchor. Changing this clears current targets.",
      "Выкл.: сохранять позицию первого попадания с уроном. Вкл.: брать последнее. Ни одна не подтверждает точку спавна или серверного агра. Смена режима очищает цели."},
-    {"World camera unavailable", "Камера мира недоступна"}
+    {"World camera unavailable", "Камера мира недоступна"},
+    {"Ground data unavailable", "Нет данных рельефа"},
+    {"No anchor: %zu", "Без центра: %zu"},
+    {"These mobs are visible from incoming attacks or attack destinations, but their first damaging-hit positions are unknown. Damage them to establish distance anchors. They remain on the radar; the world contour is hidden while anchors are missing. The displayed count is observed mobs, not a complete server aggro count.",
+     "Эти мобы замечены по входящим атакам или целям атаки, но позиции первого урона неизвестны. Нанесите им урон для точки отсчёта. Они остаются на радаре; граница в мире скрыта, пока не хватает центров. Счётчик показывает наблюдаемых мобов, а не полный серверный агр."},
+    {"Remove departing mobs", "Убирать уходящих"},
+    {"Remove a mob after sustained motion away from you and toward its anchor, without recent incoming attacks or a native pursuit destination. This is a conservative movement heuristic, not a server return flag; turn it off if it drops valid targets.",
+     "Убирать моба после устойчивого движения от вас к центру, без недавних атак по вам и игровой цели погони. Это осторожная оценка движения, а не серверный флаг возврата; отключите при ложном удалении целей."},
+    {"No shared area", "Нет общей области"}, {"Ground gaps", "Разрывы рельефа"}
 });
 static_assert(Catalog.size() == static_cast<size_t>(Text::Count));
 inline const char* tr(Language language, Text text) {

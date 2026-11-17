@@ -9,6 +9,7 @@
 #include "calculator.hpp"
 #include "item_cache_limits.hpp"
 #include "leash_world.hpp"
+#include "terrain.hpp"
 #include <ftools/api.h>
 #include <array>
 #include <imgui.h>
@@ -33,6 +34,7 @@ struct UiState {
     Calculator calculator;
     LeashFrame leash;
     LeashProjection leashProjection;
+    GroundContour leashGround;
     bool clearLeash=false;
     bool calculatorWasOpen=false;
     float menuFade = 0, damageExpand = 0, experienceExpand = 0;

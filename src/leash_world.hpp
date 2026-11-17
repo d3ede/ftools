@@ -9,14 +9,14 @@ struct LeashProjection {
     bool available=false;
 };
 struct LeashScreenPoint {float x=0,y=0;};
-inline bool leashProjectSegment(const LeashProjection& view,LeashPoint a,LeashPoint b,float height,
+inline bool leashProjectSegment(const LeashProjection& view,LeashPoint a,LeashPoint b,float height,float endHeight,
                                 LeashScreenPoint& first,LeashScreenPoint& last) {
-    if(!view.available || !valid(a) || !valid(b) || !std::isfinite(height) ||
+    if(!view.available || !valid(a) || !valid(b) || !std::isfinite(height) || !std::isfinite(endHeight) ||
        view.width<=0 || view.height<=0 || view.outputWidth<=0 || view.outputHeight<=0) return false;
     for(float value:{view.x,view.y,view.width,view.height,view.outputWidth,view.outputHeight})if(!std::isfinite(value))return false;
     using Clip=std::array<float,4>;
-    auto transform=[&](LeashPoint p) {Clip c{};for(int i=0;i<4;++i)c[i]=p.x*view.matrix[i]+height*view.matrix[4+i]+p.z*view.matrix[8+i]+view.matrix[12+i];return c;};
-    auto start=transform(a),end=transform(b);
+    auto transform=[&](LeashPoint p,float y) {Clip c{};for(int i=0;i<4;++i)c[i]=p.x*view.matrix[i]+y*view.matrix[4+i]+p.z*view.matrix[8+i]+view.matrix[12+i];return c;};
+    auto start=transform(a,height),end=transform(b,endHeight);
     for(float value:start) if(!std::isfinite(value)) return false;
     for(float value:end) if(!std::isfinite(value)) return false;
     // Clip segments at the near/far planes and screen edges before dividing by W.
@@ -34,5 +34,8 @@ inline bool leashProjectSegment(const LeashProjection& view,LeashPoint a,LeashPo
     }
     auto screen=[&](const Clip& p) {return LeashScreenPoint{view.x+(1+p[0]/p[3])*view.width*.5f,view.y+(1-p[1]/p[3])*view.height*.5f};};
     first=screen(start);last=screen(end);return true;
+}
+inline bool leashProjectSegment(const LeashProjection& view,LeashPoint a,LeashPoint b,float height,LeashScreenPoint& first,LeashScreenPoint& last) {
+    return leashProjectSegment(view,a,b,height,height,first,last);
 }
 }

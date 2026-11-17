@@ -7,17 +7,22 @@ External read-only sources and pushed statistics do not supply these observation
 
 ## Observations
 
-Only this player's positive, non-miss damaging hits add a mob. A
-contact stores the mob's X/Z position at that hit, its object identity, world,
-character and monotonic timestamp. This is not a spawn coordinate or proof of
-aggro ownership. The first damaging hit anchors the estimate by default. The
-optional follow-hit mode moves it on every damaging hit; switching modes clears
-observations. Incoming attack events from an already tracked mob refresh its
-activity time without changing the anchor or adding other attackers.
-Party damage, other players' hits and untouched aggressive mobs
-are not collected. Sampling the current position uses the already discovered
-object registry lookup and validated native actor fields at most ten times per
-second. The registry is not enumerated.
+Own attack events, including misses/zero damage, and incoming NPC attacks can add
+observations. A confirmed positive damaging hit establishes an X/Z anchor; incoming
+attacks and unsuccessful hits alone cannot establish it. Such mobs remain visible
+as amber hollow marks, with an unknown-anchor count. Any unknown anchor or combat
+overflow makes the estimate partial: it uses amber rather than green and suppresses
+the world contour. The count is observed targets, not a complete server aggro list.
+
+The first damaging hit anchors the estimate by default. Optional follow-hit mode
+moves it on each damaging hit; switching modes clears observations. Incoming attacks
+refresh activity without moving the anchor. Actor position sampling uses validated
+fields and the discovered object lookup at most ten times per second. Every half
+second a bounded registry walk (at most 8192 nodes) also checks explicit native
+attack-command destinations aimed at this player. A following NPC without a matching
+attack command is not added. Missing events, unsupported client destinations and
+untouched mobs that have not attacked can still leave targets unobserved. Neither
+an observed anchor nor a native movement destination proves server aggro ownership.
 
 The contact queue holds 256 events and the tracker at most 64 actors. Queue loss
 keeps the contacts that fit, preserves prior estimates and marks the result incomplete. Capacity loss is also
@@ -29,27 +34,45 @@ the corresponding observations. Failed object/source reads retain last-known
 positions for up to two seconds, then drop them. Confirmed world/character changes
 are immediate. Restarting does not restore live targets.
 
+Optional departure detection requires at least 2.5 seconds of sustained movement
+away from a fixed player position, toward the anchor, without a pursuit destination
+on this player or incoming attacks in the last two seconds. At least three units of
+movement and two units of increasing separation are required. Stationary samples
+cannot trigger removal by themselves. Returned identities ignore outgoing-only
+re-additions for ten seconds; a fresh incoming attack or confirmed native pursuit
+can re-admit them immediately. This is a conservative movement heuristic, not an
+AI return flag; it can be disabled under View and position. Idle expiry remains the
+fallback where destination data is unavailable.
+
 ## Estimate and display
 
 Remaining margin is `radius - max(distance(mob, anchor), distance(player, anchor))` in
 the horizontal X/Z plane. The limiting observed mob has the lowest margin.
 The editable default of 120 units is a reference from another Flyff codebase,
 not a verified Homesickness server value. No spawn constraint, aggro state,
-terrain, line of sight or server-side AI timer is claimed known. A positive
+line of sight or server-side AI timer is claimed known. A positive
 margin does not establish that a mob will keep chasing.
 
 The optional top-view map centers on the player, with fixed world axes: right
 is +X and up is +Z. A character-facing arrow uses the horizontal -Z basis of the
 native player model transform; missing/degenerate orientation falls back to a dot.
 Squares show observed mobs; the limiting one can be
-highlighted. One convex contour intersects inscribed 32-edge polygons around
+highlighted. One convex contour intersects inscribed 64-edge polygons around
 the hit anchors. It is a conservative destination guide for the configured
 circles, not a prediction of where mobs will walk. The map includes no separate
 circle for each mob. The full shared region and observed mobs fit its scale.
 
-The separate optional world contour projects the same region at player height
-plus 0.15 units. It is a horizontal guide, not terrain-conforming geometry, and
-draws without world depth occlusion. It uses the coherent saved world-render
+The separate optional world contour follows the local map's ground height field,
+with a 0.12-unit surface offset. World ID, dimensions and grid scale come from
+validated current-world fields. Only World.inc and defineWorld.h are decoded from
+the local resource index to select a sanitized world folder. Height tiles are
+read locally, cached in a bounded 64-tile LRU, and interpolated on the terrain's
+triangle diagonal after decoding height attributes. Bridges, roofs, dynamic objects
+and world depth occlusion are not included. Missing samples create gaps, never a
+fallback plane. Ground-gap, missing-ground and disjoint-area states are distinct.
+
+The contour has at most 2048 short segments and refreshes at most ten times per
+second while enabled. Camera projection uses the coherent saved world-render
 view/projection/viewport, discovered by a unique instruction signature and
 validated contiguous matrix stores. Discovery is optional: unsupported camera
 bindings leave normal statistics functional. Camera matrices refresh each rendered
@@ -65,6 +88,10 @@ and observations; language, farm sessions and existing overlays stay intact.
 The default right-edge anchor subtracts the actual overlay width and an eight-pixel
 inset from the current client width on every frame. Manual X is retained while
 automatic placement is enabled. The map centers within the available overlay width.
+The overlay has no outer frame; title, observed count, distance value, bar and radar
+share one content width derived from map size. Unknown-anchor/partial status or
+distance to the limiting mob appears below the radar. The radar uses a circular
+background, fixed world axes and character facing; unknown targets are hollow.
 The main tab uses two compact cards at the default 840×520 panel size; smaller
 panels reflow to one column. Details use hover hints; appearance and placement
 controls live in a popup.
@@ -75,6 +102,11 @@ widgets' arrangement mode.
 
 Unit checks cover refreshed anchors, limiting margins, intersected geometry,
 disjoint regions, bounded retention/capacity, invalid inputs and persistence.
+They also cover incoming-only unknown anchors, promotion by a damaging hit,
+sustained departure, chase preservation and re-admission. Terrain checks cover
+resource bounds, triangle interpolation, encoded attributes, missing/corrupt tiles,
+sloped endpoint projection and bounded/gapped contours. An explicit optional path
+allows read-only verification against local game height files.
 Native handler fixtures also exercise opt-in contact capture, damaging block
 and conditional outcomes, death contacts, forwarding and contact-queue overflow
 without invalidating statistics.

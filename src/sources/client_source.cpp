@@ -24,6 +24,7 @@ struct Reader::Impl final : Memory {
     LeashTracker leash;
     std::uint32_t leashPlayer=0,leashCharacter=0,leashWorld=0;
     double leashPoll=-1;
+    double leashScan=-1;
     double leashSourceMissing=-1;
     bool leashEnabled=false;
     bool read(std::uint32_t address, std::span<std::byte> output) const noexcept override {
@@ -63,7 +64,7 @@ bool Reader::pollLeash(LeashFrame& output,const LeashOptions& options,bool clear
     if(!ready) {
         if(state.leashSourceMissing<0) state.leashSourceMissing=now;
         if(now-state.leashSourceMissing>=2) state.leash.clear();
-        output=state.leash.frame();output.incomplete=true;return output.available;
+        state.leash.frame().positionGap=true;output=state.leash.frame();output.incomplete=true;return output.available;
     }
     if(id!=state.leashPlayer || character!=state.leashCharacter || world!=state.leashWorld) {
         state.leash.clear();state.leashPlayer=id;state.leashCharacter=character;state.leashWorld=world;
@@ -74,11 +75,21 @@ bool Reader::pollLeash(LeashFrame& output,const LeashOptions& options,bool clear
         const auto& contact=contacts[i];
         if(contact.character!=character || contact.world!=world) continue;
         if(contact.dead) state.leash.remove(contact.id);
-        else if(contact.incoming) state.leash.touch(contact.id,contact.pointer,contact.time);
-        else state.leash.hit(contact.id,contact.pointer,contact.point,contact.time,options.followHits);
+        else if(contact.incoming) state.leash.encounter(contact.id,contact.pointer,contact.point,contact.time,true);
+        else {
+            std::uint32_t destination=0;
+            if(read(contact.pointer+0x340,destination) && destination==id)state.leash.allow(contact.id);
+            if(contact.damaging)state.leash.hit(contact.id,contact.pointer,contact.point,contact.time,options.followHits);
+            else state.leash.encounter(contact.id,contact.pointer,contact.point,contact.time);
+        }
     }
     state.leash.expire(now,options.retention);
     auto& frame=state.leash.frame();frame.player={position[0],position[2]};frame.height=position[1];frame.available=true;
+    std::array<std::uint32_t,6> worldInfo{};frame.world={};
+    if(read(world,worldInfo)) {
+        TerrainWorld candidate{worldInfo[0],worldInfo[1],worldInfo[2],worldInfo[5]};
+        if(candidate.valid())frame.world=candidate;
+    }
     std::array<float,16> transform{};frame.facingKnown=false;
     if(read(self+0xe4,transform)) {
         // The character model faces local -Z; +Z points behind it.
@@ -87,6 +98,27 @@ bool Reader::pollLeash(LeashFrame& output,const LeashOptions& options,bool clear
     }
     using Lookup=int (__thiscall*)(void*,std::uint32_t,void**);
     auto lookup=reinterpret_cast<Lookup>(state.layout.lookup);
+    // Supplement events with explicit native attack destinations. Following pets
+    // and ordinary nearby NPCs are excluded: a matching attack command is required.
+    if(state.leashScan<0 || now-state.leashScan>=.5) {
+        state.leashScan=now;std::array<std::uint32_t,2> registry{};
+        if(read(state.layout.objects,registry) && registry[0]>=0x10000 && registry[1]<=8192) {
+            std::uint32_t node=0;
+            if(read(registry[0],node))for(std::uint32_t visited=0;visited<registry[1] && node!=registry[0];++visited) {
+                std::array<std::uint32_t,4> row{};if(!read(node,row)){frame.incomplete=true;break;}node=row[0];
+                const auto ptr=row[3];std::uint32_t command=0,target=0;
+                if(!row[2] || ptr<0x10000 || !read(ptr+0x1180,command) || (command!=1 && command!=3 && command!=4 && command!=5) ||
+                   !read(ptr+(command==5?0x1188:0x1184),target) || target!=id)continue;
+                std::uint32_t kind=0,deleted=0,actorId=0,actorWorld=0,playerMarker=0;std::int32_t hp=0;std::array<float,3> actorPosition{};
+                if(!read(ptr+0x170,kind) || kind!=5 || !read(ptr+4,deleted) || (deleted&1) || !read(ptr+0x2d4,actorId) || actorId!=row[2] ||
+                   !read(ptr+0x31c,playerMarker) || playerMarker || !read(ptr+0x16c,actorWorld) || actorWorld!=world ||
+                   !read(ptr+0x67c,hp) || hp<=0 || !read(ptr+0x160,actorPosition) || !std::isfinite(actorPosition[1]) || !valid(LeashPoint{actorPosition[0],actorPosition[2]}))continue;
+                std::uint32_t pursuit=0;if(read(ptr+0x340,pursuit) && pursuit==id)state.leash.allow(actorId);
+                state.leash.encounter(actorId,ptr,{actorPosition[0],actorPosition[2]},now);
+            }
+        }
+    }
+    frame.positionGap=false;
     for(std::size_t i=0;i<frame.count;) {
         auto& mob=frame.mobs[i];void* object=nullptr;
         std::uint32_t actorWorld=0,marker=0,actorId=0;std::int32_t hp=0;
@@ -95,20 +127,22 @@ bool Reader::pollLeash(LeashFrame& output,const LeashOptions& options,bool clear
            !read(mob.pointer+0x2d4,actorId) || !read(mob.pointer+0x31c,marker) ||
            !read(mob.pointer+0x16c,actorWorld) || !read(mob.pointer+0x67c,hp) ||
            !read(mob.pointer+0x160,position) || !std::isfinite(position[1]) || !valid(LeashPoint{position[0],position[2]})) {
-            if(!state.leash.missing(mob.id,now)) ++i;
+            frame.positionGap=true;if(!state.leash.missing(mob.id,now)) ++i;
             continue;
         }
         if(reinterpret_cast<std::uintptr_t>(object)!=mob.pointer || (flags&1) || type!=5 ||
            actorId!=mob.id || marker || actorWorld!=world || hp<=0) {
             state.leash.remove(mob.id);continue;
         }
-        mob.position={position[0],position[2]};mob.observed=true;mob.missingAt=-1;++i;
+        std::uint32_t destination=0;const bool destinationKnown=read(mob.pointer+0x340,destination);
+        if(state.leash.movement(mob.id,{position[0],position[2]},now,destinationKnown,destination,id,options.forgetReturning))continue;
+        mob.observed=true;mob.missingAt=-1;++i;
     }
     std::uint32_t current=0,currentWorld=0,currentCharacter=0;
     if(!read(state.layout.player,current) || !read(self+0x16c,currentWorld) || !read(self+0x320,currentCharacter)) {
         if(state.leashSourceMissing<0)state.leashSourceMissing=now;
         if(now-state.leashSourceMissing>=2)state.leash.clear();
-        output=state.leash.frame();output.incomplete=true;return output.available;
+        state.leash.frame().positionGap=true;output=state.leash.frame();output.incomplete=true;return output.available;
     }
     if(current!=self || currentWorld!=world || currentCharacter!=character) {state.leash.clear();return false;}
     state.leashSourceMissing=-1;

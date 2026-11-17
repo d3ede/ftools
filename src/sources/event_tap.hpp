@@ -10,6 +10,7 @@ struct LeashContact {
     double time=0;
     bool dead=false;
     bool incoming=false;
+    bool damaging=true;
 };
 void setLeashCapture(bool enabled) noexcept;
 bool drainLeashContacts(std::span<LeashContact> output,std::size_t& count) noexcept;

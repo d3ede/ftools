@@ -43,6 +43,10 @@ Copy-Item -LiteralPath "$minhook/LICENSE.txt" -Destination "$OutputDirectory/lic
 Copy-Item -LiteralPath assets/fonts/OFL.txt -Destination "$OutputDirectory/licenses/Manrope-OFL.txt" -Force
 Copy-Item -LiteralPath LICENSE,INSTALL.txt -Destination $OutputDirectory -Force
 if($Tests) {
+    & $Compiler @options '-UNDEBUG' 'tests/terrain_test.cpp' '-o' 'build/FTools-terrain-tests.exe'
+    if($LASTEXITCODE){throw 'Terrain test build failed'}
+    & './build/FTools-terrain-tests.exe' 'build/terrain-test-data'
+    if($LASTEXITCODE){throw 'Terrain tests failed'}
     & $Compiler @options '-UNDEBUG' 'tests/leash_test.cpp' 'src/settings.cpp' '-o' 'build/FTools-leash-tests.exe'
     if($LASTEXITCODE){throw 'Pulling test build failed'}
     & './build/FTools-leash-tests.exe' 'build/leash-test-data'

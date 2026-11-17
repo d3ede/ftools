@@ -178,7 +178,7 @@ int main() {
     hitPacket[0]=19;
     hitPacket[1]=0;hitMethod(&context,20,archive.data());
     hitPacket[2]=AttackMiss;hitMethod(&context,20,archive.data());
-    assert(drainLeashContacts(contacts,contactCount) && !contactCount);
+    assert(drainLeashContacts(contacts,contactCount) && contactCount==2 && !contacts[0].damaging && !contacts[1].damaging);
     hitPacket[1]=25;hitPacket[2]=AttackBlock|AttackMiss;hitMethod(&context,20,archive.data());
     assert(drainLeashContacts(contacts,contactCount) && contactCount==1);
     hitPacket[2]=0x400|AttackMiss;hitMethod(&context,20,archive.data());

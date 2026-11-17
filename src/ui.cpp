@@ -881,12 +881,12 @@ void leashMap(const Settings& s,const UiState& u,float extent) {
     ImGui::InvisibleButton("leash-map",{extent,extent});hint(T(s,Text::LeashMapHint));
     auto* draw=ImGui::GetWindowDrawList();
     const ImVec2 center{origin.x+extent*.5f,origin.y+extent*.5f};
-    draw->AddRectFilled(origin,{origin.x+extent,origin.y+extent},color(IM_COL32(20,30,26,230)),3*S);
+    draw->AddCircleFilled(center,extent*.5f,color(IM_COL32(20,30,26,210)),64);
     draw->PushClipRect(origin,{origin.x+extent,origin.y+extent},true);
     float range=s.leash.radius*1.25f;
     for(std::size_t i=0;i<u.leash.count;++i) if(u.leash.mobs[i].observed) {
         range=std::max(range,distance(u.leash.player,u.leash.mobs[i].position)*1.15f);
-        range=std::max(range,(distance(u.leash.player,u.leash.mobs[i].anchor)+s.leash.radius)*1.08f);
+        if(u.leash.mobs[i].anchorKnown)range=std::max(range,(distance(u.leash.player,u.leash.mobs[i].anchor)+s.leash.radius)*1.08f);
     }
     const float scale=extent/(2*range);
     auto point=[&](LeashPoint p){return ImVec2{center.x+(p.x-u.leash.player.x)*scale,center.y-(p.z-u.leash.player.z)*scale};};
@@ -897,18 +897,20 @@ void leashMap(const Settings& s,const UiState& u,float extent) {
         std::array<ImVec2,192> polygon{};
         for(std::size_t i=0;i<region.count;++i) polygon[i]=point(region.points[i]);
         if(region.count>=3) {
-            draw->AddConvexPolyFilled(polygon.data(),static_cast<int>(region.count),color(Mint,.10f));
-            draw->AddPolyline(polygon.data(),static_cast<int>(region.count),color(Mint,.7f),ImDrawFlags_Closed,1.2f*S);
+            const auto ink=summary.unanchored || u.leash.incomplete || u.leash.positionGap?CriticalInk:Mint;
+            draw->AddConvexPolyFilled(polygon.data(),static_cast<int>(region.count),color(ink,.10f));
+            draw->AddPolyline(polygon.data(),static_cast<int>(region.count),color(ink,.7f),ImDrawFlags_Closed,1.2f*S);
         }
-        for(std::size_t i=0;i<u.leash.count;++i) {
+    }
+    for(std::size_t i=0;i<u.leash.count;++i) {
             if(!u.leash.mobs[i].observed)continue;
             const auto p=point(u.leash.mobs[i].position);
-            const bool limiting=s.leash.highlight && i==summary.limiting;
-            const auto ink=limiting ? IncomingInk : Muted;
+            const bool limiting=summary.known && s.leash.highlight && i==summary.limiting;
+            const auto ink=!u.leash.mobs[i].anchorKnown?CriticalInk:limiting?IncomingInk:Muted;
             const float size=limiting ? 4*S : 2.5f*S;
             if(limiting) draw->AddLine(center,p,color(ink,.55f),S);
-            draw->AddRectFilled({p.x-size,p.y-size},{p.x+size,p.y+size},color(ink));
-        }
+            if(u.leash.mobs[i].anchorKnown)draw->AddRectFilled({p.x-size,p.y-size},{p.x+size,p.y+size},color(ink));
+            else draw->AddRect({p.x-size,p.y-size},{p.x+size,p.y+size},color(ink),0,0,S);
     }
     if(u.leash.facingKnown && valid(u.leash.facing)) {
         const ImVec2 f{u.leash.facing.x,-u.leash.facing.z},side{-f.y,f.x};
@@ -916,32 +918,6 @@ void leashMap(const Settings& s,const UiState& u,float extent) {
         draw->AddTriangleFilled(tip,left,right,color(White));draw->AddTriangle(tip,left,right,color(IM_COL32(21,44,34,255)),1.5f*S);
     } else {draw->AddCircleFilled(center,3.5f*S,color(White),12);draw->AddCircle(center,6*S,color(White,.45f),16,S);}
     draw->PopClipRect();
-}
-void leashStatus(const Settings& s,const UiState& u,bool details) {
-    const auto summary=summarize(u.leash,s.leash.radius);
-    if(!u.leash.available) {ImGui::TextWrapped("%s",T(s,Text::LeashUnavailable));return;}
-    if(!summary.known) {ImGui::TextWrapped("%s",T(s,Text::LeashWaiting));}
-    else {
-        const auto ink=summary.remaining<=s.leash.warning ? IncomingInk : Mint;
-        char value[96];std::snprintf(value,sizeof value,"~ %.1f %s",summary.remaining,T(s,Text::LeashUnits));
-        ImGui::PushFont(nullptr,14*S);
-        const float right=ImGui::GetCursorPosX()+ImGui::GetContentRegionAvail().x;
-        const float valueWidth=ImGui::CalcTextSize(value).x;
-        const bool stacked=ImGui::CalcTextSize(T(s,Text::LeashRemaining)).x+valueWidth+10*S>ImGui::GetContentRegionAvail().x;
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Muted),"%s",T(s,Text::LeashRemaining));
-        if(!stacked)ImGui::SameLine();
-        ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(),right-valueWidth));
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ink),"%s",value);
-        ImGui::PopFont();
-        ImGui::ProgressBar(std::clamp(summary.remaining/s.leash.radius,0.f,1.f),{std::max(1.f,ImGui::GetContentRegionAvail().x),5*S},"");
-        if(summary.remaining<0) ImGui::TextWrapped("%s",T(s,Text::LeashOutside));
-        if(details) {
-            row(T(s,Text::LeashTracking),number(u.leash.count).c_str());
-            char mob[64];std::snprintf(mob,sizeof mob,"%.1f %s",distance(u.leash.player,u.leash.mobs[summary.limiting].position),T(s,Text::LeashUnits));
-            row(T(s,Text::LeashLimiting),mob,ink);
-        }
-    }
-    if(u.leash.incomplete) ImGui::TextWrapped("%s",T(s,Text::LeashIncomplete));
 }
 // Compact cards share the regular palette and keep details in hover hints.
 void packInk(ImVec2 p,ImVec2 size,const char* label,float fontSize=15,ImU32 ink=White,bool centered=true) {
@@ -1022,6 +998,7 @@ void leashPage(Settings& s,UiState& u) {
         if(ImGui::BeginPopup("##pack-view")) {
             ImGui::TextUnformatted(T(s,Text::LeashCustomize));ImGui::Separator();
             packSwitch(s,u,"leash-right",Text::LeashAutoRight,s.leash.autoRight);
+            packSwitch(s,u,"leash-returning",Text::LeashForgetReturning,s.leash.forgetReturning,Text::LeashForgetReturningHint);
             slider("leash-size",Text::LeashMapSize,s.leash.mapSize,120,300,"%.0f");
             slider("leash-opacity",Text::LeashOpacity,s.leash.opacity,.1f,1,"%.2f");
             ImGui::BeginDisabled(s.leash.autoRight);slider("leash-x",Text::LeashPositionX,s.leash.x,0,1,"%.2f");ImGui::EndDisabled();
@@ -1037,11 +1014,12 @@ void leashPage(Settings& s,UiState& u) {
         packInk(p,{w*.5f,22*S},count,15,White,false);
         if(summary.known) {
             char value[80];std::snprintf(value,sizeof value,"~ %.1f %s",summary.remaining,T(s,Text::LeashUnits));
-            packInk({p.x+w*.5f,p.y},{w*.5f,22*S},value,17,summary.remaining<=s.leash.warning?IncomingInk:Mint);
+            packInk({p.x+w*.5f,p.y},{w*.5f,22*S},value,17,summary.unanchored || u.leash.incomplete || u.leash.positionGap?CriticalInk:summary.remaining<=s.leash.warning?IncomingInk:Mint);
             packInk({p.x+w*.5f,p.y+24*S},{w*.5f,18*S},T(s,Text::LeashRemaining),12,Muted);
         }
-        const Text status=!u.leash.available?Text::LeashUnavailable:!summary.known?Text::LeashWaiting:u.leash.incomplete?Text::LeashIncomplete:Text::LeashHint;
-        if(status!=Text::LeashHint)packInk({p.x,p.y+24*S},{w*(summary.known?.5f:1.f),18*S},T(s,status),12,Muted,false);
+        const Text status=!u.leash.available?Text::LeashUnavailable:!summary.known?Text::LeashWaiting:u.leash.incomplete || u.leash.positionGap?Text::LeashIncomplete:Text::LeashHint;
+        if(summary.unanchored){char note[96];std::snprintf(note,sizeof note,T(s,Text::LeashUnknownAnchors),summary.unanchored);packInk({p.x,p.y+24*S},{w*.5f,18*S},note,12,CriticalInk,false);ImGui::SetCursorScreenPos({p.x,p.y+24*S});ImGui::InvisibleButton("##pack-unknown-info",{w*.5f,18*S});hint(T(s,Text::LeashUnknownHint));}
+        else if(status!=Text::LeashHint)packInk({p.x,p.y+24*S},{w*(summary.known?.5f:1.f),18*S},T(s,status),12,Muted,false);
         else if(s.leash.worldBoundary && !u.leashProjection.available)packInk({p.x,p.y+24*S},{w*.5f,18*S},T(s,Text::LeashProjectionMissing),12,Muted,false);
     }ImGui::EndChild();
     ImGui::Dummy({0,4*S});const float buttonWidth=(width-gap)*.5f;
@@ -1052,50 +1030,65 @@ void leashPage(Settings& s,UiState& u) {
 }
 void leashWorldBoundary(const Settings& s,const UiState& u) {
     if(!s.leash.enabled || !s.leash.worldBoundary || u.placement.active())return;
-    const auto summary=summarize(u.leash,s.leash.radius);if(!summary.known)return;
+    const auto summary=summarize(u.leash,s.leash.radius);
+    if(!summary.known || summary.unanchored || u.leash.incomplete || u.leash.positionGap)return;
     if(s.leash.warningOnly && summary.remaining>s.leash.warning)return;
     const auto& view=u.leashProjection;const auto display=ImGui::GetIO().DisplaySize;
     if(!view.available || view.outputWidth<=0 || view.outputHeight<=0)return;
-    const auto region=leashRegion(u.leash,s.leash.radius);if(region.count<3)return;
     auto* draw=ImGui::GetBackgroundDrawList();const auto ink=summary.remaining<=s.leash.warning?IncomingInk:Mint;
-    for(std::size_t i=0;i<region.count;++i) {
-        LeashScreenPoint a,b;if(!leashProjectSegment(view,region.points[i],region.points[(i+1)%region.count],u.leash.height+.15f,a,b))continue;
+    for(std::size_t i=0;i<u.leashGround.count;++i) {
+        const auto& line=u.leashGround.segments[i];LeashScreenPoint a,b;
+        if(!leashProjectSegment(view,line.a,line.b,line.ay,line.by,a,b))continue;
         const ImVec2 first{a.x*display.x/view.outputWidth,a.y*display.y/view.outputHeight},last{b.x*display.x/view.outputWidth,b.y*display.y/view.outputHeight};
-        draw->AddLine(first,last,color(IM_COL32(12,24,20,255),s.leash.opacity*.8f),4*S);
-        draw->AddLine(first,last,color(ink,s.leash.opacity*.9f),1.8f*S);
+        draw->AddLine(first,last,color(IM_COL32(12,24,20,255),s.leash.opacity*.7f),3*S);
+        draw->AddLine(first,last,color(ink,s.leash.opacity*.9f),1.6f*S);
     }
 }
 void leashOverlay(const Settings& s,const UiState& u) {
-    if(!s.leash.enabled || (!s.leash.indicator && !s.leash.map) || u.placement.active()) return;
-    const auto summary=summarize(u.leash,s.leash.radius);
-    if(s.leash.warningOnly && (!summary.known || summary.remaining>s.leash.warning)) return;
+    if(!s.leash.enabled || (!s.leash.indicator && !s.leash.map) || u.placement.active())return;
+    const auto summary=summarize(u.leash,s.leash.radius);const bool partial=summary.unanchored || u.leash.incomplete || u.leash.positionGap;
+    if(s.leash.warningOnly && (!u.leash.count || (summary.known && !partial && summary.remaining>s.leash.warning)))return;
     const auto display=ImGui::GetIO().DisplaySize;
-    const float width=std::floor(std::min(display.x-16,280*S));
-    auto wrappedHeight=[&](Text label){return ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(),10000,std::max(1.f,width-32*S),T(s,label)).y+3*S;};
-    float body=53*S;
-    if(s.leash.indicator) {
-        body+=summary.known ? 25*S : wrappedHeight(u.leash.available ? Text::LeashWaiting : Text::LeashUnavailable);
-        if(summary.known) {
-            char value[96];std::snprintf(value,sizeof value,"~ %.1f %s",summary.remaining,T(s,Text::LeashUnits));
-            auto measure=[&](const char* label){return ImGui::GetFont()->CalcTextSizeA(14*S,FLT_MAX,0,label).x;};
-            if(measure(T(s,Text::LeashRemaining))+measure(value)+10*S>width-32*S)body+=17*S;
-        }
-        if(summary.known && summary.remaining<0) body+=wrappedHeight(Text::LeashOutside);
-        if(u.leash.incomplete) body+=wrappedHeight(Text::LeashIncomplete);
+    float content=std::floor(std::min(s.leash.mapSize*S,display.x-16-24*S));
+    const bool map=s.leash.map && u.leash.count>0;
+    const bool bar=s.leash.indicator && summary.known;
+    char note[128]{};
+    if(!u.leash.available)std::snprintf(note,sizeof note,"%s",T(s,Text::LeashUnavailable));
+    else if(summary.unanchored)std::snprintf(note,sizeof note,T(s,Text::LeashUnknownAnchors),summary.unanchored);
+    else if(u.leash.incomplete || u.leash.positionGap)std::snprintf(note,sizeof note,"%s",T(s,Text::LeashIncomplete));
+    else if(!u.leash.count)std::snprintf(note,sizeof note,"%s",T(s,Text::LeashWaiting));
+    else if(s.leash.worldBoundary && !u.leashProjection.available)std::snprintf(note,sizeof note,"%s",T(s,Text::LeashProjectionMissing));
+    else if(s.leash.worldBoundary && (!u.leashGround.available || (u.leashGround.incomplete && !u.leashGround.count)))std::snprintf(note,sizeof note,"%s",T(s,Text::LeashTerrainMissing));
+    else if(s.leash.worldBoundary && u.leashGround.incomplete)std::snprintf(note,sizeof note,"%s",T(s,Text::LeashGroundGaps));
+    else if(s.leash.worldBoundary && !u.leashGround.count)std::snprintf(note,sizeof note,"%s",T(s,Text::LeashNoArea));
+    else if(summary.known && summary.remaining<0)std::snprintf(note,sizeof note,"%s",T(s,Text::LeashOutside));
+    const bool distanceRow=!note[0] && summary.known;
+    auto noteHeight=[&](){return note[0]?ImGui::GetFont()->CalcTextSizeA(12*S,FLT_MAX,std::max(1.f,content),note).y+5*S:distanceRow?20*S:0;};
+    float base=20*S+22*S+22*S+(bar?8*S:0)+noteHeight()+(map?7*S:0);
+    if(map){content=std::floor(std::min(content,std::max(40*S,display.y-16-base)));base=20*S+22*S+22*S+(bar?8*S:0)+noteHeight()+7*S;}
+    const float width=std::floor(content+24*S),height=std::min(display.y-16,base+(map?content:0));
+    ImGui::SetNextWindowPos({keepOnScreen(s.leash.autoRight?display.x-width-8:s.leash.x*display.x,width,display.x,8),keepOnScreen(s.leash.y*display.y,height,display.y,8)});
+    ImGui::SetNextWindowSize({width,height});ImGui::SetNextWindowBgAlpha(s.leash.opacity);
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha,s.leash.opacity);ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{12*S,10*S});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize,0);ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,7*S);
+    ImGui::Begin("###leash-overlay",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoInputs|ImGuiWindowFlags_NoFocusOnAppearing|ImGuiWindowFlags_NoBringToFrontOnFocus);
+    auto p=ImGui::GetCursorScreenPos();packInk(p,{content,19*S},T(s,Text::Leash),15,White,false);ImGui::Dummy({content,19*S});
+    p=ImGui::GetCursorScreenPos();char count[64],value[64];std::snprintf(count,sizeof count,"%s: %zu",T(s,Text::LeashTracking),u.leash.count);
+    const auto ink=partial?CriticalInk:summary.known && summary.remaining<=s.leash.warning?IncomingInk:Mint;
+    if(summary.known)std::snprintf(value,sizeof value,"~ %.1f %s",summary.remaining,T(s,Text::LeashUnits));
+    else std::snprintf(value,sizeof value,"%s",Dash);
+    packInk(p,{content*.5f,19*S},count,12,Muted,false);
+    if(s.leash.indicator){const float valueWidth=std::min(content*.5f,ImGui::GetFont()->CalcTextSizeA(13*S,FLT_MAX,0,value).x);packInk({p.x+content-valueWidth,p.y},{valueWidth,19*S},value,13,ink,false);}
+    ImGui::Dummy({content,19*S});
+    if(bar){ImGui::PushStyleColor(ImGuiCol_PlotHistogram,ImGui::ColorConvertU32ToFloat4(ink));ImGui::ProgressBar(std::clamp(summary.remaining/s.leash.radius,0.f,1.f),{content,5*S},"");ImGui::PopStyleColor();}
+    if(map){ImGui::Dummy({0,S});leashMap(s,u,content);}
+    if(note[0]){ImGui::PushFont(nullptr,12*S);ImGui::PushStyleColor(ImGuiCol_Text,ImGui::ColorConvertU32ToFloat4(partial?CriticalInk:Muted));ImGui::TextWrapped("%s",note);ImGui::PopStyleColor();ImGui::PopFont();}
+    else if(distanceRow) {
+        p=ImGui::GetCursorScreenPos();char distanceValue[64];std::snprintf(distanceValue,sizeof distanceValue,"%.0f %s",distance(u.leash.player,u.leash.mobs[summary.limiting].position),T(s,Text::LeashUnits));
+        const float valueWidth=std::min(content*.4f,ImGui::GetFont()->CalcTextSizeA(11*S,FLT_MAX,0,distanceValue).x);
+        packInk(p,{content-valueWidth-6*S,17*S},T(s,Text::LeashLimiting),11,Muted,false);packInk({p.x+content-valueWidth,p.y},{valueWidth,17*S},distanceValue,11,Muted,false);ImGui::Dummy({content,17*S});
     }
-    const float mapSize=std::min({s.leash.mapSize*S,width-32*S,std::max(0.f,display.y-body-16*S)});
-    const bool map=s.leash.map && summary.known && mapSize>=60*S;
-    const float height=body+(map ? mapSize : 0);
-    const float boundedHeight=std::min(height,display.y-16);
-    ImGui::SetNextWindowPos({keepOnScreen(s.leash.autoRight?display.x-width-8:s.leash.x*display.x,width,display.x,8),keepOnScreen(s.leash.y*display.y,boundedHeight,display.y,8)});
-    ImGui::SetNextWindowSize({width,boundedHeight});ImGui::SetNextWindowBgAlpha(s.leash.opacity);
-    ImGui::PushStyleVar(ImGuiStyleVar_Alpha,s.leash.opacity);
-    ImGui::Begin("###leash-overlay",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoSavedSettings|
-        ImGuiWindowFlags_NoInputs|ImGuiWindowFlags_NoFocusOnAppearing|ImGuiWindowFlags_NoBringToFrontOnFocus);
-    ImGui::TextUnformatted(T(s,Text::Leash));
-    if(s.leash.indicator) leashStatus(s,u,false);
-    if(map) {ImGui::SetCursorPosX(ImGui::GetCursorPosX()+std::max(0.f,(ImGui::GetContentRegionAvail().x-mapSize)*.5f));leashMap(s,u,mapSize);}
-    ImGui::End();ImGui::PopStyleVar();
+    ImGui::End();ImGui::PopStyleVar(4);
 }
 void settingsPage(Settings& s, UiState& u) {
     section(T(s,Text::Interface));

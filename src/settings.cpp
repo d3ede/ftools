@@ -57,6 +57,7 @@ Settings loadSettings(const std::filesystem::path& path) {
         else if (key == "leash.autoRight") {if(value=="0" || value=="1") s.leash.autoRight=value=="1";}
         else if (key == "leash.worldBoundary") {if(value=="0" || value=="1") s.leash.worldBoundary=value=="1";}
         else if (key == "leash.followHits") {if(value=="0" || value=="1") s.leash.followHits=value=="1";}
+        else if (key == "leash.forgetReturning") {if(value=="0" || value=="1") s.leash.forgetReturning=value=="1";}
         else if (key == "leash.radius") input >> s.leash.radius;
         else if (key == "leash.warning") input >> s.leash.warning;
         else if (key == "leash.retention") input >> s.leash.retention;
@@ -108,7 +109,8 @@ bool saveSettings(const std::filesystem::path& path, const Settings& settings) {
          << "\nleash.warningOnly=" << l.warningOnly << "\nleash.highlight=" << l.highlight
          << "\nleash.radius=" << l.radius << "\nleash.warning=" << l.warning << "\nleash.retention=" << l.retention
          << "\nleash.opacity=" << l.opacity << "\nleash.mapSize=" << l.mapSize << "\nleash.x=" << l.x << "\nleash.y=" << l.y
-         << "\nleash.autoRight=" << l.autoRight << "\nleash.worldBoundary=" << l.worldBoundary << "\nleash.followHits=" << l.followHits;
+         << "\nleash.autoRight=" << l.autoRight << "\nleash.worldBoundary=" << l.worldBoundary << "\nleash.followHits=" << l.followHits
+         << "\nleash.forgetReturning=" << l.forgetReturning;
     auto overlay = [&](const char* name, const OverlaySettings& o, bool legacy = false) {
         file << '\n' << name << ".visible=" << o.visible << '\n' << name << (legacy ? ".open=" : ".expanded=") << o.expanded
              << '\n' << name << ".x=" << o.x << '\n' << name << ".y=" << o.y << '\n' << name << ".opacity=" << o.opacity;

@@ -69,8 +69,10 @@ GUI executables must be waited on explicitly when testing from PowerShell;
 
 ## Checks
 
-Pulling checks cover hit-anchor updates, margins, shared-region geometry,
-expiry/capacity, settings round-trip, and EN/RU tab and passive-overlay bounds.
+Pulling checks cover hit-anchor updates, partial observations, combat retention,
+departure/re-admission, margins, shared-region geometry, settings round-trip and
+EN/RU tab and passive-overlay bounds. Terrain checks exercise bounded resource
+decoding, height interpolation, missing tiles, sampled contours and sloped projection.
 See [PULLING.md](PULLING.md) for the live-game verification boundary.
 
 The DLL also links the Windows system `winhttp` library for the update checker;

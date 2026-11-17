@@ -65,6 +65,11 @@ public:
     UiState ui;
     Updater updater;
     Icons icons;
+    TerrainHeight terrain;
+    TerrainWorld terrainWorld;
+    std::filesystem::path terrainRoot;
+    double terrainPoll=-1;
+    bool terrainOpened=false;
     std::filesystem::path settingsPath,historyPath;
     bool lost = false, subclassed = false, dirty = false;
     bool hotkeyHeld = false, escapeHeld = false;
@@ -494,6 +499,7 @@ public:
             wchar_t executable[32768]{};
             GetModuleFileNameW(nullptr,executable,32768);
             const auto assetRoot=init.gameAssetRoot ? std::filesystem::path(init.gameAssetRoot) : std::filesystem::path(executable).parent_path();
+            terrainRoot=assetRoot;
             icons.load(device,assetRoot);
             ui.penyaIcon=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.penya));
             ui.lootPenyaIcon=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.item("itm_GolGolSeed.dds")));
@@ -554,6 +560,20 @@ public:
                     ui.leashProjection.outputWidth=float(description.Width);ui.leashProjection.outputHeight=float(description.Height);
                 } else ui.leashProjection.available=false;
             } else ui.leashProjection.available=false;
+        }
+        const auto leashSummary=summarize(ui.leash,settings.leash.radius);
+        if(!settings.leash.enabled || !settings.leash.worldBoundary || !leashSummary.known || leashSummary.unanchored || ui.leash.incomplete || ui.leash.positionGap) {
+            ui.leashGround={};terrainPoll=-1;
+            if(!settings.leash.enabled || !settings.leash.worldBoundary){terrain.clear();terrainWorld={};terrainOpened=false;}
+        } else if(terrainPoll<0 || this->now()-terrainPoll>=.1 || !(terrainWorld==ui.leash.world)) {
+            terrainPoll=this->now();
+            if(ui.preview) {
+                ui.leashGround=groundContour(ui.leash,settings.leash.radius,[](LeashPoint p,float& y){y=5*std::sin((p.x-1000)*.018f)*std::cos((p.z-1000)*.02f);return true;});
+            } else {
+                if(!(terrainWorld==ui.leash.world)){terrainWorld=ui.leash.world;terrainOpened=terrain.open(terrainRoot,terrainWorld);}
+                if(terrainOpened)ui.leashGround=groundContour(ui.leash,settings.leash.radius,[&](LeashPoint p,float& y){return terrain.height(p,y);});
+                else ui.leashGround={};
+            }
         }
         ui.lootFeed.advance(this->now());
         ui.liveCombat.update(this->now());
