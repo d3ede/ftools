@@ -30,6 +30,8 @@ struct UiState {
     SourceState sourceState=SourceState::None;
     int page = 0;
     Calculator calculator;
+    LeashFrame leash;
+    bool clearLeash=false;
     bool calculatorWasOpen=false;
     float menuFade = 0, damageExpand = 0, experienceExpand = 0;
     ImVec2 menuPosition{}, menuSize{};

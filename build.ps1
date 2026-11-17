@@ -43,6 +43,14 @@ Copy-Item -LiteralPath "$minhook/LICENSE.txt" -Destination "$OutputDirectory/lic
 Copy-Item -LiteralPath assets/fonts/OFL.txt -Destination "$OutputDirectory/licenses/Manrope-OFL.txt" -Force
 Copy-Item -LiteralPath LICENSE,INSTALL.txt -Destination $OutputDirectory -Force
 if($Tests) {
+    & $Compiler @options '-UNDEBUG' 'tests/leash_test.cpp' 'src/settings.cpp' '-o' 'build/FTools-leash-tests.exe'
+    if($LASTEXITCODE){throw 'Pulling test build failed'}
+    & './build/FTools-leash-tests.exe' 'build/leash-test-data'
+    if($LASTEXITCODE){throw 'Pulling tests failed'}
+    & $Compiler @options '-UNDEBUG' 'tests/leash_ui_test.cpp' 'src/ui.cpp' "$imgui/imgui.cpp" "$imgui/imgui_draw.cpp" "$imgui/imgui_tables.cpp" "$imgui/imgui_widgets.cpp" '-o' 'build/FTools-leash-ui-tests.exe'
+    if($LASTEXITCODE){throw 'Pulling UI test build failed'}
+    & './build/FTools-leash-ui-tests.exe'
+    if($LASTEXITCODE){throw 'Pulling UI tests failed'}
     & $Compiler @options '-UNDEBUG' '-municode' 'tests/update_controller_test.cpp' 'src/updater.cpp' '-lwinhttp' '-o' 'build/FTools-release-controller-tests.exe'
     if($LASTEXITCODE){throw 'Update controller test build failed'}
     & "$PSScriptRoot/tests/update_worker_test.ps1" -Binaries $OutputDirectory -Controller 'build/FTools-release-controller-tests.exe'

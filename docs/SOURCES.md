@@ -46,6 +46,11 @@ checkpoint. Object-ID changes for the same character preserve source totals.
 
 ## Meaning and limits
 
+The opt-in pulling observer has a separate bounded contact queue and samples
+only actors damaged by the current player, using the discovered object lookup.
+It runs independently of statistics polling. It does not identify spawn anchors
+or prove aggro ownership. See [PULLING.md](PULLING.md).
+
 | Field | Native meaning |
 | --- | --- |
 | Outgoing/incoming damage | Final client attack amounts involving the selected player; misses add no damage. The death handler supplies remaining HP, not overkill. NPC kills require the selected player as final attacker. Party/shared kill credit is not inferred. |

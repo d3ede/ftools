@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include "leash.hpp"
 
 namespace ftools::source {
 enum Known : std::uint64_t {
@@ -70,6 +71,7 @@ public:
     bool describe(std::uint64_t itemId,ItemMetadata& output) const;
     void disconnect();
     void hideLootNotifications(bool hidden) noexcept;
+    bool pollLeash(LeashFrame& output,const LeashOptions& options,bool clear=false);
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

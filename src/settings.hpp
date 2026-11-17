@@ -1,5 +1,6 @@
 #pragma once
 #include "localization.hpp"
+#include "leash.hpp"
 #include <filesystem>
 namespace ftools {
 struct OverlaySettings {
@@ -19,6 +20,7 @@ struct Settings {
     bool hideLootNotifications = false;
     bool convertCurrency = true;
     bool autoLeft = true;
+    LeashOptions leash;
     OverlaySettings damage;
     OverlaySettings experience{true, true, .025f, .34f};
     // Loot stores the bottom-right anchor; older widgets store their top-left.

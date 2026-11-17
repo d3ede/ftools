@@ -36,6 +36,7 @@ An in-game Flyff toolkit for damage, experience, loot and farm sessions, with cu
 | **Currency** | Optional penya/perin conversion, compact k/kk/kkk values and exact amounts on hover. Farm Total penya is received income minus wallet debits, including transfers/conversions; it is not a change in total wealth. |
 | **Overlays** | Clock, damage, farm and loot widgets with separate visibility and opacity. Automatic left stacking, collapse/expand, Alt-drag and a placement mode with Save, Cancel and Reset. |
 | **Calculator** | Keyboard input, parentheses, decimals, percentages and normal arithmetic precedence. Expressions remain available while navigating within the same run. |
+| **Mob pulling (current source)** | A separate opt-in tab with an estimated margin, one shared top-view contour and a highlighted limiting mob. Radius, warning threshold, target retention, visibility, opacity, size and position are saved independently. |
 | **Appearance & languages** | Compact mint panel, adjustable scale and backgrounds, English by default and Russian. Fonts and branding are embedded; settings save automatically. |
 | **Panel updates** | Check GitHub Releases, download and verify an update, then apply it after the game exits. The previous DLL pair is retained for rollback. Settings, language, history and checkpoints stay in place. |
 
@@ -55,6 +56,8 @@ Use **Settings → Hide game loot popups** to hide new on-screen item and penya 
 Item icons load from the game's `Item/` resources. The texture cache covers all 256 retained item appearances plus the loot currency icon. Temporary loading failures retry at most once per second when the item is refreshed; missing or unsupported files show a placeholder.
 
 Choose **Settings → Language** to change language. Enable or hide widgets under **Overlays**, then use **Arrange overlays** to position them. Changes save automatically. The archive's [INSTALL.txt](INSTALL.txt) contains short English and Russian instructions.
+
+The current source also adds **Mob pulling → Enable pulling assistant**, off by default and independent of farm sessions. It observes up to 64 mobs receiving your damaging hits through the native combat source; subsequent hits move each estimated radius center to that mob's hit position. The passive overlay shows the smallest remaining margin and an optional shared area map, with no individual circle clutter. Configure its position in the pulling tab. The map is a top view, not a contour projected onto terrain. These are estimates: 120 game units is an editable reference, Homesickness rules and spawn limits are unverified, and positive margins do not guarantee aggro. Death, disappearance, world/character changes and the configured timeout clear observations; overflow is marked incomplete. This addition has not yet been verified in a live game or published as a new release. See [pulling details](docs/PULLING.md).
 
 **Manual update:** close the game and replace both FTools DLLs and notices with files from the new release. Keep `%LOCALAPPDATA%/FTools/` intact.
 

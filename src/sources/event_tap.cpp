@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <MinHook.h>
 #include <atomic>
+#include <algorithm>
 #include <cstring>
 #ifdef _MSC_VER
 #include <intrin.h>
@@ -25,6 +26,10 @@ std::array<Record, Capacity> queue{};
 std::size_t queued = 0;
 Status queueStatus = Status::Ok;
 std::atomic<bool> enabled{false}, hideLootNotifications{false};
+std::atomic<bool> leashCapture{false};
+std::array<LeashContact,256> leashContacts{};
+std::size_t leashCount=0;
+bool leashOverflow=false;
 thread_local bool moneyGain=false, lootNotification=false;
 ClientLayout clientLayout;
 std::uint32_t totalsOwner = 0;
@@ -120,6 +125,20 @@ std::uint32_t object(std::uint32_t id) noexcept {
     if(!read(ptr + 4, flags) || (flags & 1) || !read(ptr + 0x170, type) || type != 5) return 0;
     return static_cast<std::uint32_t>(ptr);
 }
+void captureLeash(std::uint32_t target,std::uint32_t id,std::uint32_t character,bool dead) noexcept {
+    if(!leashCapture.load(std::memory_order_relaxed)) return;
+    std::uint32_t marker=0,world=0;
+    std::array<float,3> position{};
+    if(!read(target+0x31c,marker) || marker || !read(target+0x16c,world) || !world ||
+       !read(target+0x160,position) || !std::isfinite(position[1]) || !valid(LeashPoint{position[0],position[2]})) return;
+    LeashContact contact{character,world,id,target,{position[0],position[2]},GetTickCount64()/1000.,dead};
+    AcquireSRWLockExclusive(&queueLock);
+    if(leashCapture.load(std::memory_order_relaxed)) {
+        if(leashCount<leashContacts.size()) leashContacts[leashCount++]=contact;
+        else leashOverflow=true;
+    }
+    ReleaseSRWLockExclusive(&queueLock);
+}
 void captureHit(std::uint32_t victim, void* archive) noexcept {
     std::uint32_t self = 0, id = 0, character = 0;
     if(!player(self, id, character)) return;
@@ -133,6 +152,8 @@ void captureHit(std::uint32_t victim, void* archive) noexcept {
     std::uint32_t playerMarker=0;
     event.attack.victimKindKnown=read(target+0x31c,playerMarker);
     event.attack.victimIsNpc=playerMarker==0;
+    const bool damaging=hit.damage>0 && ((hit.flags&AttackBlock) || (hit.flags&0x400) || !(hit.flags&AttackMiss));
+    if(hit.attacker==id && damaging) captureLeash(target,victim,character,false);
     push(event);
 }
 void captureDeath(std::uint32_t victim, void* archive) noexcept {
@@ -153,6 +174,7 @@ void captureDeath(std::uint32_t victim, void* archive) noexcept {
     if(amount < 0 || amount > INT32_MAX) { fault(Status::InvalidData); return; }
     Record event; event.owner = id; event.character = character;
     event.attack = {victim, attacker, static_cast<std::int32_t>(amount), 0, characterId == 0, false,true,characterId==0};
+    if(attacker==id) captureLeash(target,victim,character,true);
     push(event);
 }
 void __fastcall hitHook(void* self, void*, std::uint32_t victim, void* archive) {
@@ -272,6 +294,7 @@ void __fastcall experienceHook(void* self,void*,std::uint32_t receiver,void* arc
 }
 bool cleanup() noexcept {
     enabled.store(false, std::memory_order_release);
+    setLeashCapture(false);
     hideLootNotifications.store(false,std::memory_order_relaxed);
     bool ok = true;
     for(std::size_t i = 0; i < created; ++i) {
@@ -318,6 +341,21 @@ bool startEventTap(const ClientLayout& layout) noexcept {
     return true;
 }
 void setLootNotificationsHidden(bool hidden) noexcept {hideLootNotifications.store(hidden,std::memory_order_relaxed);}
+void setLeashCapture(bool active) noexcept {
+    AcquireSRWLockExclusive(&queueLock);
+    if(leashCapture.load(std::memory_order_relaxed)!=active || !active) {leashCount=0;leashOverflow=false;}
+    leashCapture.store(active,std::memory_order_relaxed);
+    ReleaseSRWLockExclusive(&queueLock);
+}
+bool drainLeashContacts(std::span<LeashContact> output,std::size_t& count) noexcept {
+    AcquireSRWLockExclusive(&queueLock);
+    const bool complete=!leashOverflow && leashCount<=output.size();
+    count=complete ? leashCount : 0;
+    if(complete) std::copy_n(leashContacts.begin(),count,output.begin());
+    leashCount=0;leashOverflow=false;
+    ReleaseSRWLockExclusive(&queueLock);
+    return complete;
+}
 void stopEventTap() noexcept { if(initialized && !parked) cleanup(); }
 Status drainEventTap(std::uint32_t playerId, std::uint32_t characterId, EventTotals& totals) noexcept {
     AcquireSRWLockExclusive(&queueLock);

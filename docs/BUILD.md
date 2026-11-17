@@ -69,6 +69,10 @@ GUI executables must be waited on explicitly when testing from PowerShell;
 
 ## Checks
 
+Pulling checks cover hit-anchor updates, margins, shared-region geometry,
+expiry/capacity, settings round-trip, and EN/RU tab and passive-overlay bounds.
+See [PULLING.md](PULLING.md) for the live-game verification boundary.
+
 The DLL also links the Windows system `winhttp` library for the update checker;
 there is no additional vendored dependency. The official channel uses GitHub Releases.
 Update tests use an injected offline transport and cover strict metadata,

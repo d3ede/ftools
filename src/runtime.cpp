@@ -400,6 +400,18 @@ public:
     void advancePreview(double elapsed) {
         (void)elapsed;
         ui.previewTime=846+now();
+        ui.leash={};
+        if(settings.leash.enabled) {
+            ui.leash.available=true;ui.leash.count=7;ui.leash.player={1000,1000};
+            const float radius=settings.leash.radius;
+            for(std::size_t i=0;i<ui.leash.count;++i) {
+                const float a=6.2831853f*i/ui.leash.count;
+                const LeashPoint anchor{1000+std::cos(a)*radius*.35f,1000+std::sin(a)*radius*.35f};
+                const float margin=i ? radius*.45f : radius*(.15f+.10f*std::sin(static_cast<float>(ui.previewTime)*.25f));
+                ui.leash.mobs[i]={static_cast<std::uint32_t>(i+1),static_cast<std::uint32_t>(i+1),anchor,
+                    {anchor.x+radius-margin,anchor.z},ui.previewTime,true};
+            }
+        }
         if(std::floor(ui.previewTime)!=std::floor(lastPreviewSample)) {
             const auto data=previewGameplay(ui.previewTime);
             submit(data.base,&data);
@@ -508,6 +520,9 @@ public:
     }
     void render() {
         if(live) pollLive();
+        if(live) live->pollLeash(ui.leash,settings.leash,ui.clearLeash);
+        else if(!ui.preview) ui.leash={};
+        ui.clearLeash=false;
         if(lost || !window || !IsWindow(window)) return;
         ContextScope scope(context);
         LARGE_INTEGER now{}; QueryPerformanceCounter(&now);

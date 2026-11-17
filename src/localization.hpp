@@ -31,7 +31,11 @@ enum class Text {
     TotalPenya, TotalExperience, ShowFarmDetails, HideFarmDetails, LatestPenyaHint, SpentPenya, NetPenya, WalletDebitsHint, ResetPositionsNowHint, Billion, StatsBackground, StatsBackgroundHint, OverlayTotalDamage, MobDamageHint, ResetWindowSize, ResetWindowSizeHint, MoveWindowHint,
     ExperienceWithoutBonuses, ExperienceBonusesUnknown,
     Calculator, CalculatorClear, CalculatorBackspace, CalculatorPercent,
-    CalculatorExpressionError, CalculatorDivisionError, CalculatorRangeError, CalculatorLimitError, CalculatorEquals, HideLootNotifications, HideLootNotificationsHint, Count
+    CalculatorExpressionError, CalculatorDivisionError, CalculatorRangeError, CalculatorLimitError, CalculatorEquals, HideLootNotifications, HideLootNotificationsHint,
+    Leash, LeashEnable, LeashHint, LeashRadius, LeashRadiusHint, LeashWarning, LeashRetention, LeashRetentionHint,
+    LeashIndicator, LeashMap, LeashWarningOnly, LeashHighlight, LeashMapSize, LeashOpacity, LeashPositionX, LeashPositionY,
+    LeashTracking, LeashRemaining, LeashLimiting, LeashWaiting, LeashUnavailable, LeashIncomplete, LeashOutside,
+    LeashClear, LeashReset, LeashMapHint, LeashUnits, Count
 };
 struct Translation { const char* en; const char* ru; };
 inline constexpr auto Catalog = std::to_array<Translation>({
@@ -187,7 +191,38 @@ inline constexpr auto Catalog = std::to_array<Translation>({
     {"Calculate", "Посчитать"},
     {"Hide game loot popups", "Скрывать уведомления о луте"},
     {"Hide on-screen item and penya pickup messages. Game chat, FTools loot feed and statistics are kept. Applies to new messages.",
-     "Скрывать всплывающие сообщения о получении предметов и пенни. Игровой чат, лента лута и статистика FTools сохраняются. Действует на новые сообщения."}
+     "Скрывать всплывающие сообщения о получении предметов и пенни. Игровой чат, лента лута и статистика FTools сохраняются. Действует на новые сообщения."},
+    {"Mob pulling", "Водка мобов"},
+    {"Enable pulling assistant", "Включить помощник водки"},
+    {"Estimates for mobs you damage. Aggro, spawn limits and server rules are unverified; a positive margin does not guarantee pursuit.",
+     "Оценка для мобов, которым вы наносите урон. Агр, границы от спавна и правила сервера не подтверждены; положительный запас не гарантирует погоню."},
+    {"Radius from last hit", "Радиус от последнего удара"},
+    {"Game units, measured from the mob's position when it receives your damaging hit. 120 is a reference value, not a verified Homesickness setting.",
+     "Игровые единицы от позиции моба при получении вашего урона. 120 — справочное значение, а не проверенная настройка Homesickness."},
+    {"Warn below this margin", "Предупреждать при запасе ниже"},
+    {"Forget targets after (seconds)", "Забывать цели через (секунды)"},
+    {"Time since your last damaging hit. Death, disappearance, character and world changes also clear observations. At most 64 mobs are retained.",
+     "Время после вашего последнего попадания с уроном. Смерть, исчезновение, смена персонажа и мира также очищают наблюдения. Хранятся до 64 мобов."},
+    {"Show margin indicator", "Показывать индикатор запаса"},
+    {"Show shared area map", "Показывать общую область"},
+    {"Overlay only near the limit", "Оверлей только у границы"},
+    {"Highlight the limiting mob on the map", "Выделять критичного моба на схеме"},
+    {"Map size", "Размер схемы"},
+    {"Overlay opacity", "Непрозрачность оверлея"},
+    {"Horizontal position", "Положение по горизонтали"},
+    {"Vertical position", "Положение по вертикали"},
+    {"Observed mobs", "Наблюдаемые мобы"},
+    {"Estimated margin", "Оценка запаса"},
+    {"Distance to limiting mob", "До критичного моба"},
+    {"Damage a mob to start tracking", "Нанесите мобу урон для наблюдения"},
+    {"Live combat source required", "Нужен источник боевых событий игры"},
+    {"Incomplete observations — estimates may omit mobs", "Неполные наблюдения — часть мобов может не учитываться"},
+    {"Outside the estimated boundary", "За пределами расчётной границы"},
+    {"Clear observed targets", "Очистить наблюдаемые цели"},
+    {"Reset pulling settings", "Сбросить настройки водки"},
+    {"Top view: the dot is you; squares are mobs. The shared contour guides destinations, not actual paths. Mob lag, terrain and unknown spawn limits are not included.",
+     "Вид сверху: точка — вы, квадраты — мобы. Общий контур служит ориентиром для движения, а не расчётом пути. Отставание мобов, рельеф и неизвестные границы от спавна не учтены."},
+    {"units", "ед."}
 });
 static_assert(Catalog.size() == static_cast<size_t>(Text::Count));
 inline const char* tr(Language language, Text text) {

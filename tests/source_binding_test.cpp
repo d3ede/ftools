@@ -20,6 +20,12 @@ bool captureReceipt=false;
 std::array<std::byte,0x80> receivedItem{};
 std::uintptr_t notificationCaller=0;
 volatile unsigned walletEmissions=0;
+void* lookupPlayer=nullptr;
+void* lookupMob=nullptr;
+NOINLINE int __thiscall lookup(void*,unsigned id,void** output) {
+    *output=id==19 ? lookupPlayer : id==20 ? lookupMob : nullptr;
+    return *output!=nullptr;
+}
 NOINLINE void __stdcall center(const char* text,unsigned color,unsigned notify,unsigned extra) {
     assert(std::strcmp(text,"loot")==0 && color==123 && notify==1 && extra==456);
     ++screenCalls;
@@ -84,6 +90,7 @@ int main() {
     ClientLayout layout;
     layout.base=reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
     layout.player=reinterpret_cast<std::uintptr_t>(&noPlayer);
+    layout.lookup=reinterpret_cast<std::uintptr_t>(&lookup);
     layout.handlers={reinterpret_cast<std::uintptr_t>(&hit),reinterpret_cast<std::uintptr_t>(&death),
         reinterpret_cast<std::uintptr_t>(&receipt),reinterpret_cast<std::uintptr_t>(&deserialize),
         reinterpret_cast<std::uintptr_t>(&money),reinterpret_cast<std::uintptr_t>(&quantity),
@@ -149,7 +156,36 @@ int main() {
     packet[1]=80;wallet(&context,19,archive.data());assert(screenCalls==before+1 && floatingCalls==before+1); // expenses remain visible
     wallet(&context,20,archive.data());assert(screenCalls==before+2 && floatingCalls==before+2); // another actor
     packet[0]=38;wallet(&context,19,archive.data());assert(screenCalls==before+3 && floatingCalls==before+3); // another stat
-    noPlayer=0;
+    // Pulling uses a separate opt-in queue; losing contacts must not poison statistics.
+    std::array<std::byte,0x1200> mob{};
+    auto mobPut=[&](unsigned at,const auto& value){std::memcpy(mob.data()+at,&value,sizeof value);};
+    mobPut(0x170,5u);mobPut(0x16c,123u);mobPut(0x2d4,20u);mobPut(0x67c,500);
+    mobPut(0x1094,INT32_MAX);mobPut(0x160,std::array<float,3>{11,2,33});
+    lookupPlayer=player.data();lookupMob=mob.data();
+    std::array<unsigned,3> hitPacket{19,25,0};
+    archive[2]=reinterpret_cast<std::uintptr_t>(hitPacket.data());archive[3]=archive[2]+sizeof hitPacket;
+    Method volatile hitMethod=&hit;
+    std::array<LeashContact,256> contacts{};std::size_t contactCount=0;
+    hitMethod(&context,20,archive.data());assert(drainLeashContacts(contacts,contactCount) && !contactCount);
+    setLeashCapture(true);SetLastError(4321);hitMethod(&context,20,archive.data());assert(GetLastError()==4321);
+    assert(drainLeashContacts(contacts,contactCount) && contactCount==1);
+    assert(contacts[0].character==7 && contacts[0].world==123 && contacts[0].id==20 && !contacts[0].dead);
+    assert(contacts[0].point.x==11 && contacts[0].point.z==33);
+    mobPut(0x160,std::array<float,3>{44,2,55});hitMethod(&context,20,archive.data());
+    assert(drainLeashContacts(contacts,contactCount) && contactCount==1 && contacts[0].point.x==44);
+    hitPacket[1]=0;hitMethod(&context,20,archive.data());
+    hitPacket[2]=AttackMiss;hitMethod(&context,20,archive.data());
+    assert(drainLeashContacts(contacts,contactCount) && !contactCount);
+    hitPacket[1]=25;hitPacket[2]=AttackBlock|AttackMiss;hitMethod(&context,20,archive.data());
+    assert(drainLeashContacts(contacts,contactCount) && contactCount==1);
+    hitPacket[2]=0x400|AttackMiss;hitMethod(&context,20,archive.data());
+    assert(drainLeashContacts(contacts,contactCount) && contactCount==1);hitPacket[2]=0;
+    for(unsigned i=0;i<257;++i) hitMethod(&context,20,archive.data());
+    assert(!drainLeashContacts(contacts,contactCount) && !contactCount);
+    assert(drainEventTap(19,7,totals)==Status::Ok);
+    Method volatile deathMethod=&death;archive[3]=archive[2]+sizeof(unsigned);deathMethod(&context,20,archive.data());
+    assert(drainLeashContacts(contacts,contactCount) && contactCount==1 && contacts[0].dead);
+    setLeashCapture(false);noPlayer=0;
     setLootNotificationsHidden(false);before=screenCalls;emit();assert(screenCalls==before+1 && floatingCalls==before+1);
     setLootNotificationsHidden(true);
     assert(!startEventTap(layout));
@@ -161,5 +197,5 @@ int main() {
     assert(startEventTap(layout));invoke();
     assert(screenCalls==before+2 && floatingCalls==before+2); // detach resets filtering
     stopEventTap();
-    std::cout<<"Resolved event targets: event and notification hooks, both native screen routes, selective screen filtering, chat/statistics preservation, thiscall/stdcall forwarding, last-error preservation, stop/restart and changed-binding rejection passed\n";
+    std::cout<<"Resolved event targets, bounded pulling contacts, refreshed hit anchors, queue isolation, notification filtering, chat/statistics preservation, forwarding, last-error preservation, stop/restart and changed-binding rejection passed\n";
 }

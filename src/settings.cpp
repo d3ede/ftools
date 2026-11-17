@@ -21,6 +21,12 @@ void sanitize(Settings& s) {
     s.opacity = bounded(s.opacity, 0, 1, .78f);
     s.bodyOpacity = bounded(s.bodyOpacity,0,1,0);
     const Settings defaults;
+    s.leash.radius=bounded(s.leash.radius,10,500,120);
+    s.leash.warning=bounded(s.leash.warning,1,s.leash.radius,25);
+    s.leash.retention=bounded(s.leash.retention,5,120,30);
+    s.leash.opacity=bounded(s.leash.opacity,.1f,1,.9f);
+    s.leash.mapSize=bounded(s.leash.mapSize,120,300,180);
+    s.leash.x=bounded(s.leash.x,0,1,.78f);s.leash.y=bounded(s.leash.y,0,1,.20f);
     position(s.damage,defaults.damage); position(s.experience,defaults.experience); position(s.loot,defaults.loot); position(s.timer,defaults.timer);
 }
 Settings loadSettings(const std::filesystem::path& path) {
@@ -43,6 +49,18 @@ Settings loadSettings(const std::filesystem::path& path) {
         else if (key == "hideLootNotifications") { if(value=="0" || value=="1") s.hideLootNotifications=value=="1"; }
         else if (key == "convertCurrency") input >> s.convertCurrency;
         else if (key == "autoLeft") input >> s.autoLeft;
+        else if (key == "leash.enabled") {if(value=="0" || value=="1") s.leash.enabled=value=="1";}
+        else if (key == "leash.indicator") {if(value=="0" || value=="1") s.leash.indicator=value=="1";}
+        else if (key == "leash.map") {if(value=="0" || value=="1") s.leash.map=value=="1";}
+        else if (key == "leash.warningOnly") {if(value=="0" || value=="1") s.leash.warningOnly=value=="1";}
+        else if (key == "leash.highlight") {if(value=="0" || value=="1") s.leash.highlight=value=="1";}
+        else if (key == "leash.radius") input >> s.leash.radius;
+        else if (key == "leash.warning") input >> s.leash.warning;
+        else if (key == "leash.retention") input >> s.leash.retention;
+        else if (key == "leash.opacity") input >> s.leash.opacity;
+        else if (key == "leash.mapSize") input >> s.leash.mapSize;
+        else if (key == "leash.x") input >> s.leash.x;
+        else if (key == "leash.y") input >> s.leash.y;
         else if (key == "damage.visible") input >> s.damage.visible;
         else if (key == "damage.open") input >> s.damage.expanded;
         else if (key == "damage.x") input >> s.damage.x;
@@ -82,6 +100,11 @@ bool saveSettings(const std::filesystem::path& path, const Settings& settings) {
          << "\nbodyOpacity=" << s.bodyOpacity << "\nanimations=" << s.animations << "\ncursor=" << s.cursor << "\nconvertCurrency=" << s.convertCurrency << "\nautoLeft=" << s.autoLeft;
     file << "\nautomaticUpdates=" << s.automaticUpdates
          << "\nhideLootNotifications=" << s.hideLootNotifications;
+    const auto& l=s.leash;
+    file << "\nleash.enabled=" << l.enabled << "\nleash.indicator=" << l.indicator << "\nleash.map=" << l.map
+         << "\nleash.warningOnly=" << l.warningOnly << "\nleash.highlight=" << l.highlight
+         << "\nleash.radius=" << l.radius << "\nleash.warning=" << l.warning << "\nleash.retention=" << l.retention
+         << "\nleash.opacity=" << l.opacity << "\nleash.mapSize=" << l.mapSize << "\nleash.x=" << l.x << "\nleash.y=" << l.y;
     auto overlay = [&](const char* name, const OverlaySettings& o, bool legacy = false) {
         file << '\n' << name << ".visible=" << o.visible << '\n' << name << (legacy ? ".open=" : ".expanded=") << o.expanded
              << '\n' << name << ".x=" << o.x << '\n' << name << ".y=" << o.y << '\n' << name << ".opacity=" << o.opacity;
