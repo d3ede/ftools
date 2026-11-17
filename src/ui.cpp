@@ -884,7 +884,10 @@ void leashMap(const Settings& s,const UiState& u,float extent) {
     draw->AddRectFilled(origin,{origin.x+extent,origin.y+extent},color(IM_COL32(20,30,26,230)),3*S);
     draw->PushClipRect(origin,{origin.x+extent,origin.y+extent},true);
     float range=s.leash.radius*1.25f;
-    for(std::size_t i=0;i<u.leash.count;++i) range=std::max(range,distance(u.leash.player,u.leash.mobs[i].position)*1.15f);
+    for(std::size_t i=0;i<u.leash.count;++i) if(u.leash.mobs[i].observed) {
+        range=std::max(range,distance(u.leash.player,u.leash.mobs[i].position)*1.15f);
+        range=std::max(range,(distance(u.leash.player,u.leash.mobs[i].anchor)+s.leash.radius)*1.08f);
+    }
     const float scale=extent/(2*range);
     auto point=[&](LeashPoint p){return ImVec2{center.x+(p.x-u.leash.player.x)*scale,center.y-(p.z-u.leash.player.z)*scale};};
     draw->AddLine({origin.x,center.y},{origin.x+extent,center.y},color(Border,.5f));
@@ -898,6 +901,7 @@ void leashMap(const Settings& s,const UiState& u,float extent) {
             draw->AddPolyline(polygon.data(),static_cast<int>(region.count),color(Mint,.7f),ImDrawFlags_Closed,1.2f*S);
         }
         for(std::size_t i=0;i<u.leash.count;++i) {
+            if(!u.leash.mobs[i].observed)continue;
             const auto p=point(u.leash.mobs[i].position);
             const bool limiting=s.leash.highlight && i==summary.limiting;
             const auto ink=limiting ? IncomingInk : Muted;
@@ -906,8 +910,11 @@ void leashMap(const Settings& s,const UiState& u,float extent) {
             draw->AddRectFilled({p.x-size,p.y-size},{p.x+size,p.y+size},color(ink));
         }
     }
-    draw->AddCircleFilled(center,3.5f*S,color(White),12);
-    draw->AddCircle(center,6*S,color(White,.45f),16,S);
+    if(u.leash.facingKnown && valid(u.leash.facing)) {
+        const ImVec2 f{u.leash.facing.x,-u.leash.facing.z},side{-f.y,f.x};
+        const ImVec2 tip{center.x+f.x*9*S,center.y+f.y*9*S},left{center.x-f.x*5*S+side.x*5*S,center.y-f.y*5*S+side.y*5*S},right{center.x-f.x*5*S-side.x*5*S,center.y-f.y*5*S-side.y*5*S};
+        draw->AddTriangleFilled(tip,left,right,color(White));draw->AddTriangle(tip,left,right,color(IM_COL32(21,44,34,255)),1.5f*S);
+    } else {draw->AddCircleFilled(center,3.5f*S,color(White),12);draw->AddCircle(center,6*S,color(White,.45f),16,S);}
     draw->PopClipRect();
 }
 void leashStatus(const Settings& s,const UiState& u,bool details) {
@@ -917,8 +924,16 @@ void leashStatus(const Settings& s,const UiState& u,bool details) {
     else {
         const auto ink=summary.remaining<=s.leash.warning ? IncomingInk : Mint;
         char value[96];std::snprintf(value,sizeof value,"~ %.1f %s",summary.remaining,T(s,Text::LeashUnits));
-        row(T(s,Text::LeashRemaining),value,ink);
-        ImGui::ProgressBar(std::clamp(summary.remaining/s.leash.radius,0.f,1.f),{std::max(1.f,ImGui::GetContentRegionAvail().x-12*S),5*S},"");
+        ImGui::PushFont(nullptr,14*S);
+        const float right=ImGui::GetCursorPosX()+ImGui::GetContentRegionAvail().x;
+        const float valueWidth=ImGui::CalcTextSize(value).x;
+        const bool stacked=ImGui::CalcTextSize(T(s,Text::LeashRemaining)).x+valueWidth+10*S>ImGui::GetContentRegionAvail().x;
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Muted),"%s",T(s,Text::LeashRemaining));
+        if(!stacked)ImGui::SameLine();
+        ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(),right-valueWidth));
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ink),"%s",value);
+        ImGui::PopFont();
+        ImGui::ProgressBar(std::clamp(summary.remaining/s.leash.radius,0.f,1.f),{std::max(1.f,ImGui::GetContentRegionAvail().x),5*S},"");
         if(summary.remaining<0) ImGui::TextWrapped("%s",T(s,Text::LeashOutside));
         if(details) {
             row(T(s,Text::LeashTracking),number(u.leash.count).c_str());
@@ -928,35 +943,125 @@ void leashStatus(const Settings& s,const UiState& u,bool details) {
     }
     if(u.leash.incomplete) ImGui::TextWrapped("%s",T(s,Text::LeashIncomplete));
 }
+// Compact cards share the regular palette and keep details in hover hints.
+void packInk(ImVec2 p,ImVec2 size,const char* label,float fontSize=15,ImU32 ink=White,bool centered=true) {
+    auto* font=ImGui::GetFont();float pixels=fontSize*S;
+    const float measured=font->CalcTextSizeA(pixels,FLT_MAX,0,label).x;
+    if(measured>size.x) pixels*=std::max(.75f,size.x/std::max(1.f,measured));
+    const auto extent=font->CalcTextSizeA(pixels,FLT_MAX,0,label);
+    ImGui::GetWindowDrawList()->AddText(font,pixels,{std::round(p.x+(centered?(size.x-extent.x)*.5f:0)),std::round(p.y+(size.y-extent.y)*.5f)},color(ink),label);
+}
+bool packSwitch(const Settings& s,UiState& u,const char* id,Text label,bool& value,Text tooltip=Text::Count) {
+    ImGui::PushID(id);const auto p=ImGui::GetCursorScreenPos();const float w=ImGui::GetContentRegionAvail().x;
+    const bool clicked=ImGui::InvisibleButton("###toggle",{w,28*S},ImGuiButtonFlags_EnableNav);
+    packInk(p,{std::max(1.f,w-46*S),28*S},T(s,label),15,White,false);
+    auto* draw=ImGui::GetWindowDrawList();const float right=p.x+w-3*S;
+    draw->AddRectFilled({right-30*S,p.y+6*S},{right,p.y+22*S},color(value?IM_COL32(74,129,103,255):IM_COL32(43,51,45,255)),8*S);
+    draw->AddCircleFilled({right-(value?8:22)*S,p.y+14*S},5.5f*S,color(value?Mint:Muted));
+    if(ImGui::IsItemFocused())draw->AddRect(p,{p.x+w,p.y+28*S},color(Mint),4*S);
+    if(tooltip!=Text::Count)hint(T(s,tooltip));
+    if(clicked){value=!value;u.changed=true;}ImGui::PopID();return clicked;
+}
+bool packButton(const char* id,const char* label,ImVec2 size) {
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,4*S);ImGui::PushStyleColor(ImGuiCol_Text,{0,0,0,0});
+    const bool clicked=button(id,"",size);ImGui::PopStyleColor();
+    packInk(ImGui::GetItemRectMin(),ImGui::GetItemRectSize(),label,14);ImGui::PopStyleVar();return clicked;
+}
+bool packCard(const char* id,ImVec2 size) {
+    ImGui::PushStyleColor(ImGuiCol_ChildBg,{.118f,.126f,.114f,1});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{14*S,10*S});ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding,6*S);
+    const bool visible=ImGui::BeginChild(id,size,ImGuiChildFlags_Borders|ImGuiChildFlags_AlwaysUseWindowPadding,ImGuiWindowFlags_NoScrollbar|ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleVar(2);ImGui::PopStyleColor();return visible;
+}
+void packHeading(const Settings& s,Text title,bool eye=false) {
+    const auto p=ImGui::GetCursorScreenPos();const float w=ImGui::GetContentRegionAvail().x;auto* d=ImGui::GetWindowDrawList();
+    d->AddRectFilled(p,{p.x+26*S,p.y+26*S},color(IM_COL32(39,48,41,255)),5*S);
+    const ImVec2 c{p.x+13*S,p.y+13*S};d->AddCircle(c,(eye?6:5)*S,color(Mint),20,1.2f*S);
+    if(eye)d->AddCircleFilled(c,2*S,color(Mint));
+    else {d->AddLine({c.x-8*S,c.y},{c.x+8*S,c.y},color(Mint),S);d->AddLine({c.x,c.y-8*S},{c.x,c.y+8*S},color(Mint),S);}
+    packInk({p.x+34*S,p.y},{std::max(1.f,w-68*S),26*S},T(s,title),17);
+    ImGui::Dummy({w,29*S});ImGui::Separator();
+}
 void leashPage(Settings& s,UiState& u) {
-    u.changed|=toggle(s,"leash-enabled",Text::LeashEnable,s.leash.enabled,Text::LeashHint);
-    ImGui::TextWrapped("%s",T(s,Text::LeashHint));ImGui::Spacing();
-    leashStatus(s,u,true);
-    if(button("leash-clear",T(s,Text::LeashClear),{std::min(300*S,ImGui::GetContentRegionAvail().x),30*S})) u.clearLeash=true;
-    section(T(s,Text::Settings));
-    auto slider=[&](const char* id,Text label,float& value,float low,float high,const char* format) {
-        ImGui::TextWrapped("%s",T(s,label));ImGui::SetNextItemWidth(-1);
-        u.changed|=ImGui::SliderFloat(id,&value,low,high,format,ImGuiSliderFlags_AlwaysClamp);
+    ImGui::PushFont(nullptr,16*S);ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,{8*S,4*S});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,{8*S,3*S});
+    const float width=ImGui::GetContentRegionAvail().x,gap=12*S;
+    packSwitch(s,u,"leash-enabled",Text::LeashEnable,s.leash.enabled,Text::LeashHint);
+    ImGui::Dummy({0,4*S});
+    const bool columns=width>=510*S;const float cardWidth=columns?(width-gap)*.5f:width;
+    auto slider=[&](const char* id,Text label,float& value,float low,float high,const char* format,Text tip=Text::Count) {
+        ImGui::PushID(id);const auto p=ImGui::GetCursorScreenPos();const float w=ImGui::GetContentRegionAvail().x;
+        packInk(p,{w,20*S},T(s,label),14,Muted,false);ImGui::Dummy({w,20*S});
+        if(tip!=Text::Count)hint(T(s,tip));
+        ImGui::SetNextItemWidth(-1);u.changed|=ImGui::SliderFloat("##value",&value,low,high,format,ImGuiSliderFlags_AlwaysClamp);
+        if(tip!=Text::Count)hint(T(s,tip));ImGui::PopID();
     };
-    slider("###leash-radius",Text::LeashRadius,s.leash.radius,10,500,"%.0f");hint(T(s,Text::LeashRadiusHint));
-    s.leash.warning=std::min(s.leash.warning,s.leash.radius);
-    slider("###leash-warning",Text::LeashWarning,s.leash.warning,1,s.leash.radius,"%.0f");
-    slider("###leash-retention",Text::LeashRetention,s.leash.retention,5,120,"%.0f");hint(T(s,Text::LeashRetentionHint));
-    section(T(s,Text::Appearance));
-    u.changed|=toggle(s,"leash-indicator",Text::LeashIndicator,s.leash.indicator);
-    u.changed|=toggle(s,"leash-map-visible",Text::LeashMap,s.leash.map,Text::LeashMapHint);
-    u.changed|=toggle(s,"leash-warning-only",Text::LeashWarningOnly,s.leash.warningOnly);
-    u.changed|=toggle(s,"leash-highlight",Text::LeashHighlight,s.leash.highlight);
-    slider("###leash-size",Text::LeashMapSize,s.leash.mapSize,120,300,"%.0f");
-    slider("###leash-opacity",Text::LeashOpacity,s.leash.opacity,.1f,1,"%.2f");
-    slider("###leash-x",Text::LeashPositionX,s.leash.x,0,1,"%.2f");
-    slider("###leash-y",Text::LeashPositionY,s.leash.y,0,1,"%.2f");
-    if(button("leash-defaults",T(s,Text::LeashReset),{std::min(300*S,ImGui::GetContentRegionAvail().x),30*S})) {
-        s.leash={};u.clearLeash=true;u.changed=true;
-    }
-    if(s.leash.map && summarize(u.leash,s.leash.radius).known) {
-        ImGui::Spacing();leashMap(s,u,std::min(s.leash.mapSize*S,ImGui::GetContentRegionAvail().x));
-        ImGui::TextWrapped("%s",T(s,Text::LeashMapHint));
+    if(packCard("##pack-pursuit",{cardWidth,242*S})) {
+        packHeading(s,Text::LeashPursuit);
+        slider("leash-radius",Text::LeashRadius,s.leash.radius,10,500,"%.0f",Text::LeashRadiusHint);
+        s.leash.warning=std::min(s.leash.warning,s.leash.radius);
+        slider("leash-warning",Text::LeashWarning,s.leash.warning,1,s.leash.radius,"%.0f");
+        slider("leash-retention",Text::LeashRetention,s.leash.retention,5,120,"%.0f",Text::LeashRetentionHint);
+        if(packSwitch(s,u,"leash-follow",Text::LeashFollowHits,s.leash.followHits,Text::LeashFollowHint))u.clearLeash=true;
+    }ImGui::EndChild();
+    if(columns)ImGui::SameLine(0,gap);else ImGui::Dummy({0,4*S});
+    if(packCard("##pack-display",{cardWidth,242*S})) {
+        packHeading(s,Text::LeashDisplay,true);
+        packSwitch(s,u,"leash-indicator",Text::LeashIndicator,s.leash.indicator);
+        packSwitch(s,u,"leash-map-visible",Text::LeashMap,s.leash.map,Text::LeashMapHint);
+        packSwitch(s,u,"leash-world",Text::LeashWorld,s.leash.worldBoundary,Text::LeashWorldHint);
+        packSwitch(s,u,"leash-highlight",Text::LeashHighlight,s.leash.highlight);
+        packSwitch(s,u,"leash-warning-only",Text::LeashWarningOnly,s.leash.warningOnly);
+        if(packButton("pack-customize",T(s,Text::LeashCustomize),{-1,28*S}))ImGui::OpenPopup("##pack-view");
+        const auto display=ImGui::GetIO().DisplaySize;
+        ImGui::SetNextWindowPos({display.x*.5f,display.y*.5f},ImGuiCond_Appearing,{.5f,.5f});
+        ImGui::SetNextWindowSize({std::min(340*S,display.x-24),0});
+        ImGui::SetNextWindowSizeConstraints({0,0},{display.x-24,display.y-24});
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{14*S,12*S});
+        if(ImGui::BeginPopup("##pack-view")) {
+            ImGui::TextUnformatted(T(s,Text::LeashCustomize));ImGui::Separator();
+            packSwitch(s,u,"leash-right",Text::LeashAutoRight,s.leash.autoRight);
+            slider("leash-size",Text::LeashMapSize,s.leash.mapSize,120,300,"%.0f");
+            slider("leash-opacity",Text::LeashOpacity,s.leash.opacity,.1f,1,"%.2f");
+            ImGui::BeginDisabled(s.leash.autoRight);slider("leash-x",Text::LeashPositionX,s.leash.x,0,1,"%.2f");ImGui::EndDisabled();
+            slider("leash-y",Text::LeashPositionY,s.leash.y,0,1,"%.2f");
+            if(packButton("pack-view-close",T(s,Text::Close),{-1,28*S}))ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }ImGui::PopStyleVar();
+    }ImGui::EndChild();
+    ImGui::Dummy({0,5*S});
+    if(packCard("##pack-status",{width,67*S})) {
+        const auto summary=summarize(u.leash,s.leash.radius);const auto p=ImGui::GetCursorScreenPos();
+        const float w=ImGui::GetContentRegionAvail().x;char count[64];std::snprintf(count,sizeof count,"%s: %zu",T(s,Text::LeashTracking),u.leash.count);
+        packInk(p,{w*.5f,22*S},count,15,White,false);
+        if(summary.known) {
+            char value[80];std::snprintf(value,sizeof value,"~ %.1f %s",summary.remaining,T(s,Text::LeashUnits));
+            packInk({p.x+w*.5f,p.y},{w*.5f,22*S},value,17,summary.remaining<=s.leash.warning?IncomingInk:Mint);
+            packInk({p.x+w*.5f,p.y+24*S},{w*.5f,18*S},T(s,Text::LeashRemaining),12,Muted);
+        }
+        const Text status=!u.leash.available?Text::LeashUnavailable:!summary.known?Text::LeashWaiting:u.leash.incomplete?Text::LeashIncomplete:Text::LeashHint;
+        if(status!=Text::LeashHint)packInk({p.x,p.y+24*S},{w*(summary.known?.5f:1.f),18*S},T(s,status),12,Muted,false);
+        else if(s.leash.worldBoundary && !u.leashProjection.available)packInk({p.x,p.y+24*S},{w*.5f,18*S},T(s,Text::LeashProjectionMissing),12,Muted,false);
+    }ImGui::EndChild();
+    ImGui::Dummy({0,4*S});const float buttonWidth=(width-gap)*.5f;
+    if(packButton("leash-clear",T(s,Text::LeashClear),{buttonWidth,30*S}))u.clearLeash=true;
+    ImGui::SameLine(0,gap);
+    if(packButton("leash-defaults",T(s,Text::LeashReset),{buttonWidth,30*S})){s.leash={};u.clearLeash=true;u.changed=true;}
+    ImGui::PopStyleVar(2);ImGui::PopFont();
+}
+void leashWorldBoundary(const Settings& s,const UiState& u) {
+    if(!s.leash.enabled || !s.leash.worldBoundary || u.placement.active())return;
+    const auto summary=summarize(u.leash,s.leash.radius);if(!summary.known)return;
+    if(s.leash.warningOnly && summary.remaining>s.leash.warning)return;
+    const auto& view=u.leashProjection;const auto display=ImGui::GetIO().DisplaySize;
+    if(!view.available || view.outputWidth<=0 || view.outputHeight<=0)return;
+    const auto region=leashRegion(u.leash,s.leash.radius);if(region.count<3)return;
+    auto* draw=ImGui::GetBackgroundDrawList();const auto ink=summary.remaining<=s.leash.warning?IncomingInk:Mint;
+    for(std::size_t i=0;i<region.count;++i) {
+        LeashScreenPoint a,b;if(!leashProjectSegment(view,region.points[i],region.points[(i+1)%region.count],u.leash.height+.15f,a,b))continue;
+        const ImVec2 first{a.x*display.x/view.outputWidth,a.y*display.y/view.outputHeight},last{b.x*display.x/view.outputWidth,b.y*display.y/view.outputHeight};
+        draw->AddLine(first,last,color(IM_COL32(12,24,20,255),s.leash.opacity*.8f),4*S);
+        draw->AddLine(first,last,color(ink,s.leash.opacity*.9f),1.8f*S);
     }
 }
 void leashOverlay(const Settings& s,const UiState& u) {
@@ -964,26 +1069,31 @@ void leashOverlay(const Settings& s,const UiState& u) {
     const auto summary=summarize(u.leash,s.leash.radius);
     if(s.leash.warningOnly && (!summary.known || summary.remaining>s.leash.warning)) return;
     const auto display=ImGui::GetIO().DisplaySize;
-    const float width=std::min(display.x-16,280*S);
+    const float width=std::floor(std::min(display.x-16,280*S));
     auto wrappedHeight=[&](Text label){return ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(),10000,std::max(1.f,width-32*S),T(s,label)).y+3*S;};
-    float body=57*S;
+    float body=53*S;
     if(s.leash.indicator) {
-        body+=summary.known ? 40*S : wrappedHeight(u.leash.available ? Text::LeashWaiting : Text::LeashUnavailable);
+        body+=summary.known ? 25*S : wrappedHeight(u.leash.available ? Text::LeashWaiting : Text::LeashUnavailable);
+        if(summary.known) {
+            char value[96];std::snprintf(value,sizeof value,"~ %.1f %s",summary.remaining,T(s,Text::LeashUnits));
+            auto measure=[&](const char* label){return ImGui::GetFont()->CalcTextSizeA(14*S,FLT_MAX,0,label).x;};
+            if(measure(T(s,Text::LeashRemaining))+measure(value)+10*S>width-32*S)body+=17*S;
+        }
         if(summary.known && summary.remaining<0) body+=wrappedHeight(Text::LeashOutside);
         if(u.leash.incomplete) body+=wrappedHeight(Text::LeashIncomplete);
     }
-    const float mapSize=std::min({s.leash.mapSize*S,width-24*S,std::max(0.f,display.y-body-30*S)});
+    const float mapSize=std::min({s.leash.mapSize*S,width-32*S,std::max(0.f,display.y-body-16*S)});
     const bool map=s.leash.map && summary.known && mapSize>=60*S;
-    const float height=body+(map ? mapSize+10*S : 0);
+    const float height=body+(map ? mapSize : 0);
     const float boundedHeight=std::min(height,display.y-16);
-    ImGui::SetNextWindowPos({keepOnScreen(s.leash.x*display.x,width,display.x,8),keepOnScreen(s.leash.y*display.y,boundedHeight,display.y,8)});
+    ImGui::SetNextWindowPos({keepOnScreen(s.leash.autoRight?display.x-width-8:s.leash.x*display.x,width,display.x,8),keepOnScreen(s.leash.y*display.y,boundedHeight,display.y,8)});
     ImGui::SetNextWindowSize({width,boundedHeight});ImGui::SetNextWindowBgAlpha(s.leash.opacity);
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha,s.leash.opacity);
     ImGui::Begin("###leash-overlay",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoSavedSettings|
         ImGuiWindowFlags_NoInputs|ImGuiWindowFlags_NoFocusOnAppearing|ImGuiWindowFlags_NoBringToFrontOnFocus);
     ImGui::TextUnformatted(T(s,Text::Leash));
     if(s.leash.indicator) leashStatus(s,u,false);
-    if(map) leashMap(s,u,mapSize);
+    if(map) {ImGui::SetCursorPosX(ImGui::GetCursorPosX()+std::max(0.f,(ImGui::GetContentRegionAvail().x-mapSize)*.5f));leashMap(s,u,mapSize);}
     ImGui::End();ImGui::PopStyleVar();
 }
 void settingsPage(Settings& s, UiState& u) {
@@ -1340,6 +1450,7 @@ void drawUi(Settings& s, UiState& u, float dt) {
     overlay(s,u,s.experience,false,dt);
     lootOverlay(s,u,dt);
     timerOverlay(s,u);
+    leashWorldBoundary(s,u);
     leashOverlay(s,u);
     overlayControls(s,u,s.damage,0);
     overlayControls(s,u,s.experience,1);

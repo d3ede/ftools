@@ -106,6 +106,17 @@ struct Fixture {
 };
 void discovery() {
     Fixture{}.accept();Fixture{0x17000000,0x90}.accept();
+    // Optional camera discovery must not disable otherwise supported statistics.
+    for(auto base:{0x400000u,0x17000000u}) {
+        Fixture f{base};const auto at=base+0x4800;
+        f.memory.pattern(at,signatures::worldSnapshot);
+        f.expected.worldProjection=base+0xb000;f.expected.worldView=base+0xb040;f.expected.worldViewport=base+0xb0c0;
+        f.memory.put(at+14,f.expected.worldViewport);f.memory.put(at+21,f.expected.worldView);
+        for(unsigned row=1;row<4;++row)f.memory.put(at+21+15+(row-1)*14,f.expected.worldView+row*16);
+        for(unsigned row=0;row<4;++row)f.memory.put(at+78+row*14,f.expected.worldProjection+row*16);
+        f.accept();f.memory.put(at+92,f.expected.worldProjection+17);
+        f.expected.worldView=f.expected.worldProjection=f.expected.worldViewport=0;f.accept();
+    }
     auto resources=Fixture{};resources.memory.image.resize(0x16000);
     resources.expected.size=0x16000;resources.memory.put(resources.memory.base+0x80+offsetof(IMAGE_NT_HEADERS32,OptionalHeader)+offsetof(IMAGE_OPTIONAL_HEADER32,SizeOfImage),std::uint32_t{0x16000});
     resources.memory.put(resources.memory.base+0x80+offsetof(IMAGE_NT_HEADERS32,FileHeader)+offsetof(IMAGE_FILE_HEADER,TimeDateStamp),std::uint32_t{123456});
@@ -159,7 +170,8 @@ void file(const char* path) {
         std::memcpy(memory.image.data()+section.VirtualAddress,bytes.data()+section.PointerToRawData,section.SizeOfRawData);
     }
     ClientLayout layout;assert(discoverClientLayout(memory,memory.base,layout));
-    std::cout<<"Local client layout verified: handlers="<<layout.handlers.size()<<", player=0x"<<std::hex<<layout.player<<", XP=0x"<<layout.experience<<", windows=0x"<<layout.windows<<std::dec<<"\n";
+    assert(layout.worldView && layout.worldProjection && layout.worldViewport);
+    std::cout<<"Local client layout verified: handlers="<<layout.handlers.size()<<", player=0x"<<std::hex<<layout.player<<", XP=0x"<<layout.experience<<", windows=0x"<<layout.windows<<", world view=0x"<<layout.worldView<<std::dec<<"\n";
 }
 }
 int main(int argc,char** argv) {

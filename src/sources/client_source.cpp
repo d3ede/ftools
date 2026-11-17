@@ -24,6 +24,7 @@ struct Reader::Impl final : Memory {
     LeashTracker leash;
     std::uint32_t leashPlayer=0,leashCharacter=0,leashWorld=0;
     double leashPoll=-1;
+    double leashSourceMissing=-1;
     bool leashEnabled=false;
     bool read(std::uint32_t address, std::span<std::byte> output) const noexcept override {
         if(!process.value || output.empty() || output.size() > 65536 || address < 0x10000 ||
@@ -59,41 +60,76 @@ bool Reader::pollLeash(LeashFrame& output,const LeashOptions& options,bool clear
         read(self+0x170,type) && type==5 && read(self+0x2d4,id) && id &&
         read(self+0x320,character) && character && read(self+0x16c,world) && world && read(self+0x160,position) &&
         std::isfinite(position[1]) && valid(LeashPoint{position[0],position[2]});
-    if(!ready) {state.leash.clear();setLeashCapture(false);state.leashEnabled=false;return false;}
+    if(!ready) {
+        if(state.leashSourceMissing<0) state.leashSourceMissing=now;
+        if(now-state.leashSourceMissing>=2) state.leash.clear();
+        output=state.leash.frame();output.incomplete=true;return output.available;
+    }
     if(id!=state.leashPlayer || character!=state.leashCharacter || world!=state.leashWorld) {
         state.leash.clear();state.leashPlayer=id;state.leashCharacter=character;state.leashWorld=world;
     }
     std::array<LeashContact,256> contacts{};std::size_t count=0;
-    if(!drainLeashContacts(contacts,count)) {state.leash.clear();state.leash.frame().incomplete=true;}
+    if(!drainLeashContacts(contacts,count)) state.leash.frame().incomplete=true;
     for(std::size_t i=0;i<count;++i) {
         const auto& contact=contacts[i];
         if(contact.character!=character || contact.world!=world) continue;
         if(contact.dead) state.leash.remove(contact.id);
-        else state.leash.hit(contact.id,contact.pointer,contact.point,contact.time);
+        else if(contact.incoming) state.leash.touch(contact.id,contact.pointer,contact.time);
+        else state.leash.hit(contact.id,contact.pointer,contact.point,contact.time,options.followHits);
     }
     state.leash.expire(now,options.retention);
-    auto& frame=state.leash.frame();frame.player={position[0],position[2]};frame.available=true;
+    auto& frame=state.leash.frame();frame.player={position[0],position[2]};frame.height=position[1];frame.available=true;
+    std::array<float,16> transform{};frame.facingKnown=false;
+    if(read(self+0xe4,transform)) {
+        const LeashPoint forward{transform[8],transform[10]};const float length=std::hypot(forward.x,forward.z);
+        if(valid(forward) && length>.001f && length<100) {frame.facing={forward.x/length,forward.z/length};frame.facingKnown=true;}
+    }
     using Lookup=int (__thiscall*)(void*,std::uint32_t,void**);
     auto lookup=reinterpret_cast<Lookup>(state.layout.lookup);
     for(std::size_t i=0;i<frame.count;) {
         auto& mob=frame.mobs[i];void* object=nullptr;
         std::uint32_t actorWorld=0,marker=0,actorId=0;std::int32_t hp=0;
-        if(!lookup(reinterpret_cast<void*>(state.layout.objects),mob.id,&object) || reinterpret_cast<std::uintptr_t>(object)!=mob.pointer ||
-           !read(mob.pointer+4,flags) || (flags&1) || !read(mob.pointer+0x170,type) || type!=5 ||
-           !read(mob.pointer+0x2d4,actorId) || actorId!=mob.id || !read(mob.pointer+0x31c,marker) || marker ||
-           !read(mob.pointer+0x16c,actorWorld) || actorWorld!=world || !read(mob.pointer+0x67c,hp) || hp<=0 ||
+        if(!lookup(reinterpret_cast<void*>(state.layout.objects),mob.id,&object) ||
+           !read(mob.pointer+4,flags) || !read(mob.pointer+0x170,type) ||
+           !read(mob.pointer+0x2d4,actorId) || !read(mob.pointer+0x31c,marker) ||
+           !read(mob.pointer+0x16c,actorWorld) || !read(mob.pointer+0x67c,hp) ||
            !read(mob.pointer+0x160,position) || !std::isfinite(position[1]) || !valid(LeashPoint{position[0],position[2]})) {
+            if(!state.leash.missing(mob.id,now)) ++i;
+            continue;
+        }
+        if(reinterpret_cast<std::uintptr_t>(object)!=mob.pointer || (flags&1) || type!=5 ||
+           actorId!=mob.id || marker || actorWorld!=world || hp<=0) {
             state.leash.remove(mob.id);continue;
         }
-        mob.position={position[0],position[2]};mob.observed=true;++i;
+        mob.position={position[0],position[2]};mob.observed=true;mob.missingAt=-1;++i;
     }
     std::uint32_t current=0,currentWorld=0,currentCharacter=0;
-    if(!read(state.layout.player,current) || current!=self || !read(self+0x16c,currentWorld) || currentWorld!=world ||
-       !read(self+0x320,currentCharacter) || currentCharacter!=character) {state.leash.clear();return false;}
+    if(!read(state.layout.player,current) || !read(self+0x16c,currentWorld) || !read(self+0x320,currentCharacter)) {
+        if(state.leashSourceMissing<0)state.leashSourceMissing=now;
+        if(now-state.leashSourceMissing>=2)state.leash.clear();
+        output=state.leash.frame();output.incomplete=true;return output.available;
+    }
+    if(current!=self || currentWorld!=world || currentCharacter!=character) {state.leash.clear();return false;}
+    state.leashSourceMissing=-1;
     output=frame;return true;
 }
 bool Reader::describe(std::uint64_t id,ItemMetadata& output) const {
     output={}; return impl_ && readItemMetadata(*impl_,impl_->layout,id,output);
+}
+bool Reader::leashProjection(LeashProjection& output) const {
+    output={};if(!impl_ || !impl_->tapping || !impl_->layout.worldView) return false;
+    std::array<float,16> view{},projection{};
+    struct Viewport {std::uint32_t x,y,width,height;float low,high;} viewport{};
+    auto read=[&]<class T>(std::uint32_t address,T& value){return impl_->read(address,std::as_writable_bytes(std::span(&value,1)));};
+    if(!read(impl_->layout.worldView,view) || !read(impl_->layout.worldProjection,projection) ||
+       !read(impl_->layout.worldViewport,viewport) || !viewport.width || !viewport.height ||
+       viewport.width>32768 || viewport.height>32768 || viewport.x>32768 || viewport.y>32768) return false;
+    for(float value:view) if(!std::isfinite(value)) return false;
+    for(float value:projection) if(!std::isfinite(value)) return false;
+    if(std::abs(projection[11])<.5f || std::abs(projection[15])>.01f) return false;
+    for(int i=0;i<4;++i)for(int j=0;j<4;++j)for(int k=0;k<4;++k)output.matrix[4*i+j]+=view[4*i+k]*projection[4*k+j];
+    output.x=float(viewport.x);output.y=float(viewport.y);output.width=float(viewport.width);output.height=float(viewport.height);
+    output.available=true;return true;
 }
 Status Reader::connect(std::uint32_t pid, Mode mode) {
     disconnect();

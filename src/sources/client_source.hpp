@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include "leash.hpp"
+#include "leash_world.hpp"
 
 namespace ftools::source {
 enum Known : std::uint64_t {
@@ -72,6 +73,7 @@ public:
     void disconnect();
     void hideLootNotifications(bool hidden) noexcept;
     bool pollLeash(LeashFrame& output,const LeashOptions& options,bool clear=false);
+    bool leashProjection(LeashProjection& output) const;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

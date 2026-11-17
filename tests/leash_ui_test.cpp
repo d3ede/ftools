@@ -12,7 +12,7 @@ int main() {
         ImGui::NewFrame();drawUi(settings,state,1.f/60);ImGui::Render();
         for(auto* texture:ImGui::GetPlatformIO().Textures) {
             if(texture->Status==ImTextureStatus_WantCreate || texture->Status==ImTextureStatus_WantUpdates) {texture->SetTexID(1);texture->SetStatus(ImTextureStatus_OK);}
-            else if(texture->Status==ImTextureStatus_WantDestroy) texture->SetStatus(ImTextureStatus_Destroyed);
+            else if(texture->Status==ImTextureStatus_WantDestroy) {texture->SetTexID(0);texture->SetStatus(ImTextureStatus_Destroyed);}
         }
     };
     for(auto language:{Language::English,Language::Russian}) {
@@ -22,7 +22,7 @@ int main() {
             assert(state.page==8 && !state.sessionCommand && state.farm.phase()==FarmPhase::Idle);
             ImGuiWindow* content=nullptr;
             for(auto* window:ImGui::GetCurrentContext()->Windows)
-                if(window->Active && std::string_view(window->Name).find("content")!=std::string_view::npos) content=window;
+                if(window->Active && window->ParentWindow && std::string_view(window->ParentWindow->Name)=="###ftools-menu") content=window;
             assert(content);
             const auto toggle=ImHashStr("###toggle",0,content->GetID("leash-enabled"));
             ImGui::ActivateItemByID(toggle);frame();frame();assert(settings.leash.enabled && state.changed);
@@ -31,6 +31,7 @@ int main() {
             settings.leash.x=1;settings.leash.y=1;frame();frame();
             auto* overlay=ImGui::FindWindowByName("###leash-overlay");assert(overlay && overlay->Active);
             assert((overlay->Flags&ImGuiWindowFlags_NoInputs)==ImGuiWindowFlags_NoInputs);
+            assert(std::abs(overlay->Pos.x+overlay->Size.x-(size.x-8))<.1f);
             assert(overlay->Pos.x>=0 && overlay->Pos.y>=0 && overlay->Pos.x+overlay->Size.x<=size.x+.1f && overlay->Pos.y+overlay->Size.y<=size.y+.1f);
             settings.leash.warningOnly=true;state.leash.mobs[0].position={0,0};frame();frame();assert(!overlay->Active);
             state.leash.mobs[0].position={140,0};frame();frame();assert(overlay->Active);

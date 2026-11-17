@@ -183,6 +183,14 @@ bool discoverClientLayout(const Memory& memory, std::uint32_t base, ClientLayout
        !image.code(result.notification+0x530,"C2 14 00") || !image.code(result.centerText+0x25a,"C2 10 00")) return false;
     result.receiptNotificationReturn=result.handlers[2]+0x41a;
     result.moneyNotificationReturn=money+0x490;
+    if(const auto snapshot=image.find(signatures::worldSnapshot)) {
+        const auto view=image.value(snapshot+21),projection=image.value(snapshot+78),viewport=image.value(snapshot+14);
+        bool coherent=image.data(view,64) && image.data(projection,64) && image.data(viewport,24) &&
+            std::uint64_t(projection)+64==view && std::uint64_t(view)+128==viewport;
+        for(unsigned row=1;row<4;++row) coherent=coherent && image.value(snapshot+21+15+(row-1)*14)==view+row*16;
+        for(unsigned row=1;row<4;++row) coherent=coherent && image.value(snapshot+78+row*14)==projection+row*16;
+        if(coherent) {result.worldView=view;result.worldProjection=projection;result.worldViewport=viewport;}
+    }
     output=result;
     return true;
 }

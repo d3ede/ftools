@@ -125,13 +125,13 @@ std::uint32_t object(std::uint32_t id) noexcept {
     if(!read(ptr + 4, flags) || (flags & 1) || !read(ptr + 0x170, type) || type != 5) return 0;
     return static_cast<std::uint32_t>(ptr);
 }
-void captureLeash(std::uint32_t target,std::uint32_t id,std::uint32_t character,bool dead) noexcept {
+void captureLeash(std::uint32_t target,std::uint32_t id,std::uint32_t character,bool dead,bool incoming=false) noexcept {
     if(!leashCapture.load(std::memory_order_relaxed)) return;
     std::uint32_t marker=0,world=0;
     std::array<float,3> position{};
     if(!read(target+0x31c,marker) || marker || !read(target+0x16c,world) || !world ||
        !read(target+0x160,position) || !std::isfinite(position[1]) || !valid(LeashPoint{position[0],position[2]})) return;
-    LeashContact contact{character,world,id,target,{position[0],position[2]},GetTickCount64()/1000.,dead};
+    LeashContact contact{character,world,id,target,{position[0],position[2]},GetTickCount64()/1000.,dead,incoming};
     AcquireSRWLockExclusive(&queueLock);
     if(leashCapture.load(std::memory_order_relaxed)) {
         if(leashCount<leashContacts.size()) leashContacts[leashCount++]=contact;
@@ -154,6 +154,7 @@ void captureHit(std::uint32_t victim, void* archive) noexcept {
     event.attack.victimIsNpc=playerMarker==0;
     const bool damaging=hit.damage>0 && ((hit.flags&AttackBlock) || (hit.flags&0x400) || !(hit.flags&AttackMiss));
     if(hit.attacker==id && damaging) captureLeash(target,victim,character,false);
+    if(victim==id && hit.attacker!=id) captureLeash(object(hit.attacker),hit.attacker,character,false,true);
     push(event);
 }
 void captureDeath(std::uint32_t victim, void* archive) noexcept {
@@ -350,8 +351,8 @@ void setLeashCapture(bool active) noexcept {
 bool drainLeashContacts(std::span<LeashContact> output,std::size_t& count) noexcept {
     AcquireSRWLockExclusive(&queueLock);
     const bool complete=!leashOverflow && leashCount<=output.size();
-    count=complete ? leashCount : 0;
-    if(complete) std::copy_n(leashContacts.begin(),count,output.begin());
+    count=std::min(leashCount,output.size());
+    std::copy_n(leashContacts.begin(),count,output.begin());
     leashCount=0;leashOverflow=false;
     ReleaseSRWLockExclusive(&queueLock);
     return complete;

@@ -173,6 +173,9 @@ int main() {
     assert(contacts[0].point.x==11 && contacts[0].point.z==33);
     mobPut(0x160,std::array<float,3>{44,2,55});hitMethod(&context,20,archive.data());
     assert(drainLeashContacts(contacts,contactCount) && contactCount==1 && contacts[0].point.x==44);
+    hitPacket[0]=20;hitMethod(&context,19,archive.data());
+    assert(drainLeashContacts(contacts,contactCount) && contactCount==1 && contacts[0].incoming && contacts[0].id==20);
+    hitPacket[0]=19;
     hitPacket[1]=0;hitMethod(&context,20,archive.data());
     hitPacket[2]=AttackMiss;hitMethod(&context,20,archive.data());
     assert(drainLeashContacts(contacts,contactCount) && !contactCount);
@@ -181,7 +184,7 @@ int main() {
     hitPacket[2]=0x400|AttackMiss;hitMethod(&context,20,archive.data());
     assert(drainLeashContacts(contacts,contactCount) && contactCount==1);hitPacket[2]=0;
     for(unsigned i=0;i<257;++i) hitMethod(&context,20,archive.data());
-    assert(!drainLeashContacts(contacts,contactCount) && !contactCount);
+    assert(!drainLeashContacts(contacts,contactCount) && contactCount==256);
     assert(drainEventTap(19,7,totals)==Status::Ok);
     Method volatile deathMethod=&death;archive[3]=archive[2]+sizeof(unsigned);deathMethod(&context,20,archive.data());
     assert(drainLeashContacts(contacts,contactCount) && contactCount==1 && contacts[0].dead);

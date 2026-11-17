@@ -403,6 +403,8 @@ public:
         ui.leash={};
         if(settings.leash.enabled) {
             ui.leash.available=true;ui.leash.count=7;ui.leash.player={1000,1000};
+            const float heading=static_cast<float>(ui.previewTime)*.2f;
+            ui.leash.facing={std::sin(heading),std::cos(heading)};ui.leash.facingKnown=true;
             const float radius=settings.leash.radius;
             for(std::size_t i=0;i<ui.leash.count;++i) {
                 const float a=6.2831853f*i/ui.leash.count;
@@ -530,6 +532,29 @@ public:
         float dt=std::clamp(static_cast<float>(elapsed),.001f,.1f);
         previous=now;
         if(ui.preview) advancePreview(elapsed);
+        ui.leashProjection={};
+        if(ui.preview && settings.leash.enabled && settings.leash.worldBoundary) {
+            // Synthetic perspective for the standalone scene; never used by a live source.
+            const auto display=ImGui::GetIO().DisplaySize;
+            if(display.x>0 && display.y>0) {
+                auto& camera=ui.leashProjection;const float forward=220/std::hypot(180.f,220.f),up=180/std::hypot(180.f,220.f);
+                const float depth=std::hypot(180.f,220.f),f=1.7f,aspect=display.x/display.y,q=1000.f/999.f;
+                camera.matrix={f/aspect,0,0,0, 0,forward*f,-up*q,-up, 0,up*f,forward*q,forward,
+                    -1000*f/aspect,-1000*up*f,(depth-1000*forward)*q-q,depth-1000*forward};
+                camera.width=camera.outputWidth=display.x;camera.height=camera.outputHeight=display.y;camera.available=true;
+            }
+        }
+        if(live && settings.leash.enabled && settings.leash.worldBoundary && live->leashProjection(ui.leashProjection)) {
+            IDirect3DSurface9* target=nullptr;D3DSURFACE_DESC description{};
+            if(SUCCEEDED(device->GetRenderTarget(0,&target))) {
+                const auto result=target->GetDesc(&description);target->Release();
+                if(SUCCEEDED(result) && description.Width && description.Height &&
+                   ui.leashProjection.x+ui.leashProjection.width<=description.Width &&
+                   ui.leashProjection.y+ui.leashProjection.height<=description.Height) {
+                    ui.leashProjection.outputWidth=float(description.Width);ui.leashProjection.outputHeight=float(description.Height);
+                } else ui.leashProjection.available=false;
+            } else ui.leashProjection.available=false;
+        }
         ui.lootFeed.advance(this->now());
         ui.liveCombat.update(this->now());
         if((live && !ui.sourceAvailable) || (!live && checkpointCharacter)) ui.farm.rebaseClock(this->now());
