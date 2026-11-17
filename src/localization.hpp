@@ -193,7 +193,7 @@ inline constexpr auto Catalog = std::to_array<Translation>({
     {"Hide on-screen item and penya pickup messages. Game chat, FTools loot feed and statistics are kept. Applies to new messages.",
      "Скрывать всплывающие сообщения о получении предметов и пенни. Игровой чат, лента лута и статистика FTools сохраняются. Действует на новые сообщения."},
     {"Pack control", "Контроль пачки"},
-    {"Enable", "Включить"},
+    {"Enable pack control", "Включить контроль пачки"},
     {"Estimates for mobs you damage. Aggro, spawn limits and server rules are unverified; a positive margin does not guarantee pursuit.",
      "Оценка для мобов, которым вы наносите урон. Агр, границы от спавна и правила сервера не подтверждены; положительный запас не гарантирует погоню."},
     {"Radius", "Радиус"},

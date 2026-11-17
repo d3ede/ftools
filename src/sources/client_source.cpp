@@ -81,7 +81,8 @@ bool Reader::pollLeash(LeashFrame& output,const LeashOptions& options,bool clear
     auto& frame=state.leash.frame();frame.player={position[0],position[2]};frame.height=position[1];frame.available=true;
     std::array<float,16> transform{};frame.facingKnown=false;
     if(read(self+0xe4,transform)) {
-        const LeashPoint forward{transform[8],transform[10]};const float length=std::hypot(forward.x,forward.z);
+        // The character model faces local -Z; +Z points behind it.
+        const LeashPoint forward{-transform[8],-transform[10]};const float length=std::hypot(forward.x,forward.z);
         if(valid(forward) && length>.001f && length<100) {frame.facing={forward.x/length,forward.z/length};frame.facingKnown=true;}
     }
     using Lookup=int (__thiscall*)(void*,std::uint32_t,void**);

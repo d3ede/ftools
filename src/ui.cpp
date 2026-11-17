@@ -951,14 +951,15 @@ void packInk(ImVec2 p,ImVec2 size,const char* label,float fontSize=15,ImU32 ink=
     const auto extent=font->CalcTextSizeA(pixels,FLT_MAX,0,label);
     ImGui::GetWindowDrawList()->AddText(font,pixels,{std::round(p.x+(centered?(size.x-extent.x)*.5f:0)),std::round(p.y+(size.y-extent.y)*.5f)},color(ink),label);
 }
-bool packSwitch(const Settings& s,UiState& u,const char* id,Text label,bool& value,Text tooltip=Text::Count) {
-    ImGui::PushID(id);const auto p=ImGui::GetCursorScreenPos();const float w=ImGui::GetContentRegionAvail().x;
+bool packSwitch(const Settings& s,UiState& u,const char* id,Text label,bool& value,Text tooltip=Text::Count,bool leading=false) {
+    ImGui::PushID(id);const auto p=ImGui::GetCursorScreenPos();const float available=ImGui::GetContentRegionAvail().x;
+    const float labelWidth=ImGui::GetFont()->CalcTextSizeA(15*S,FLT_MAX,0,T(s,label)).x;
+    const float w=leading?std::min(available,labelWidth+48*S):available;
     const bool clicked=ImGui::InvisibleButton("###toggle",{w,28*S},ImGuiButtonFlags_EnableNav);
-    packInk(p,{std::max(1.f,w-46*S),28*S},T(s,label),15,White,false);
-    auto* draw=ImGui::GetWindowDrawList();const float right=p.x+w-3*S;
+    packInk({p.x+(leading?44*S:0),p.y},{std::max(1.f,w-(leading?44:46)*S),28*S},T(s,label),15,White,false);
+    auto* draw=ImGui::GetWindowDrawList();const float right=leading?p.x+33*S:p.x+w-3*S;
     draw->AddRectFilled({right-30*S,p.y+6*S},{right,p.y+22*S},color(value?IM_COL32(74,129,103,255):IM_COL32(43,51,45,255)),8*S);
     draw->AddCircleFilled({right-(value?8:22)*S,p.y+14*S},5.5f*S,color(value?Mint:Muted));
-    if(ImGui::IsItemFocused())draw->AddRect(p,{p.x+w,p.y+28*S},color(Mint),4*S);
     if(tooltip!=Text::Count)hint(T(s,tooltip));
     if(clicked){value=!value;u.changed=true;}ImGui::PopID();return clicked;
 }
@@ -986,7 +987,7 @@ void leashPage(Settings& s,UiState& u) {
     ImGui::PushFont(nullptr,16*S);ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,{8*S,4*S});
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,{8*S,3*S});
     const float width=ImGui::GetContentRegionAvail().x,gap=12*S;
-    packSwitch(s,u,"leash-enabled",Text::LeashEnable,s.leash.enabled,Text::LeashHint);
+    packSwitch(s,u,"leash-enabled",Text::LeashEnable,s.leash.enabled,Text::LeashHint,true);
     ImGui::Dummy({0,4*S});
     const bool columns=width>=510*S;const float cardWidth=columns?(width-gap)*.5f:width;
     auto slider=[&](const char* id,Text label,float& value,float low,float high,const char* format,Text tip=Text::Count) {

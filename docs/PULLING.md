@@ -39,7 +39,7 @@ terrain, line of sight or server-side AI timer is claimed known. A positive
 margin does not establish that a mob will keep chasing.
 
 The optional top-view map centers on the player, with fixed world axes: right
-is +X and up is +Z. A character-facing arrow uses the horizontal +Z basis of the
+is +X and up is +Z. A character-facing arrow uses the horizontal -Z basis of the
 native player model transform; missing/degenerate orientation falls back to a dot.
 Squares show observed mobs; the limiting one can be
 highlighted. One convex contour intersects inscribed 32-edge polygons around
