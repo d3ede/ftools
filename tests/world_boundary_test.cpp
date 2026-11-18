@@ -112,6 +112,30 @@ int main(int argc,char** argv) {
     worldPass.frame();drawScene();device->SetRenderState(D3DRS_ZENABLE,FALSE);assert(draws==8);device->EndScene();
     worldPass.frame();drawScene();device->GetDepthStencilSurface(&savedDepth);device->SetDepthStencilSurface(nullptr);assert(draws==9);device->SetDepthStencilSurface(savedDepth);savedDepth->Release();device->EndScene();
     worldPass.frame();drawScene();IDirect3DSurface9 *oldTarget=nullptr,*otherTarget=nullptr;device->GetRenderTarget(0,&oldTarget);assert(SUCCEEDED(device->CreateRenderTarget(640,480,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&otherTarget,nullptr)));device->SetRenderTarget(0,otherTarget);assert(draws==10);device->SetRenderTarget(0,oldTarget);otherTarget->Release();oldTarget->Release();device->EndScene();
+
+    // Some angles show more world effects and the scene ends with Z writes disabled.
+    const auto originalView=camera.view;
+    for(float yaw:{-.6f,0.f,.6f}) {
+        const float x=std::cos(yaw),z=std::sin(yaw);
+        camera.view={x,-s*z,c*z,0,0,c,-s,0,-z,-s*x,c*x,0,0,0,depth,1};
+        worldPass.frame();
+        drawScene();
+        assert(SUCCEEDED(device->SetRenderState(D3DRS_ZWRITEENABLE,FALSE)));
+        const auto beforeEffect=pixels(device);
+        const auto previousDraws=draws;
+        assert(SUCCEEDED(device->EndScene()));
+        assert(draws==previousDraws+1);
+        const auto afterEffect=pixels(device);
+        unsigned changedFloor=0;
+        for(std::size_t i=0;i<beforeEffect.size();++i) {
+            const auto rgb=beforeEffect[i]&0xffffff;
+            if(rgb==0x354b36 && beforeEffect[i]!=afterEffect[i])++changedFloor;
+            if(rgb==0x735032)assert(beforeEffect[i]==afterEffect[i]);
+        }
+        assert(changedFloor>300);
+    }
+    camera.view=originalView;
+
     deviceTable.restore();chainTable.restore();if(mainChain){mainChain->Release();mainChain=nullptr;}worldWanted=false;device->Release();api->Release();DestroyWindow(window);Gdiplus::GdiplusShutdown(token);
     std::cout<<"World phase gating, one draw, offscreen rejection, additive colors, pulse, depth, state and stream restoration passed\n";
 }

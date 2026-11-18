@@ -322,7 +322,9 @@ HRESULT WINAPI worldBegin(IDirect3DDevice9* device) {
     return result;
 }
 HRESULT WINAPI worldEnd(IDirect3DDevice9* device) {
-    if(trackWorld() && worldPass.perspective && worldPass.depth && worldPass.writes && !worldPass.pretransformed)worldTransition(device);
+    // The preceding opaque draws already populated depth. Translucent world effects
+    // can leave depth writes off, which does not prevent the boundary's depth test.
+    if(trackWorld() && worldPass.perspective && worldPass.depth && !worldPass.pretransformed)worldTransition(device);
     using Call=HRESULT(WINAPI*)(IDirect3DDevice9*);const auto result=reinterpret_cast<Call>(deviceTable.original(42))(device);if(SUCCEEDED(result) && trackWorld())worldPass.end();return result;
 }
 HRESULT WINAPI worldClear(IDirect3DDevice9* device,DWORD count,const D3DRECT* rects,DWORD flags,D3DCOLOR color,float z,DWORD stencil) {

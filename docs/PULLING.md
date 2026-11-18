@@ -93,8 +93,10 @@ native scene pass; the standalone preview has an explicit synthetic scene path.
 The native per-device table observes successful depth-writing perspective geometry,
 then attempts a world-to-interface transition: pretransformed FVF, orthographic
 projection, disabling/clearing depth, replacing world surfaces, or the end of a
-world-only scene. Saved projection, viewport, render-target bounds and depth samples
-must match; unrelated targets and the Present overlay are rejected. Attempts are
+world-only scene. Earlier opaque geometry provides depth for this last draw even
+if later translucent effects disabled depth writes. Saved projection, viewport,
+render-target bounds and depth samples must match. Unrelated targets and the
+Present overlay are rejected. Attempts are
 bounded to 32 per frame and a completed pass is not drawn twice. Unsupported passes
 show World effect unavailable. Rendering preserves state blocks, explicit transforms,
 stream zero and its frequency. Alpha/depth contents and auxiliary render targets are
