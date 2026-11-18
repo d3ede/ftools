@@ -163,6 +163,7 @@ bool Reader::leashProjection(LeashProjection& output) const {
     for(float value:projection) if(!std::isfinite(value)) return false;
     if(std::abs(projection[11])<.5f || std::abs(projection[15])>.01f) return false;
     for(int i=0;i<4;++i)for(int j=0;j<4;++j)for(int k=0;k<4;++k)output.matrix[4*i+j]+=view[4*i+k]*projection[4*k+j];
+    output.view=view;output.projection=projection;output.nearDepth=viewport.low;output.farDepth=viewport.high;
     output.x=float(viewport.x);output.y=float(viewport.y);output.width=float(viewport.width);output.height=float(viewport.height);
     output.available=true;return true;
 }

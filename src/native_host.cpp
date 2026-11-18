@@ -2,6 +2,8 @@
 #include "sources/client_source.hpp"
 #include "presentation_hook.hpp"
 #include "startup_readiness.hpp"
+#include "world_boundary.hpp"
+#include "world_pass.hpp"
 #include <MinHook.h>
 #include <commctrl.h>
 #include <array>
@@ -9,6 +11,7 @@
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <cstring>
 
 namespace {
 using Present = HRESULT (WINAPI*)(IDirect3DDevice9*,const RECT*,const RECT*,HWND,const RGNDATA*);
@@ -31,6 +34,10 @@ std::atomic<HWND> mainWindow{nullptr};
 std::atomic<bool> runtimeReady{false}, attempted{false};
 UINT stopMessage = 0;
 thread_local bool insidePresent = false;
+thread_local bool insideWorld = false;
+std::atomic<bool> worldWanted{false};
+std::atomic<DWORD> worldThread{0};
+ftools::WorldPass worldPass;
 SRWLOCK administration = SRWLOCK_INIT;
 constexpr UINT_PTR SubclassId = 0x46544853;
 LRESULT CALLBACK hostWindowProc(HWND,UINT,WPARAM,LPARAM,UINT_PTR,DWORD_PTR);
@@ -80,6 +87,7 @@ struct Diagnostics {
 } diagnostics;
 
 void shutdownOnWindowThread() {
+    worldWanted=false;worldPass.frame();
     chainTable.restore(); deviceTable.restore();
     if(runtimeReady) { FTools_Shutdown(); runtimeReady = false; }
     const auto window=mainWindow.load();
@@ -107,6 +115,7 @@ bool initialize(IDirect3DDevice9* device) {
     if(!GetClientRect(params.hFocusWindow,&client) || client.right < 128 || client.bottom < 128) return false;
     attempted = true;
     mainWindow = params.hFocusWindow;
+    worldThread=GetCurrentThreadId();
     mainDevice = device; device->AddRef();
     diagnostics.expectedDevice=reinterpret_cast<std::uintptr_t>(device);
     wchar_t executable[32768]{};
@@ -207,6 +216,7 @@ void frame(IDirect3DDevice9* device,IDirect3DSwapChain9* chain,DWORD flags) {
         diagnostics.write("rendered",S_OK);
     }
     backbuffer->Release();
+    worldWanted.store(ftools::worldBoundaryWanted(),std::memory_order_relaxed);worldPass.frame();
 }
 HRESULT WINAPI presentHook(IDirect3DDevice9* device,const RECT* src,const RECT* dst,HWND window,const RGNDATA* dirty) {
     if(diagnostics.active.load(std::memory_order_relaxed)) ++diagnostics.entries;
@@ -290,6 +300,79 @@ HRESULT WINAPI deviceResetEx(IDirect3DDevice9Ex* device,D3DPRESENT_PARAMETERS* p
     } else if(!installDevicePresentation(device)) { stopping=true; shutdownOnWindowThread(); }
     return status;
 }
+bool trackWorld() {
+    return worldWanted.load(std::memory_order_relaxed) && !insidePresent && !insideWorld && GetCurrentThreadId()==worldThread.load(std::memory_order_relaxed);
+}
+void worldTransition(IDirect3DDevice9* device) {
+    if(!trackWorld() || !worldPass.candidate())return;
+    const auto error=GetLastError();D3DMATRIX projection{};++worldPass.attempts;
+    insideWorld=true;
+    if(SUCCEEDED(device->GetTransform(D3DTS_PROJECTION,&projection)))worldPass.handled=ftools::renderNativeWorldBoundary(device,projection);
+    insideWorld=false;SetLastError(error);
+}
+HRESULT WINAPI worldBegin(IDirect3DDevice9* device) {
+    using Call=HRESULT(WINAPI*)(IDirect3DDevice9*);const auto result=reinterpret_cast<Call>(deviceTable.original(41))(device);
+    if(SUCCEEDED(result) && trackWorld()) {
+        worldPass.begin();D3DMATRIX projection{};std::array<float,16> values{};DWORD depth=0,writes=0;
+        if(SUCCEEDED(device->GetTransform(D3DTS_PROJECTION,&projection))){std::memcpy(values.data(),&projection,sizeof projection);worldPass.perspective=ftools::perspectiveProjection(values);}
+        worldPass.depth=SUCCEEDED(device->GetRenderState(D3DRS_ZENABLE,&depth)) && depth!=D3DZB_FALSE;
+        worldPass.writes=SUCCEEDED(device->GetRenderState(D3DRS_ZWRITEENABLE,&writes)) && writes!=0;
+        DWORD fvf=0;worldPass.pretransformed=SUCCEEDED(device->GetFVF(&fvf)) && (fvf&D3DFVF_POSITION_MASK)==D3DFVF_XYZRHW;
+    }
+    return result;
+}
+HRESULT WINAPI worldEnd(IDirect3DDevice9* device) {
+    if(trackWorld() && worldPass.perspective && worldPass.depth && worldPass.writes && !worldPass.pretransformed)worldTransition(device);
+    using Call=HRESULT(WINAPI*)(IDirect3DDevice9*);const auto result=reinterpret_cast<Call>(deviceTable.original(42))(device);if(SUCCEEDED(result) && trackWorld())worldPass.end();return result;
+}
+HRESULT WINAPI worldClear(IDirect3DDevice9* device,DWORD count,const D3DRECT* rects,DWORD flags,D3DCOLOR color,float z,DWORD stencil) {
+    using Call=HRESULT(WINAPI*)(IDirect3DDevice9*,DWORD,const D3DRECT*,DWORD,D3DCOLOR,float,DWORD);
+    if(trackWorld() && (flags&D3DCLEAR_ZBUFFER) && !(flags&D3DCLEAR_TARGET))worldTransition(device);
+    const auto result=reinterpret_cast<Call>(deviceTable.original(43))(device,count,rects,flags,color,z,stencil);
+    if(SUCCEEDED(result) && trackWorld())worldPass.clear((flags&D3DCLEAR_TARGET)!=0,(flags&D3DCLEAR_ZBUFFER)!=0);return result;
+}
+HRESULT WINAPI worldTransform(IDirect3DDevice9* device,D3DTRANSFORMSTATETYPE type,const D3DMATRIX* matrix) {
+    using Call=HRESULT(WINAPI*)(IDirect3DDevice9*,D3DTRANSFORMSTATETYPE,const D3DMATRIX*);std::array<float,16> values{};
+    const bool observe=type==D3DTS_PROJECTION && matrix && trackWorld();if(observe){std::memcpy(values.data(),matrix,sizeof *matrix);if(ftools::orthographicProjection(values))worldTransition(device);}
+    const auto result=reinterpret_cast<Call>(deviceTable.original(44))(device,type,matrix);
+    if(SUCCEEDED(result) && observe)worldPass.perspective=ftools::perspectiveProjection(values);return result;
+}
+HRESULT WINAPI worldState(IDirect3DDevice9* device,D3DRENDERSTATETYPE state,DWORD value) {
+    if(state==D3DRS_ZENABLE && value==D3DZB_FALSE && trackWorld())worldTransition(device);
+    using Call=HRESULT(WINAPI*)(IDirect3DDevice9*,D3DRENDERSTATETYPE,DWORD);const auto result=reinterpret_cast<Call>(deviceTable.original(57))(device,state,value);
+    if(SUCCEEDED(result) && trackWorld()){if(state==D3DRS_ZENABLE)worldPass.depth=value!=D3DZB_FALSE;else if(state==D3DRS_ZWRITEENABLE)worldPass.writes=value!=0;}return result;
+}
+HRESULT WINAPI worldTarget(IDirect3DDevice9* device,DWORD index,IDirect3DSurface9* target) {
+    using Call=HRESULT(WINAPI*)(IDirect3DDevice9*,DWORD,IDirect3DSurface9*);
+    if(index==0 && trackWorld() && worldPass.candidate()) {IDirect3DSurface9* current=nullptr;if(SUCCEEDED(device->GetRenderTarget(0,&current))){if(current!=target)worldTransition(device);current->Release();}}
+    return reinterpret_cast<Call>(deviceTable.original(37))(device,index,target);
+}
+HRESULT WINAPI worldDepth(IDirect3DDevice9* device,IDirect3DSurface9* depth) {
+    using Call=HRESULT(WINAPI*)(IDirect3DDevice9*,IDirect3DSurface9*);
+    if(trackWorld() && worldPass.candidate()) {IDirect3DSurface9* current=nullptr;if(SUCCEEDED(device->GetDepthStencilSurface(&current))){if(current!=depth)worldTransition(device);current->Release();}}
+    return reinterpret_cast<Call>(deviceTable.original(39))(device,depth);
+}
+HRESULT WINAPI worldFvf(IDirect3DDevice9* device,DWORD fvf) {
+    using Call=HRESULT(WINAPI*)(IDirect3DDevice9*,DWORD);if(trackWorld() && (fvf&D3DFVF_POSITION_MASK)==D3DFVF_XYZRHW)worldTransition(device);
+    const auto result=reinterpret_cast<Call>(deviceTable.original(89))(device,fvf);
+    if(SUCCEEDED(result) && trackWorld())worldPass.pretransformed=(fvf&D3DFVF_POSITION_MASK)==D3DFVF_XYZRHW;return result;
+}
+HRESULT WINAPI worldPrimitive(IDirect3DDevice9* device,D3DPRIMITIVETYPE type,UINT start,UINT count) {
+    using Call=HRESULT(WINAPI*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT);const auto result=reinterpret_cast<Call>(deviceTable.original(81))(device,type,start,count);
+    if(SUCCEEDED(result) && trackWorld())worldPass.drawn();return result;
+}
+HRESULT WINAPI worldIndexed(IDirect3DDevice9* device,D3DPRIMITIVETYPE type,INT base,UINT min,UINT vertices,UINT start,UINT count) {
+    using Call=HRESULT(WINAPI*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT);const auto result=reinterpret_cast<Call>(deviceTable.original(82))(device,type,base,min,vertices,start,count);
+    if(SUCCEEDED(result) && trackWorld())worldPass.drawn();return result;
+}
+HRESULT WINAPI worldPrimitiveUp(IDirect3DDevice9* device,D3DPRIMITIVETYPE type,UINT count,const void* vertices,UINT stride) {
+    using Call=HRESULT(WINAPI*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,const void*,UINT);const auto result=reinterpret_cast<Call>(deviceTable.original(83))(device,type,count,vertices,stride);
+    if(SUCCEEDED(result) && trackWorld())worldPass.drawn();return result;
+}
+HRESULT WINAPI worldIndexedUp(IDirect3DDevice9* device,D3DPRIMITIVETYPE type,UINT min,UINT vertices,UINT count,const void* indices,D3DFORMAT format,const void* data,UINT stride) {
+    using Call=HRESULT(WINAPI*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT,UINT,const void*,D3DFORMAT,const void*,UINT);const auto result=reinterpret_cast<Call>(deviceTable.original(84))(device,type,min,vertices,count,indices,format,data,stride);
+    if(SUCCEEDED(result) && trackWorld())worldPass.drawn();return result;
+}
 bool installDevicePresentation(IDirect3DDevice9* device) {
     IDirect3DDevice9Ex* extended=nullptr;
     const bool isEx=SUCCEEDED(device->QueryInterface(__uuidof(IDirect3DDevice9Ex),reinterpret_cast<void**>(&extended)));
@@ -298,6 +381,12 @@ bool installDevicePresentation(IDirect3DDevice9* device) {
     if(!same || !deviceTable.prepare(device,isEx ? 134 : 119)) return false;
     deviceTable.replace(17,reinterpret_cast<void*>(&devicePresent));
     deviceTable.replace(16,reinterpret_cast<void*>(&deviceReset));
+    deviceTable.replace(37,reinterpret_cast<void*>(&worldTarget));deviceTable.replace(39,reinterpret_cast<void*>(&worldDepth));
+    deviceTable.replace(41,reinterpret_cast<void*>(&worldBegin));deviceTable.replace(42,reinterpret_cast<void*>(&worldEnd));
+    deviceTable.replace(43,reinterpret_cast<void*>(&worldClear));deviceTable.replace(44,reinterpret_cast<void*>(&worldTransform));
+    deviceTable.replace(57,reinterpret_cast<void*>(&worldState));deviceTable.replace(89,reinterpret_cast<void*>(&worldFvf));
+    deviceTable.replace(81,reinterpret_cast<void*>(&worldPrimitive));deviceTable.replace(82,reinterpret_cast<void*>(&worldIndexed));
+    deviceTable.replace(83,reinterpret_cast<void*>(&worldPrimitiveUp));deviceTable.replace(84,reinterpret_cast<void*>(&worldIndexedUp));
     if(isEx) {
         deviceTable.replace(121,reinterpret_cast<void*>(&devicePresentEx));
         deviceTable.replace(132,reinterpret_cast<void*>(&deviceResetEx));

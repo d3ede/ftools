@@ -18,7 +18,7 @@ add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/font.hpp" "${CM
     COMMAND "${FTOOLS_NODE}" tools/embed-updater.mjs "${CMAKE_CURRENT_BINARY_DIR}/generated/update_worker.hpp"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     DEPENDS tools/embed-assets.mjs tools/embed-updater.mjs tools/update-worker.ps1 assets/fonts/FTools-Manrope.ttf assets/branding/mint/PNG/Dark/ftools-dark-horizontal-transparent.png)
-add_library(FTools SHARED src/runtime.cpp src/ui.cpp src/settings.cpp src/icons.cpp src/history.cpp src/checkpoint.cpp src/updater.cpp src/native_host.cpp src/ftools.def
+add_library(FTools SHARED src/runtime.cpp src/ui.cpp src/world_boundary.cpp src/settings.cpp src/icons.cpp src/history.cpp src/checkpoint.cpp src/updater.cpp src/native_host.cpp src/ftools.def
     "${CMAKE_CURRENT_BINARY_DIR}/generated/font.hpp"
     "${CMAKE_CURRENT_BINARY_DIR}/generated/logo.hpp"
     "${CMAKE_CURRENT_BINARY_DIR}/generated/update_worker.hpp"
@@ -49,6 +49,11 @@ add_custom_command(TARGET FTools POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/OFL.txt" "$<TARGET_FILE_DIR:FTools>/licenses/Manrope-OFL.txt")
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(FTools-world-boundary-tests tests/world_boundary_test.cpp src/world_boundary.cpp)
+    target_compile_definitions(FTools-world-boundary-tests PRIVATE FTOOLS_BUILD_DLL)
+    target_include_directories(FTools-world-boundary-tests PRIVATE src include "${MINHOOK}/include")
+    target_link_libraries(FTools-world-boundary-tests PRIVATE FTools-source d3d9 comctl32 gdiplus)
+    add_test(NAME world-boundary COMMAND FTools-world-boundary-tests "${CMAKE_CURRENT_BINARY_DIR}/world-boundary-captures")
     add_executable(FTools-terrain-tests tests/terrain_test.cpp)
     target_include_directories(FTools-terrain-tests PRIVATE src)
     add_test(NAME terrain COMMAND FTools-terrain-tests "${CMAKE_CURRENT_BINARY_DIR}/terrain-test-data")

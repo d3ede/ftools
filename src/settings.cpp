@@ -26,6 +26,7 @@ void sanitize(Settings& s) {
     s.leash.retention=bounded(s.leash.retention,5,120,30);
     s.leash.opacity=bounded(s.leash.opacity,.1f,1,.9f);
     s.leash.mapSize=bounded(s.leash.mapSize,120,300,180);
+    s.leash.worldWidth=bounded(s.leash.worldWidth,.15f,3,.75f);s.leash.worldGlow=bounded(s.leash.worldGlow,0,1,.7f);
     s.leash.x=bounded(s.leash.x,0,1,.78f);s.leash.y=bounded(s.leash.y,0,1,.20f);
     position(s.damage,defaults.damage); position(s.experience,defaults.experience); position(s.loot,defaults.loot); position(s.timer,defaults.timer);
 }
@@ -58,6 +59,9 @@ Settings loadSettings(const std::filesystem::path& path) {
         else if (key == "leash.worldBoundary") {if(value=="0" || value=="1") s.leash.worldBoundary=value=="1";}
         else if (key == "leash.followHits") {if(value=="0" || value=="1") s.leash.followHits=value=="1";}
         else if (key == "leash.forgetReturning") {if(value=="0" || value=="1") s.leash.forgetReturning=value=="1";}
+        else if (key == "leash.worldWidth") input >> s.leash.worldWidth;
+        else if (key == "leash.worldGlow") input >> s.leash.worldGlow;
+        else if (key == "leash.worldPulse") {if(value=="0" || value=="1") s.leash.worldPulse=value=="1";}
         else if (key == "leash.radius") input >> s.leash.radius;
         else if (key == "leash.warning") input >> s.leash.warning;
         else if (key == "leash.retention") input >> s.leash.retention;
@@ -110,7 +114,8 @@ bool saveSettings(const std::filesystem::path& path, const Settings& settings) {
          << "\nleash.radius=" << l.radius << "\nleash.warning=" << l.warning << "\nleash.retention=" << l.retention
          << "\nleash.opacity=" << l.opacity << "\nleash.mapSize=" << l.mapSize << "\nleash.x=" << l.x << "\nleash.y=" << l.y
          << "\nleash.autoRight=" << l.autoRight << "\nleash.worldBoundary=" << l.worldBoundary << "\nleash.followHits=" << l.followHits
-         << "\nleash.forgetReturning=" << l.forgetReturning;
+         << "\nleash.forgetReturning=" << l.forgetReturning
+         << "\nleash.worldWidth=" << l.worldWidth << "\nleash.worldGlow=" << l.worldGlow << "\nleash.worldPulse=" << l.worldPulse;
     auto overlay = [&](const char* name, const OverlaySettings& o, bool legacy = false) {
         file << '\n' << name << ".visible=" << o.visible << '\n' << name << (legacy ? ".open=" : ".expanded=") << o.expanded
              << '\n' << name << ".x=" << o.x << '\n' << name << ".y=" << o.y << '\n' << name << ".opacity=" << o.opacity;

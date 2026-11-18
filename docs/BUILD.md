@@ -73,6 +73,9 @@ Pulling checks cover hit-anchor updates, partial observations, combat retention,
 departure/re-admission, margins, shared-region geometry, settings round-trip and
 EN/RU tab and passive-overlay bounds. Terrain checks exercise bounded resource
 decoding, height interpolation, missing tiles, sampled contours and sloped projection.
+World-boundary checks use a real DX9 device and the native forwarding hooks: world
+phase selection, depth occlusion, UI ordering, missing-depth/foreign-viewport rejection,
+state/stream restoration, reset, pulse and green/amber/red captures.
 See [PULLING.md](PULLING.md) for the live-game verification boundary.
 
 The DLL also links the Windows system `winhttp` library for the update checker;

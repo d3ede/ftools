@@ -35,6 +35,7 @@ struct UiState {
     LeashFrame leash;
     LeashProjection leashProjection;
     GroundContour leashGround;
+    bool leashSurfaceReady=false;
     bool clearLeash=false;
     bool calculatorWasOpen=false;
     float menuFade = 0, damageExpand = 0, experienceExpand = 0;

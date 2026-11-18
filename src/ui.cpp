@@ -997,6 +997,12 @@ void leashPage(Settings& s,UiState& u) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{14*S,12*S});
         if(ImGui::BeginPopup("##pack-view")) {
             ImGui::TextUnformatted(T(s,Text::LeashCustomize));ImGui::Separator();
+            if(s.leash.worldBoundary) {
+                slider("leash-world-width",Text::LeashSurfaceWidth,s.leash.worldWidth,.15f,3,"%.2f");
+                slider("leash-world-glow",Text::LeashSurfaceGlow,s.leash.worldGlow,0,1,"%.2f");
+                packSwitch(s,u,"leash-world-pulse",Text::LeashSurfacePulse,s.leash.worldPulse);
+                ImGui::Separator();
+            }
             packSwitch(s,u,"leash-right",Text::LeashAutoRight,s.leash.autoRight);
             packSwitch(s,u,"leash-returning",Text::LeashForgetReturning,s.leash.forgetReturning,Text::LeashForgetReturningHint);
             slider("leash-size",Text::LeashMapSize,s.leash.mapSize,120,300,"%.0f");
@@ -1028,22 +1034,6 @@ void leashPage(Settings& s,UiState& u) {
     if(packButton("leash-defaults",T(s,Text::LeashReset),{buttonWidth,30*S})){s.leash={};u.clearLeash=true;u.changed=true;}
     ImGui::PopStyleVar(2);ImGui::PopFont();
 }
-void leashWorldBoundary(const Settings& s,const UiState& u) {
-    if(!s.leash.enabled || !s.leash.worldBoundary || u.placement.active())return;
-    const auto summary=summarize(u.leash,s.leash.radius);
-    if(!summary.known || summary.unanchored || u.leash.incomplete || u.leash.positionGap)return;
-    if(s.leash.warningOnly && summary.remaining>s.leash.warning)return;
-    const auto& view=u.leashProjection;const auto display=ImGui::GetIO().DisplaySize;
-    if(!view.available || view.outputWidth<=0 || view.outputHeight<=0)return;
-    auto* draw=ImGui::GetBackgroundDrawList();const auto ink=summary.remaining<=s.leash.warning?IncomingInk:Mint;
-    for(std::size_t i=0;i<u.leashGround.count;++i) {
-        const auto& line=u.leashGround.segments[i];LeashScreenPoint a,b;
-        if(!leashProjectSegment(view,line.a,line.b,line.ay,line.by,a,b))continue;
-        const ImVec2 first{a.x*display.x/view.outputWidth,a.y*display.y/view.outputHeight},last{b.x*display.x/view.outputWidth,b.y*display.y/view.outputHeight};
-        draw->AddLine(first,last,color(IM_COL32(12,24,20,255),s.leash.opacity*.7f),3*S);
-        draw->AddLine(first,last,color(ink,s.leash.opacity*.9f),1.6f*S);
-    }
-}
 void leashOverlay(const Settings& s,const UiState& u) {
     if(!s.leash.enabled || (!s.leash.indicator && !s.leash.map) || u.placement.active())return;
     const auto summary=summarize(u.leash,s.leash.radius);const bool partial=summary.unanchored || u.leash.incomplete || u.leash.positionGap;
@@ -1060,6 +1050,7 @@ void leashOverlay(const Settings& s,const UiState& u) {
     else if(s.leash.worldBoundary && !u.leashProjection.available)std::snprintf(note,sizeof note,"%s",T(s,Text::LeashProjectionMissing));
     else if(s.leash.worldBoundary && (!u.leashGround.available || (u.leashGround.incomplete && !u.leashGround.count)))std::snprintf(note,sizeof note,"%s",T(s,Text::LeashTerrainMissing));
     else if(s.leash.worldBoundary && u.leashGround.incomplete)std::snprintf(note,sizeof note,"%s",T(s,Text::LeashGroundGaps));
+    else if(s.leash.worldBoundary && !u.leashSurfaceReady)std::snprintf(note,sizeof note,"%s",T(s,Text::LeashSurfaceMissing));
     else if(s.leash.worldBoundary && !u.leashGround.count)std::snprintf(note,sizeof note,"%s",T(s,Text::LeashNoArea));
     else if(summary.known && summary.remaining<0)std::snprintf(note,sizeof note,"%s",T(s,Text::LeashOutside));
     const bool distanceRow=!note[0] && summary.known;
@@ -1444,7 +1435,6 @@ void drawUi(Settings& s, UiState& u, float dt) {
     overlay(s,u,s.experience,false,dt);
     lootOverlay(s,u,dt);
     timerOverlay(s,u);
-    leashWorldBoundary(s,u);
     leashOverlay(s,u);
     overlayControls(s,u,s.damage,0);
     overlayControls(s,u,s.experience,1);

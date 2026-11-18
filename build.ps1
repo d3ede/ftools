@@ -21,7 +21,7 @@ $minhook='vendor/minhook-1.3.4'
 $source=@('src/sources/client_layout.cpp','src/sources/client_source.cpp','src/sources/source_core.cpp','src/sources/event_tap.cpp')
 $hooks=@('-x','c++',"$minhook/src/buffer.c","$minhook/src/hook.c","$minhook/src/trampoline.c","$minhook/src/hde/hde32.c",'-x','none')
 $options=@('-std=c++20','-O2','-static','-Wall','-Wextra','-Wno-unused-parameter','-DIMGUI_DISABLE_DEMO_WINDOWS','-DIMGUI_DISABLE_DEBUG_TOOLS','-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD','-Isrc','-Iinclude','-Ibuild',"-I$imgui")
-$sources=@('src/runtime.cpp','src/ui.cpp','src/settings.cpp','src/icons.cpp','src/history.cpp','src/checkpoint.cpp','src/updater.cpp',"$imgui/imgui.cpp","$imgui/imgui_draw.cpp","$imgui/imgui_tables.cpp","$imgui/imgui_widgets.cpp","$imgui/backends/imgui_impl_dx9.cpp","$imgui/backends/imgui_impl_win32.cpp")
+$sources=@('src/runtime.cpp','src/ui.cpp','src/world_boundary.cpp','src/settings.cpp','src/icons.cpp','src/history.cpp','src/checkpoint.cpp','src/updater.cpp',"$imgui/imgui.cpp","$imgui/imgui_draw.cpp","$imgui/imgui_tables.cpp","$imgui/imgui_widgets.cpp","$imgui/backends/imgui_impl_dx9.cpp","$imgui/backends/imgui_impl_win32.cpp")
 $options+="-I$minhook/include"
 & $Compiler @options '-DFTOOLS_BUILD_DLL' '-shared' @sources @source 'src/native_host.cpp' @hooks 'src/ftools.def' '-Wl,--kill-at,--exclude-all-symbols' '-ld3d9' '-lcomctl32' '-limm32' '-ldwmapi' '-lgdi32' '-lgdiplus' '-lshell32' '-lshlwapi' '-lwinhttp' '-o' "$OutputDirectory/FTools.dll"
 if($LASTEXITCODE){throw 'FTools DLL build failed'}
@@ -43,6 +43,10 @@ Copy-Item -LiteralPath "$minhook/LICENSE.txt" -Destination "$OutputDirectory/lic
 Copy-Item -LiteralPath assets/fonts/OFL.txt -Destination "$OutputDirectory/licenses/Manrope-OFL.txt" -Force
 Copy-Item -LiteralPath LICENSE,INSTALL.txt -Destination $OutputDirectory -Force
 if($Tests) {
+    & $Compiler @options '-DFTOOLS_BUILD_DLL' '-UNDEBUG' 'tests/world_boundary_test.cpp' @source @hooks 'src/world_boundary.cpp' '-ld3d9' '-lcomctl32' '-lgdiplus' '-o' 'build/FTools-world-boundary-tests.exe'
+    if($LASTEXITCODE){throw 'World boundary test build failed'}
+    & './build/FTools-world-boundary-tests.exe' 'build/world-boundary-captures'
+    if($LASTEXITCODE){throw 'World boundary tests failed'}
     & $Compiler @options '-UNDEBUG' 'tests/terrain_test.cpp' '-o' 'build/FTools-terrain-tests.exe'
     if($LASTEXITCODE){throw 'Terrain test build failed'}
     & './build/FTools-terrain-tests.exe' 'build/terrain-test-data'

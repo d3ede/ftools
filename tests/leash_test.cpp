@@ -73,6 +73,7 @@ int main(int argc,char** argv) {
     settings.language=Language::Russian;settings.leash={true,false,true,true,false,220,45,65,.4f,250,.2f,.7f};
     settings.leash.autoRight=false;settings.leash.worldBoundary=true;settings.leash.followHits=true;
     settings.leash.forgetReturning=false;
+    settings.leash.worldWidth=1.25f;settings.leash.worldGlow=.4f;settings.leash.worldPulse=false;
     assert(saveSettings(path,settings));auto loaded=loadSettings(path);
     assert(loaded.language==Language::Russian && loaded.leash.enabled && !loaded.leash.indicator && loaded.leash.map);
     assert(loaded.leash.warningOnly && !loaded.leash.highlight && loaded.leash.radius==220 && loaded.leash.warning==45);
@@ -80,6 +81,7 @@ int main(int argc,char** argv) {
     assert(std::abs(loaded.leash.x-.2f)<.001f && std::abs(loaded.leash.y-.7f)<.001f);
     assert(!loaded.leash.autoRight && loaded.leash.worldBoundary && loaded.leash.followHits);
     assert(!loaded.leash.forgetReturning);
+    assert(loaded.leash.worldWidth==1.25f && loaded.leash.worldGlow==.4f && !loaded.leash.worldPulse);
     {std::ofstream out(path);out<<"language=ru\nleash.enabled=broken\nleash.radius=-5\nleash.warning=5000\nleash.retention=999\nleash.opacity=-1\nleash.mapSize=9999\n";}
     loaded=loadSettings(path);assert(!loaded.leash.enabled && loaded.language==Language::Russian);
     assert(loaded.leash.radius==10 && loaded.leash.warning==10 && loaded.leash.retention==120 && loaded.leash.mapSize==300);

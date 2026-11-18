@@ -62,13 +62,20 @@ the hit anchors. It is a conservative destination guide for the configured
 circles, not a prediction of where mobs will walk. The map includes no separate
 circle for each mob. The full shared region and observed mobs fit its scale.
 
-The separate optional world contour follows the local map's ground height field,
-with a 0.12-unit surface offset. World ID, dimensions and grid scale come from
+The separate optional world boundary is a triangle ribbon in world coordinates,
+not an ImGui polyline. Seven lateral samples span its core and soft additive halo;
+each vertex re-samples ground height with a 0.035-unit surface offset. Width uses
+game units and perspective, independently of interface scale. Color transitions
+from mint through amber to red according to the estimated margin. Optional moving
+highlights use a bounded monotonic phase; both the pulse toggle and global animation
+preference can stop them. The halo blends into scene color; it does not create a
+dynamic light source. World ID, dimensions and grid scale come from
 validated current-world fields. Only World.inc and defineWorld.h are decoded from
 the local resource index to select a sanitized world folder. Height tiles are
 read locally, cached in a bounded 64-tile LRU, and interpolated on the terrain's
-triangle diagonal after decoding height attributes. Bridges, roofs, dynamic objects
-and world depth occlusion are not included. Missing samples create gaps, never a
+triangle diagonal after decoding height attributes. Bridges, roofs and dynamic objects
+are not sampled. Scene depth tests hide the effect behind opaque world geometry.
+Missing samples create gaps, never a
 fallback plane. Ground-gap, missing-ground and disjoint-area states are distinct.
 
 The contour has at most 2048 short segments and refreshes at most ten times per
@@ -76,9 +83,26 @@ second while enabled. Camera projection uses the coherent saved world-render
 view/projection/viewport, discovered by a unique instruction signature and
 validated contiguous matrix stores. Discovery is optional: unsupported camera
 bindings leave normal statistics functional. Camera matrices refresh each rendered
-frame, independently of ten-Hz actor polling. Segments are clipped in homogeneous
-coordinates before perspective division and mapped from the render surface into
-ImGui coordinates. No device transforms from a later UI pass are used.
+frame, independently of ten-Hz actor polling. The renderer uses the saved view and
+projection directly, with the identity world matrix. It draws into the existing
+world render target and depth surface before the interface and post-processing,
+with depth testing enabled and depth writes disabled. Unsupported scene or depth
+states suppress the world effect. External hosts that only call the existing render API do not supply this
+native scene pass; the standalone preview has an explicit synthetic scene path.
+
+The native per-device table observes successful depth-writing perspective geometry,
+then attempts a world-to-interface transition: pretransformed FVF, orthographic
+projection, disabling/clearing depth, replacing world surfaces, or the end of a
+world-only scene. Saved projection, viewport, render-target bounds and depth samples
+must match; unrelated targets and the Present overlay are rejected. Attempts are
+bounded to 32 per frame and a completed pass is not drawn twice. Unsupported passes
+show World effect unavailable. Rendering preserves state blocks, explicit transforms,
+stream zero and its frequency. Alpha/depth contents and auxiliary render targets are
+not written. Device reset restores and reinstalls the same forwarding tables.
+
+The cached mesh is bounded to 73728 vertices and rebuilds only when geometry or width
+changes. Normal disabled operation only forwards observed device calls behind a cheap
+feature guard; it does not sample terrain or draw a ribbon.
 
 The passive overlay cannot capture mouse or keyboard input. Indicator and map
 visibility, warning-only filtering, highlight, radius, warning threshold,

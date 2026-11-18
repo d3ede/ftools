@@ -5,7 +5,9 @@ namespace ftools {
 // Coherent world-render snapshot, independent of later UI/device transforms.
 struct LeashProjection {
     std::array<float,16> matrix{};
+    std::array<float,16> view{},projection{};
     float x=0,y=0,width=0,height=0,outputWidth=0,outputHeight=0;
+    float nearDepth=0,farDepth=1;
     bool available=false;
 };
 struct LeashScreenPoint {float x=0,y=0;};

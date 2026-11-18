@@ -1,5 +1,6 @@
 #include <ftools/api.h>
 #include "ui.hpp"
+#include "world_boundary.hpp"
 #include "layout.hpp"
 #include "icons.hpp"
 #include "preview_data.hpp"
@@ -65,6 +66,8 @@ public:
     UiState ui;
     Updater updater;
     Icons icons;
+    BoundaryMesh boundaryMesh;
+    bool boundaryWorldReady=false;
     TerrainHeight terrain;
     TerrainWorld terrainWorld;
     std::filesystem::path terrainRoot;
@@ -526,18 +529,11 @@ public:
             ImGui::SetCurrentContext(old==context ? nullptr : old);
         }
     }
-    void render() {
-        if(live) pollLive();
+    bool wantsBoundary() const {return !lost && live && !ui.preview && settings.leash.enabled && settings.leash.worldBoundary && !ui.placement.active();}
+    void prepareBoundary() {
         if(live) live->pollLeash(ui.leash,settings.leash,ui.clearLeash);
         else if(!ui.preview) ui.leash={};
         ui.clearLeash=false;
-        if(lost || !window || !IsWindow(window)) return;
-        ContextScope scope(context);
-        LARGE_INTEGER now{}; QueryPerformanceCounter(&now);
-        const double elapsed=std::max(0.,static_cast<double>(now.QuadPart-previous.QuadPart)/frequency.QuadPart);
-        float dt=std::clamp(static_cast<float>(elapsed),.001f,.1f);
-        previous=now;
-        if(ui.preview) advancePreview(elapsed);
         ui.leashProjection={};
         if(ui.preview && settings.leash.enabled && settings.leash.worldBoundary) {
             // Synthetic perspective for the standalone scene; never used by a live source.
@@ -547,6 +543,8 @@ public:
                 const float depth=std::hypot(180.f,220.f),f=1.7f,aspect=display.x/display.y,q=1000.f/999.f;
                 camera.matrix={f/aspect,0,0,0, 0,forward*f,-up*q,-up, 0,up*f,forward*q,forward,
                     -1000*f/aspect,-1000*up*f,(depth-1000*forward)*q-q,depth-1000*forward};
+                camera.view={1,0,0,0, 0,forward,-up,0, 0,up,forward,0, -1000,-1000*up,depth-1000*forward,1};
+                camera.projection={f/aspect,0,0,0, 0,f,0,0, 0,0,q,1, 0,0,-q,0};
                 camera.width=camera.outputWidth=display.x;camera.height=camera.outputHeight=display.y;camera.available=true;
             }
         }
@@ -570,11 +568,42 @@ public:
             if(ui.preview) {
                 ui.leashGround=groundContour(ui.leash,settings.leash.radius,[](LeashPoint p,float& y){y=5*std::sin((p.x-1000)*.018f)*std::cos((p.z-1000)*.02f);return true;});
             } else {
-                if(!(terrainWorld==ui.leash.world)){terrainWorld=ui.leash.world;terrainOpened=terrain.open(terrainRoot,terrainWorld);}
+                if(!(terrainWorld==ui.leash.world)){boundaryMesh.clear();terrainWorld=ui.leash.world;terrainOpened=terrain.open(terrainRoot,terrainWorld);}
                 if(terrainOpened)ui.leashGround=groundContour(ui.leash,settings.leash.radius,[&](LeashPoint p,float& y){return terrain.height(p,y);});
                 else ui.leashGround={};
             }
         }
+        if(!ui.leashGround.count){boundaryMesh.clear();return;}
+        if(ui.preview)boundaryMesh.update(ui.leashGround,settings.leash.worldWidth,[](LeashPoint p,float& y){y=5*std::sin((p.x-1000)*.018f)*std::cos((p.z-1000)*.02f);return true;});
+        else if(terrainOpened)boundaryMesh.update(ui.leashGround,settings.leash.worldWidth,[&](LeashPoint p,float& y){return terrain.height(p,y);});
+        else boundaryMesh.clear();
+        ui.leashGround.incomplete|=boundaryMesh.incomplete;
+    }
+    BoundaryStyle surfaceStyle() const {
+        const auto summary=summarize(ui.leash,settings.leash.radius);
+        return boundaryStyle(summary.remaining,settings.leash.warning,settings.leash.opacity,settings.leash.worldGlow,settings.leash.worldPulse && settings.animations,now());
+    }
+    bool worldSurface(IDirect3DDevice9* current,const D3DMATRIX& projection) {
+        if(current!=device || !wantsBoundary())return false;
+        LeashProjection camera;if(!live->leashProjection(camera) || !boundaryWorldContext(device,camera,projection))return false;
+        prepareBoundary();ui.leashProjection=camera;
+        const auto summary=summarize(ui.leash,settings.leash.radius);
+        if(!summary.known || summary.unanchored || ui.leash.incomplete || ui.leash.positionGap || boundaryMesh.vertices.empty() ||
+           (settings.leash.warningOnly && summary.remaining>settings.leash.warning)){boundaryWorldReady=true;return true;}
+        const bool drawn=drawWorldBoundary(device,boundaryMesh,camera,surfaceStyle());boundaryWorldReady=drawn;return drawn;
+    }
+    void render() {
+        if(live) pollLive();
+        if(lost || !window || !IsWindow(window)) return;
+        ContextScope scope(context);
+        LARGE_INTEGER now{}; QueryPerformanceCounter(&now);
+        const double elapsed=std::max(0.,static_cast<double>(now.QuadPart-previous.QuadPart)/frequency.QuadPart);
+        float dt=std::clamp(static_cast<float>(elapsed),.001f,.1f);
+        previous=now;
+        if(ui.preview) advancePreview(elapsed);
+        prepareBoundary();
+        ui.leashSurfaceReady=ui.preview || boundaryWorldReady;
+        boundaryWorldReady=false;
         ui.lootFeed.advance(this->now());
         ui.liveCombat.update(this->now());
         if((live && !ui.sourceAvailable) || (!live && checkpointCharacter)) ui.farm.rebaseClock(this->now());
@@ -625,6 +654,9 @@ public:
         if(FAILED(device->GetRenderTarget(0,&target))) return;
         const HRESULT depthResult=device->GetDepthStencilSurface(&depth);
         if(SUCCEEDED(depthResult) || depthResult==D3DERR_NOTFOUND) {
+            if(ui.preview && settings.leash.enabled && settings.leash.worldBoundary &&
+               (!settings.leash.warningOnly || summarize(ui.leash,settings.leash.radius).remaining<=settings.leash.warning))
+                drawWorldBoundary(device,boundaryMesh,ui.leashProjection,surfaceStyle(),false);
             ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
             device->SetRenderTarget(0,target);
             device->SetDepthStencilSurface(depth);
@@ -734,6 +766,11 @@ public:
     }
 };
 std::unique_ptr<Runtime> runtime;
+}
+bool worldBoundaryWanted() noexcept {return runtime && runtime->onThread() && runtime->wantsBoundary();}
+bool renderNativeWorldBoundary(IDirect3DDevice9* device,const D3DMATRIX& projection) noexcept {
+    if(!runtime || !runtime->onThread())return false;
+    try{return runtime->worldSurface(device,projection);}catch(...){return false;}
 }
 }
 using namespace ftools;

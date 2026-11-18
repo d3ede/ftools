@@ -36,7 +36,8 @@ enum class Text {
     LeashIndicator, LeashMap, LeashWarningOnly, LeashHighlight, LeashMapSize, LeashOpacity, LeashPositionX, LeashPositionY,
     LeashTracking, LeashRemaining, LeashLimiting, LeashWaiting, LeashUnavailable, LeashIncomplete, LeashOutside,
     LeashClear, LeashReset, LeashMapHint, LeashUnits, LeashPursuit, LeashDisplay, LeashCustomize, LeashAutoRight, LeashWorld, LeashWorldHint, LeashFollowHits, LeashFollowHint, LeashProjectionMissing,
-    LeashTerrainMissing,LeashUnknownAnchors,LeashUnknownHint,LeashForgetReturning,LeashForgetReturningHint,LeashNoArea,LeashGroundGaps, Count
+    LeashTerrainMissing,LeashUnknownAnchors,LeashUnknownHint,LeashForgetReturning,LeashForgetReturningHint,LeashNoArea,LeashGroundGaps,
+    LeashSurfaceWidth,LeashSurfaceGlow,LeashSurfacePulse,LeashSurfaceMissing, Count
 };
 struct Translation { const char* en; const char* ru; };
 inline constexpr auto Catalog = std::to_array<Translation>({
@@ -227,8 +228,8 @@ inline constexpr auto Catalog = std::to_array<Translation>({
     {"Pursuit", "Погоня"}, {"Display", "Отображение"},
     {"View and position", "Вид и положение"}, {"Anchor to right edge", "У правого края"},
     {"World boundary", "Граница в мире"},
-    {"The shared contour follows the map's ground heights. Missing ground samples leave gaps; incomplete targets suppress the world contour. It does not hide behind objects or follow bridges and roofs. Server aggro is unknown.",
-     "Общий контур повторяет высоты земли на карте. Без высот остаются разрывы; при неполных целях граница в мире скрывается. Объекты не перекрывают линию; мосты и крыши не учитываются. Серверный агр неизвестен."},
+    {"A glowing ground ribbon in the 3D scene. Width uses game units; color follows the estimated margin. Scene depth hides it behind terrain and solid objects. Missing heights leave gaps; bridges and roofs are not sampled. Server aggro is unknown.",
+     "Светящаяся полоса на земле в 3D-сцене. Толщина задана в игровых единицах, цвет зависит от оценки запаса. Глубина сцены скрывает полосу за рельефом и непрозрачными объектами. Без высот остаются разрывы; мосты и крыши не учитываются. Серверный агр неизвестен."},
     {"Move anchor on hit", "Сдвигать центр при ударе"},
     {"Off: keep the first damaging-hit position. On: use the last hit. Neither is a verified server spawn or aggro anchor. Changing this clears current targets.",
      "Выкл.: сохранять позицию первого попадания с уроном. Вкл.: брать последнее. Ни одна не подтверждает точку спавна или серверного агра. Смена режима очищает цели."},
@@ -240,7 +241,9 @@ inline constexpr auto Catalog = std::to_array<Translation>({
     {"Remove departing mobs", "Убирать уходящих"},
     {"Remove a mob after sustained motion away from you and toward its anchor, without recent incoming attacks or a native pursuit destination. This is a conservative movement heuristic, not a server return flag; turn it off if it drops valid targets.",
      "Убирать моба после устойчивого движения от вас к центру, без недавних атак по вам и игровой цели погони. Это осторожная оценка движения, а не серверный флаг возврата; отключите при ложном удалении целей."},
-    {"No shared area", "Нет общей области"}, {"Ground gaps", "Разрывы рельефа"}
+    {"No shared area", "Нет общей области"}, {"Ground gaps", "Разрывы рельефа"},
+    {"Boundary width", "Толщина границы"}, {"Glow", "Свечение"}, {"Pulse", "Пульсация"},
+    {"World effect unavailable", "Эффект сцены недоступен"}
 });
 static_assert(Catalog.size() == static_cast<size_t>(Text::Count));
 inline const char* tr(Language language, Text text) {

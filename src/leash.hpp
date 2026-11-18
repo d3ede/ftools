@@ -13,6 +13,8 @@ struct LeashOptions {
     bool autoRight=true, worldBoundary=false;
     bool followHits=false;
     bool forgetReturning=true;
+    float worldWidth=.75f,worldGlow=.7f;
+    bool worldPulse=true;
 };
 struct LeashPoint { float x=0,z=0; };
 struct TerrainWorld {
