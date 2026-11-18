@@ -59,13 +59,20 @@ int main(int argc,char** argv) {
     ftools::LeashFrame frame;frame.available=true;frame.count=1;frame.mobs[0]={1,1,{0,0},{0,0},0,true};
     auto flat=[](ftools::LeashPoint,float& y){y=0;return true;};const auto contour=ftools::groundContour(frame,6,flat);mesh.update(contour,.7f,flat);assert(!mesh.vertices.empty());
     float minimum=1e6f,maximum=-1e6f;for(const auto& vertex:mesh.vertices){assert(std::isfinite(vertex.x)&&std::isfinite(vertex.y)&&std::isfinite(vertex.z));minimum=std::min(minimum,vertex.y);maximum=std::max(maximum,vertex.y);}assert(std::abs(minimum-.035f)<.0001f && minimum==maximum);
-    const auto count=mesh.vertices.size();mesh.update(contour,1.2f,flat);assert(mesh.vertices.size()==count);mesh.update(contour,.7f,flat);
+    assert(mesh.vertices.size()>contour.count*36 && mesh.vertices.size()<=ftools::BoundaryMesh::MaxVertices);
+    mesh.update(contour,1.2f,flat);assert(!mesh.vertices.empty() && mesh.vertices.size()<=ftools::BoundaryMesh::MaxVertices);mesh.update(contour,.7f,flat);
     ftools::BoundaryMesh sloped;auto hill=[](ftools::LeashPoint p,float& y){y=p.x*p.x*.05f+p.z*.03f;return true;};sloped.update(ftools::groundContour(frame,6,hill),.7f,hill);
     for(const auto& v:sloped.vertices)assert(std::abs(v.y-(v.x*v.x*.05f+v.z*.03f+.035f))<.0001f);
     ftools::BoundaryMesh gaps;gaps.update(contour,.7f,[](ftools::LeashPoint p,float& y){y=0;return p.x>0;});assert(gaps.incomplete && !gaps.vertices.empty() && gaps.vertices.size()<mesh.vertices.size());
+    ftools::GroundContour separated;separated.available=true;separated.count=2;separated.segments[0]={{0,0},{10,0},0,0};separated.segments[1]={{100,0},{110,0},0,0};
+    ftools::BoundaryMesh broken;broken.update(separated,.7f,flat);assert(broken.incomplete);
+    for(std::size_t i=0;i<broken.vertices.size();i+=3){const auto a=broken.vertices[i].x,b=broken.vertices[i+1].x,c=broken.vertices[i+2].x;assert(std::max({a,b,c})-std::min({a,b,c})<20);}
+    ftools::GroundContour dense;dense.available=true;dense.count=dense.segments.size();
+    for(unsigned i=0;i<dense.count;++i){const float a=float(i)*6.2831853f/dense.count,b=float(i+1)*6.2831853f/dense.count;dense.segments[i]={{120*std::cos(a),120*std::sin(a)},{120*std::cos(b),120*std::sin(b)},0,0};}
+    ftools::BoundaryMesh bounded;bounded.update(dense,.15f,flat);assert(bounded.vertices.size()>dense.count*36 && bounded.vertices.size()<=ftools::BoundaryMesh::MaxVertices);
     const auto green=ftools::boundaryStyle(120,25,1,.7f,false,0),red=ftools::boundaryStyle(0,25,1,.7f,false,0);assert(green.green>green.red && red.red>red.green);
     mesh.tint(green);const auto original=mesh.vertices;mesh.tint(ftools::boundaryStyle(120,25,1,.7f,false,100));for(unsigned i=0;i<original.size();++i)assert(original[i].color==mesh.vertices[i].color);
-    mesh.tint(ftools::boundaryStyle(120,25,1,.7f,true,1));bool changed=false;for(unsigned i=0;i<original.size();++i)changed|=original[i].color!=mesh.vertices[i].color;assert(changed);
+    mesh.tint(ftools::boundaryStyle(120,25,1,.7f,true,3));bool changed=false;for(unsigned i=0;i<original.size();++i)changed|=original[i].color!=mesh.vertices[i].color;assert(changed);
     const auto window=CreateWindowExW(0,L"STATIC",L"",WS_POPUP,0,0,640,480,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);assert(window);
     auto* api=Direct3DCreate9(D3D_SDK_VERSION);assert(api);D3DPRESENT_PARAMETERS pp{};pp.Windowed=TRUE;pp.SwapEffect=D3DSWAPEFFECT_DISCARD;pp.hDeviceWindow=window;pp.BackBufferWidth=640;pp.BackBufferHeight=480;pp.BackBufferFormat=D3DFMT_A8R8G8B8;pp.EnableAutoDepthStencil=TRUE;pp.AutoDepthStencilFormat=D3DFMT_D24S8;
     IDirect3DDevice9* device=nullptr;assert(SUCCEEDED(api->CreateDevice(0,D3DDEVTYPE_HAL,window,D3DCREATE_SOFTWARE_VERTEXPROCESSING,&pp,&device)));

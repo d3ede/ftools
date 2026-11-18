@@ -62,13 +62,17 @@ the hit anchors. It is a conservative destination guide for the configured
 circles, not a prediction of where mobs will walk. The map includes no separate
 circle for each mob. The full shared region and observed mobs fit its scale.
 
-The separate optional world boundary is a triangle ribbon in world coordinates,
-not an ImGui polyline. Seven lateral samples span its core and soft additive halo;
-each vertex re-samples ground height with a 0.035-unit surface offset. Width uses
-game units and perspective, independently of interface scale. Color transitions
-from mint through amber to red according to the estimated margin. Optional moving
-highlights use a bounded monotonic phase; both the pulse toggle and global animation
-preference can stop them. The halo blends into scene color; it does not create a
+The separate optional world boundary is a ground spell contour in world coordinates,
+not an ImGui polyline. Two fine rules enclose up to 128 repeating geometric glyphs;
+eight pointed accents mark the perimeter. The vector motifs are original procedural
+geometry; no game artwork is embedded or required. Seven lateral samples form the
+double rule and its restrained additive tint. Glyph strokes interpolate along the
+path, subdivide at most 16 times, and reject disconnected segments. Every stroke
+edge re-samples ground height with a 0.035-unit surface offset. Width uses game units
+and perspective, independently of interface scale. Color transitions from green
+through amber to red according to the estimated margin. Optional pulse gently changes
+the whole drawing's brightness together; both its toggle and global animation
+preference can stop it. The tint blends into scene color; it does not create a
 dynamic light source. World ID, dimensions and grid scale come from
 validated current-world fields. Only World.inc and defineWorld.h are decoded from
 the local resource index to select a sanitized world folder. Height tiles are
@@ -100,7 +104,7 @@ show World effect unavailable. Rendering preserves state blocks, explicit transf
 stream zero and its frequency. Alpha/depth contents and auxiliary render targets are
 not written. Device reset restores and reinstalls the same forwarding tables.
 
-The cached mesh is bounded to 73728 vertices and rebuilds only when geometry or width
+The cached mesh is bounded to 131040 vertices and rebuilds only when geometry or width
 changes. Normal disabled operation only forwards observed device calls behind a cheap
 feature guard; it does not sample terrain or draw a ribbon.
 
