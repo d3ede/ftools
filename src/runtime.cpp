@@ -20,6 +20,7 @@
 #include <memory>
 #include <chrono>
 #include <cstring>
+#include <unordered_map>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND,UINT,WPARAM,LPARAM);
 namespace ftools {
@@ -153,50 +154,43 @@ public:
         ui.checkpointError=!ui.farm.restore(checkpoint.record,phase,time);
         return !ui.checkpointError;
     }
-    UiState::ItemVisual* rememberItem(uint64_t id,const std::array<char,128>& name,std::string_view icon={}) {
-        if(!id) return nullptr;
-        size_t index=0;
-        while(index<ui.itemVisualCount && ui.itemVisuals[index].itemId!=id) ++index;
-        if(index==ui.itemVisualCount) {
-            if(index==ui.itemVisuals.size()) return nullptr;
-            ui.itemVisuals[index].itemId=id; ++ui.itemVisualCount;
-        }
-        auto& visual=ui.itemVisuals[index];
-        if(validLootName(name) && name[0]) {
-            if(!assetFilename(name.data())) visual.name=name;
-            else if(icon.empty()) icon=name.data();
-        }
-        if(!icon.empty()) if(auto* image=icons.item(icon)) visual.icon=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(image));
-        return &visual;
-    }
-    void itemMetadata(uint64_t id,const source::ItemMetadata& metadata) {
-        const auto* end=static_cast<const char*>(std::memchr(metadata.icon.data(),0,metadata.icon.size()));
-        auto* visual=rememberItem(id,metadata.name,end ? std::string_view(metadata.icon.data(),end-metadata.icon.data()) : std::string_view{});
-        if(visual) visual->described=metadata.icon[0]==0 || visual->icon!=0;
-    }
-    void savedItemMetadata() {
-        if(!live) return;
-        auto resolve=[&](const FarmLootItem& item) {
-            auto* visual=rememberItem(item.itemId,item.name);
-            if(visual && !visual->described) {
-                source::ItemMetadata metadata;
-                if(live->describe(item.itemId,metadata)) itemMetadata(item.itemId,metadata);
+    struct ItemDescription {
+        source::ItemMetadata metadata;
+        std::uint64_t lastUsed=0, retryAfter=0;
+        bool loaded=false;
+    };
+    std::unordered_map<uint64_t,ItemDescription> itemDescriptions;
+    std::uint64_t itemUse=0;
+    UiState::ItemVisual loadItemVisual(uint64_t id,std::string_view icon) {
+        UiState::ItemVisual visual;
+        if(icon.empty() && live) {
+            auto found=itemDescriptions.find(id);
+            if(found==itemDescriptions.end()) {
+                if(itemDescriptions.size()>=ItemCacheCapacity) {
+                    const auto oldest=std::min_element(itemDescriptions.begin(),itemDescriptions.end(),[](const auto& a,const auto& b) {
+                        return a.second.lastUsed<b.second.lastUsed;
+                    });
+                    itemDescriptions.erase(oldest);
+                }
+                found=itemDescriptions.try_emplace(id).first;
             }
-        };
-        const auto& total=ui.farm.totals();
-        for(uint32_t i=0;i<total.lootItems;++i) resolve(total.loot[i]);
-        if(ui.menu && ui.page==5) {
-            size_t records=0;
-            for(auto record=ui.history.rbegin();record!=ui.history.rend() && records<HistoryLimit;++record,++records)
-                for(uint32_t i=0;i<record->lootItems;++i) resolve(record->loot[i]);
+            auto& description=found->second;
+            description.lastUsed=++itemUse;
+            if(!description.loaded) {
+                const auto time=GetTickCount64();
+                if(time>=description.retryAfter) {
+                    description.loaded=live->describe(id,description.metadata);
+                    description.retryAfter=time+1000;
+                }
+            }
+            visual.name=description.metadata.name;
+            icon=description.metadata.icon.data();
         }
+        if(!icon.empty()) visual.icon=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.item(icon)));
+        return visual;
     }
     void feedChange(const LootChange& change) {
         if(change.kind!=LootChangeKind::Item) return;
-        if(change.kind==LootChangeKind::Item) {
-            const auto* end=static_cast<const char*>(std::memchr(change.icon.data(),0,change.icon.size()));
-            rememberItem(change.itemId,change.name,end ? std::string_view(change.icon.data(),end-change.icon.data()) : std::string_view{});
-        }
         ui.lootFeed.push(now(),change);
     }
     void clearFeed() { receiptFeed.reset(); ui.lootFeed.clear(); ui.lootMotion={}; ui.lastExperience={}; ui.lastPenya={}; ui.feedAvailable=false; ui.feedError=false; ui.liveCombat={}; ui.liveFields=0; ui.liveAvailable=false; ui.mobDamageKnown=false; }
@@ -247,7 +241,6 @@ public:
         combat.experience=0;combat.penya=0;combat.remainingExperience=-1;
         if(hits) combat.criticalHits=s.criticalHits; // unavailable crit classification must not reset DPS
         ui.liveCombat.observe(now(),combat); ui.liveCombat.update(now());
-        for(uint32_t i=0;i<input.lootItems;++i) rememberItem(input.loot[i].itemId,input.loot[i].name);
         if(notify) {
             receiptFeed.observe(input,[&](const LootChange& change) { feedChange(change); });
             ui.feedAvailable=(fields&FTOOLS_HAS_LOOT)!=0;
@@ -265,16 +258,6 @@ public:
         if(!force && lastSourcePoll>=0 && time-lastSourcePoll<1) return liveStatus==source::Status::Ok;
         lastSourcePoll=time;
         ui.touchesAvailable=live->readTouches(ui.touches);
-        if(ui.touchesAvailable) {
-            for(std::size_t i=0;i<ui.touches.itemCount;++i) {
-                const auto id=ui.touches.items[i].id;
-                auto* visual=rememberItem(id,{});
-                if(visual && !visual->described) {
-                    source::ItemMetadata metadata;
-                    if(live->describe(id,metadata)) itemMetadata(id,metadata);
-                }
-            }
-        }
         source::Sample sample;
         liveStatus=live->poll(sample);
         if(liveStatus!=source::Status::Ok) {
@@ -326,11 +309,6 @@ public:
         for(uint32_t i=0;i<data.lootCount;++i) {
             data.loot[i].itemId=sample.loot[i].itemId; data.loot[i].quantity=sample.loot[i].quantity;
             if(validLootName(sample.loot[i].name)) std::memcpy(data.loot[i].name,sample.loot[i].name.data(),128);
-            auto* visual=rememberItem(sample.loot[i].itemId,sample.loot[i].name);
-            if(visual && !visual->described) {
-                source::ItemMetadata metadata;
-                if(live->describe(sample.loot[i].itemId,metadata)) itemMetadata(sample.loot[i].itemId,metadata);
-            }
         }
         if(!validGameplay(&data) || !submit(base,&data,!sample.changesComplete,(sample.known&source::MoneySpent) ? &sample.penyaSpent : nullptr)) {
             FarmSample unknown; unknown.stats.remainingExperience=-1;
@@ -339,7 +317,6 @@ public:
             ui.liveAvailable=false; ui.mobDamageKnown=false;
             return false;
         }
-        savedItemMetadata();
         if(sample.changesComplete) {
             ui.feedAvailable=true;
             for(uint32_t i=0;i<std::min(sample.changeCount,static_cast<uint32_t>(sample.changes.size()));++i) {
@@ -359,8 +336,7 @@ public:
                 }
                 LootChange change; change.sequence=native.sequence; change.itemId=native.itemId;
                 change.amount=native.amount; change.gain=native.gain; change.name=native.metadata.name;
-                change.kind=native.kind==source::ChangeKind::Penya ? LootChangeKind::Penya : LootChangeKind::Item;
-                if(change.kind==LootChangeKind::Item) itemMetadata(change.itemId,native.metadata);
+                std::copy_n(native.metadata.icon.begin(),change.icon.size(),change.icon.begin());
                 feedChange(change);
             }
         }
@@ -375,6 +351,7 @@ public:
         if(!checkpointCharacter) if(const auto record=ui.farm.stop(now(),utcMs())) { appendHistory(ui.history,*record); saveFarmHistory(); }
         if(checkpointCharacter) { ui.farm=FarmSession{}; checkpointCharacter=0; checkpointLoaded=false; ui.statistics={}; }
         live.reset(); ui.farm.rebaseSource(); sourceGeneration=0; lastSourcePoll=-1; clearFeed();
+        itemDescriptions.clear();
         ui.touches={}; ui.touchesAvailable=false;
         auto next=std::make_unique<source::Reader>();
         liveStatus=next->connect(options.processId,(options.flags&FTOOLS_SOURCE_EVENTS) ? source::Mode::Events : source::Mode::ReadOnly);
@@ -390,6 +367,7 @@ public:
         if(!checkpointCharacter) if(const auto record=ui.farm.stop(now(),utcMs())) { appendHistory(ui.history,*record); saveFarmHistory(); }
         if(checkpointCharacter && saved) { ui.farm=FarmSession{}; checkpointCharacter=0; checkpointLoaded=false; ui.statistics={}; }
         live.reset(); ui.farm.rebaseSource(); ui.sourceAvailable=false; ui.sourceState=SourceState::None; clearFeed();
+        itemDescriptions.clear();
         ui.touches={}; ui.touchesAvailable=false;
     }
     HRESULT control(uint32_t command) {
@@ -518,9 +496,10 @@ public:
             terrainRoot=assetRoot;
             icons.load(device,assetRoot);
             ui.penyaIcon=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.penya));
-            ui.lootPenyaIcon=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.item("itm_GolGolSeed.dds")));
+            ui.lootPenyaIcon=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.lootPenya));
             ui.perinIcon=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.perin));
             ui.logo=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.logo));
+            ui.resolveItem=[this](uint64_t id,std::string_view icon) { return loadItemVisual(id,icon); };
         }
         subclassed=SetWindowSubclass(window,windowProc,reinterpret_cast<UINT_PTR>(this),reinterpret_cast<DWORD_PTR>(this))!=FALSE;
         return subclassed;
@@ -628,6 +607,7 @@ public:
         ImGui::GetIO().MouseDrawCursor=false;
         if(ui.menu) updater.menuOpened(settings.automaticUpdates,ui.preview,settings.language);
         updater.poll(ui.menu); ui.update=updater.status();
+        icons.beginFrame();
         drawUi(settings,ui,dt);
         if(ui.checkUpdates) { ui.checkUpdates=false; updater.check(); }
         if(ui.installUpdate || ui.rollbackUpdate) {

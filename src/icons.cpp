@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <shlwapi.h>
 #include <gdiplus.h>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -96,7 +97,10 @@ IDirect3DTexture9* embeddedLogo(IDirect3DDevice9* device) {
 }
 void Icons::load(IDirect3DDevice9* device,const std::filesystem::path& root) {
     device_=device; root_=root;
-    if(!root.empty()) penya=tga(device,root/L"Theme"/L"Default"/L"ButtMoney.tga");
+    if(!root.empty()) {
+        penya=tga(device,root/L"Theme"/L"Default"/L"ButtMoney.tga");
+        lootPenya=dds(device,root/L"Item"/L"itm_GolGolSeed.dds");
+    }
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR token=0;
     if(Gdiplus::GdiplusStartup(&token,&input,nullptr)==Gdiplus::Ok) {
@@ -109,17 +113,28 @@ IDirect3DTexture9* Icons::item(std::string_view filename) {
     if(!device_ || root_.empty() || !safeItemIcon(filename)) return nullptr;
     std::string key(filename);
     for(auto& c:key) if(c>='A' && c<='Z') c=static_cast<char>(c-'A'+'a');
-    const auto found=items_.find(key);
-    if(found!=items_.end() && found->second.image) return found->second.image;
+    auto found=items_.find(key);
+    if(found==items_.end()) {
+        if(items_.size()>=ItemCacheCapacity) {
+            const auto oldest=std::min_element(items_.begin(),items_.end(),[](const auto& a,const auto& b) {
+                return a.second.lastUsed<b.second.lastUsed;
+            });
+            if(oldest->second.lastUsed==frame_) return nullptr;
+            if(oldest->second.image) oldest->second.image->Release();
+            items_.erase(oldest);
+        }
+        found=items_.try_emplace(std::move(key)).first;
+    }
+    auto& entry=found->second;
+    entry.lastUsed=frame_;
+    if(entry.image) return entry.image;
     const auto time=GetTickCount64();
-    if(found!=items_.end() && time<found->second.retryAfter) return nullptr;
-    if(found==items_.end() && items_.size()>=ItemTextureCapacity) return nullptr;
-    auto& entry=items_[key];
+    if(time<entry.retryAfter) return nullptr;
     entry.retryAfter=time+1000;
     const auto path=root_/L"Item"/std::wstring(filename.begin(),filename.end());
     IDirect3DTexture9* result=nullptr;
-    if(key.ends_with(".dds")) result=dds(device_,path);
-    else if(key.ends_with(".tga")) result=tga(device_,path,true);
+    if(found->first.ends_with(".dds")) result=dds(device_,path);
+    else if(found->first.ends_with(".tga")) result=tga(device_,path,true);
     else {
         Gdiplus::GdiplusStartupInput input; ULONG_PTR token=0;
         if(Gdiplus::GdiplusStartup(&token,&input,nullptr)==Gdiplus::Ok) {
@@ -132,6 +147,7 @@ Icons::~Icons() {
     for(auto& [name,entry]:items_) if(entry.image) entry.image->Release();
     if(penya) penya->Release();
     if(perin) perin->Release();
+    if(lootPenya) lootPenya->Release();
     if(logo) logo->Release();
 }
 }

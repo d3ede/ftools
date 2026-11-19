@@ -7,11 +7,12 @@
 #include "auto_left.hpp"
 #include "updater.hpp"
 #include "calculator.hpp"
-#include "item_cache_limits.hpp"
 #include "leash_world.hpp"
 #include "terrain.hpp"
+#include "touch_statistics.hpp"
 #include <ftools/api.h>
 #include <array>
+#include <functional>
 #include <imgui.h>
 namespace ftools {
 enum class SourceState { None, Connected, Waiting, Unsupported, Error };
@@ -58,9 +59,8 @@ struct UiState {
     struct Gain { bool coins=false; double amount=0; float age=0; };
     std::array<Gain, 5> gains{};
     ImTextureID penyaIcon=0, perinIcon=0, lootPenyaIcon=0, logo=0;
-    struct ItemVisual { uint64_t itemId=0; std::array<char,128> name{}; ImTextureID icon=0; bool described=false; };
-    std::array<ItemVisual,ItemVisualCapacity> itemVisuals{};
-    size_t itemVisualCount=0;
+    struct ItemVisual { std::array<char,128> name{}; ImTextureID icon=0; };
+    std::function<ItemVisual(uint64_t,std::string_view)> resolveItem;
     LootFeed lootFeed;
     struct LootMotion { uint64_t token=0; float offset=0; };
     std::array<LootMotion,LootFeed::Capacity> lootMotion{};

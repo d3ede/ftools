@@ -520,12 +520,12 @@ void timerOverlay(Settings& s,UiState& u) {
         ImGui::End();ImGui::PopStyleVar(4);
     }
 }
-const UiState::ItemVisual* itemVisual(const UiState& u,uint64_t id) {
-    for(size_t i=0;i<u.itemVisualCount;++i) if(u.itemVisuals[i].itemId==id) return &u.itemVisuals[i];
-    return nullptr;
+UiState::ItemVisual itemVisual(const UiState& u,uint64_t id,const std::array<char,128>& fallback,std::string_view icon={}) {
+    if(icon.empty() && validLootName(fallback) && safeItemIcon(fallback.data())) icon=fallback.data();
+    return u.resolveItem ? u.resolveItem(id,icon) : UiState::ItemVisual{};
 }
-std::string itemName(const Settings& s,const UiState& u,uint64_t id,const std::array<char,128>& fallback) {
-    if(const auto* visual=itemVisual(u,id);visual && validLootName(visual->name) && visual->name[0] && !assetFilename(visual->name.data())) return visual->name.data();
+std::string itemName(const Settings& s,const UiState::ItemVisual& visual,uint64_t id,const std::array<char,128>& fallback) {
+    if(validLootName(visual.name) && visual.name[0] && !assetFilename(visual.name.data())) return visual.name.data();
     if(validLootName(fallback) && fallback[0] && !assetFilename(fallback.data())) return fallback.data();
     return std::string(T(s,Text::ItemUnknown))+std::to_string(id);
 }
@@ -637,9 +637,9 @@ void lootOverlay(Settings& s,UiState& u,float dt) {
         const float alpha=u.lootFeed.alpha(index,s.animations);
         const auto ink=change.gain ? IM_COL32(139,228,175,255) : IM_COL32(239,145,145,255);
         const bool coins=change.kind==LootChangeKind::Penya;
-        const auto name=coins ? std::string(T(s,Text::Coins)) : itemName(s,u,change.itemId,change.name);
-        const auto* visual=coins ? nullptr : itemVisual(u,change.itemId);
-        const auto icon=coins ? u.lootPenyaIcon : visual ? visual->icon : ImTextureID{};
+        const auto visual=coins ? UiState::ItemVisual{} : itemVisual(u,change.itemId,change.name,change.icon.data());
+        const auto name=coins ? std::string(T(s,Text::Coins)) : itemName(s,visual,change.itemId,change.name);
+        const auto icon=coins ? u.lootPenyaIcon : visual.icon;
         if(coins && icon) itemIcon(draw,{position.x+10*S,y+5*S},20*S,icon,alpha);
         else if(coins) lootCoinIcon(draw,{position.x+8*S,y+3*S},alpha,24*S);
         else itemIcon(draw,{position.x+8*S,y+3*S},24*S,icon,alpha);
@@ -714,9 +714,9 @@ void lootTable(const Settings& s,const UiState& u,uint32_t fields,const std::arr
         for(uint32_t i=0;i<std::min(count,static_cast<uint32_t>(items.size()));++i) {
             const auto& item=items[i];
             ImGui::TableNextRow(0,29*S); ImGui::TableNextColumn();
-            const auto name=itemName(s,u,item.itemId,item.name);
-            const auto* visual=itemVisual(u,item.itemId);
-            itemIcon(ImGui::GetWindowDrawList(),ImGui::GetCursorScreenPos(),24*S,visual ? visual->icon : ImTextureID{});
+            const auto visual=ImGui::IsRectVisible({24*S,24*S}) ? itemVisual(u,item.itemId,item.name) : UiState::ItemVisual{};
+            const auto name=itemName(s,visual,item.itemId,item.name);
+            itemIcon(ImGui::GetWindowDrawList(),ImGui::GetCursorScreenPos(),24*S,visual.icon);
             ImGui::Dummy({24*S,24*S}); ImGui::SameLine(0,7*S);
             ImGui::TextWrapped("%s",name.c_str());
             const auto id="#"+std::to_string(item.itemId); hint(id.c_str());
@@ -815,8 +815,8 @@ void touchPage(const Settings& s,const UiState& u) {
             const auto p=ImGui::GetCursorScreenPos();
             auto* draw=ImGui::GetWindowDrawList();
             draw->AddRectFilled({p.x,p.y+4*S},{p.x+41*S,p.y+tileHeight*S},color(Border,.30f),5*S);
-            const auto* visual=itemVisual(u,item.id);
-            itemIcon(draw,{p.x+4*S,p.y+7*S},33*S,visual ? visual->icon : ImTextureID{});
+            const auto visual=ImGui::IsRectVisible({tileWidth*S,tileHeight*S}) ? itemVisual(u,item.id,{}) : UiState::ItemVisual{};
+            itemIcon(draw,{p.x+4*S,p.y+7*S},33*S,visual.icon);
             const auto count=grouped(item.count);
             auto* font=ImGui::GetFont();
             const float measured=font->CalcTextSizeA(12*S,FLT_MAX,0,count.c_str()).x;
@@ -826,7 +826,7 @@ void touchPage(const Settings& s,const UiState& u) {
             draw->AddRectFilled({left,p.y},{left+width,p.y+17*S},color(IM_COL32(38,66,53,255)),5*S);
             draw->AddText(font,size,{left+5*S,p.y+(17*S-size)*.5f},color(Mint),count.c_str());
             ImGui::InvisibleButton("touch-item",{tileWidth*S,tileHeight*S});
-            const auto tooltip=itemName(s,u,item.id,{})+" · "+count;
+            const auto tooltip=itemName(s,visual,item.id,{})+" · "+count;
             hint(tooltip.c_str());
             ImGui::PopID();
         }

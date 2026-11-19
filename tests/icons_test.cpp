@@ -27,16 +27,24 @@ int main(int argc,char** argv){
     auto* api=Direct3DCreate9(D3D_SDK_VERSION);assert(api);IDirect3DDevice9* device=nullptr;D3DPRESENT_PARAMETERS pp{};pp.Windowed=TRUE;pp.SwapEffect=D3DSWAPEFFECT_DISCARD;pp.hDeviceWindow=window;
     assert(SUCCEEDED(api->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,window,D3DCREATE_SOFTWARE_VERTEXPROCESSING,&pp,&device)));
     {
+        writeIcon(root/"Item"/"itm_GolGolSeed.dds");
         ftools::Icons icons;icons.load(device,root);
-        writeIcon(root/"Item"/"currency.dds");verify(icons.item("currency.dds"));
+        verify(icons.lootPenya);
         assert(!icons.item("retry.dds"));writeIcon(retry);assert(!icons.item("retry.dds"));
         Sleep(1100);auto* retried=icons.item("retry.dds");verify(retried);assert(icons.item("RETRY.DDS")==retried);
-        for(std::size_t i=1;i<ftools::ItemVisualCapacity;i++){
+        for(std::size_t i=1;i<ftools::ItemCacheCapacity;i++){
             const auto name="item-"+std::to_string(i)+".dds";writeIcon(root/"Item"/name);auto* image=icons.item(name);verify(image);assert(icons.item(name)==image);
         }
-        // Retained raw texture handles must stay valid after passing 128 items.
-        verify(retried);assert(!icons.item("../retry.dds"));assert(!icons.item("overflow.dds"));
+        writeIcon(root/"Item"/"new-loot.dds");
+        assert(!icons.item("new-loot.dds")); // This frame still owns every image.
+        verify(retried);
+        icons.beginFrame();
+        assert(icons.item("retry.dds")==retried);
+        verify(icons.item("new-loot.dds"));
+        verify(retried);
+        verify(icons.lootPenya);
+        assert(!icons.item("../retry.dds"));
     }
     device->Release();api->Release();DestroyWindow(window);UnregisterClassW(cls.lpszClassName,cls.hInstance);
-    std::cout<<"All "<<ftools::ItemVisualCapacity<<" item textures plus currency, native pixel uploads, retained handles, case reuse, bounded retries and invalid paths passed\n";
+    std::cout<<"Bounded item texture recycling, frame-safe handles, separate currency, native pixel uploads, case reuse, retries and invalid paths passed\n";
 }

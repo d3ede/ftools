@@ -1,6 +1,7 @@
 #include "ui.hpp"
 #include <imgui_internal.h>
 #include <cassert>
+#include <cstring>
 #include <iostream>
 #include <string_view>
 using namespace ftools;
@@ -62,6 +63,11 @@ int main() {
     io.BackendFlags|=ImGuiBackendFlags_RendererHasTextures; io.Fonts->AddFontDefault();
     Settings settings; settings.animations=false;
     UiState state;
+    state.resolveItem=[](uint64_t id,std::string_view icon) {
+        if(id!=42) return UiState::ItemVisual{};
+        assert(icon=="test.dds");
+        return UiState::ItemVisual{{},2};
+    };
     auto frame=[&] {
         ImGui::NewFrame(); drawUi(settings,state,1.f/60); ImGui::Render();
         for(auto* texture:ImGui::GetPlatformIO().Textures) {
@@ -71,9 +77,15 @@ int main() {
         }
     };
     LootChange change; change.itemId=42; change.amount=1; change.sequence=1;
+    std::strcpy(change.icon.data(),"test.dds");
     assert(state.lootFeed.push(0,change));
     change.sequence=2; change.gain=false; assert(state.lootFeed.push(1,change));
     state.lootFeed.advance(2); frame(); frame();
+    const auto* loot=ImGui::FindWindowByName("###loot-overlay");assert(loot);
+    const auto hasIcon=std::any_of(loot->DrawList->CmdBuffer.begin(),loot->DrawList->CmdBuffer.end(),[](const ImDrawCmd& draw) {
+        return draw.GetTexID()==2 && draw.ElemCount!=0;
+    });
+    assert(hasIcon);
     const auto bottom=state.overlays[2].max.y;
     assert(std::abs(bottom-(io.DisplaySize.y-8))<.01f);
     assert(std::abs(state.overlays[2].max.x-(io.DisplaySize.x-32))<.01f);

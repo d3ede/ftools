@@ -27,6 +27,7 @@ int main() {
     assert(feed.push(1,gain)); assert(!feed[2].change.name[0] && !feed[2].change.icon[0]);
     std::strcpy(gain.name.data(),"Itm_SEASQUEENMASK01.dds");
     gain.sequence=5; assert(feed.push(2,gain)); assert(!feed[3].change.name[0]);
+    assert(std::string_view(feed[3].change.icon.data())=="Itm_SEASQUEENMASK01.dds");
     assert(!safeItemIcon("a/../item.dds") && !safeItemIcon("C:\\item.dds"));
     assert(!safeItemIcon("item.exe") && safeItemIcon("Itm_SEASQUEENMASK01.DDS"));
     gain.sequence=6; gain.amount=0; assert(!feed.push(3,gain));

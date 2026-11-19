@@ -55,7 +55,11 @@ public:
         if(!validLootName(clean.name)) clean.name={};
         const auto* end=static_cast<const char*>(std::memchr(clean.icon.data(),0,clean.icon.size()));
         if(!end || !safeItemIcon(std::string_view(clean.icon.data(),end-clean.icon.data()))) clean.icon={};
-        if(assetFilename(clean.name.data())) clean.name={};
+        if(assetFilename(clean.name.data())) {
+            if(!clean.icon[0] && safeItemIcon(clean.name.data()))
+                std::memcpy(clean.icon.data(),clean.name.data(),std::strlen(clean.name.data())+1);
+            clean.name={};
+        }
         if(change.sequence) sequence_=change.sequence;
         if(count_) {
             auto& last=entries_[count_-1];
