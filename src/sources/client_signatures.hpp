@@ -28,6 +28,11 @@ inline constexpr std::string_view experience =
     "55 8B EC 83 E4 F8 8B 55 0C 83 EC 0C 8B 4A 0C 53 56 8B 72 08 57 8D 46 08 3B C1";
 inline constexpr std::string_view itemUpdate =
     "55 8B EC 83 EC 14 53 56 8B 75 0C 57 8B 46 08 8B 4E 0C 40 3B C1 8B F9 0F 46 F8 89 7E 08";
+inline constexpr std::string_view randomOptionUpdate =
+    "55 8B EC 83 E4 F8 83 EC 0C 53 56 8B 75 0C 57 8B 4E 08 8B 46 0C 8D 51 01 3B D0 77 04 8A 39";
+inline constexpr std::string_view randomOptionWrite =
+    "0F B6 C7 3B 81 28 0A 00 00 73 44 69 C0 C8 00 00 00 03 81 2C 0A 00 00 83 78 08 00 74 32 "
+    "85 C0 74 2E 80 FB 0A 75 10 8B 4C 24 0C 89 B8 80 00 00 00 89 88 84 00 00 00";
 inline constexpr std::string_view player =
     "A1 ?? ?? ?? ?? 05 20 03 00 00 50 E8 ?? ?? ?? ?? A1 ?? ?? ?? ?? 8B 8F 8C 10 00 00 05 D8 11 00 00";
 inline constexpr std::string_view xp =

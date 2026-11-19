@@ -38,5 +38,5 @@ int main(int argc,char** argv){
         verify(retried);assert(!icons.item("../retry.dds"));assert(!icons.item("overflow.dds"));
     }
     device->Release();api->Release();DestroyWindow(window);UnregisterClassW(cls.lpszClassName,cls.hInstance);
-    std::cout<<"All 256 item textures plus currency, native pixel uploads, retained handles, case reuse, bounded retries and invalid paths passed\n";
+    std::cout<<"All "<<ftools::ItemVisualCapacity<<" item textures plus currency, native pixel uploads, retained handles, case reuse, bounded retries and invalid paths passed\n";
 }

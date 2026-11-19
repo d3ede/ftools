@@ -114,7 +114,9 @@ top-center placement controls, manual collapse-follow baseline preservation and
 default main-panel size restoration;
 active checkpoint recovery with fresh baselines; wallet expense pause/rebase/overflow
 and v1–v3 history/v1 checkpoint migration; and loader forwarding/unsupported-host
-isolation. A separate offscreen import-time host checks readiness retries without
+isolation. Touches checks cover the optional random-option binding, repeat rolls,
+removal, costume classification, attack-speed units, character changes and
+collection when the farm event stream reports an error. A separate offscreen import-time host checks readiness retries without
 detaching; synthetic samples reject login/character-only states before a world HUD
 exists. New native XP/quantity/wallet events require
 live verification beyond these synthetic checks. Item images are read from the

@@ -65,6 +65,8 @@ struct UiState {
     struct LootMotion { uint64_t token=0; float offset=0; };
     std::array<LootMotion,LootFeed::Capacity> lootMotion{};
     bool feedAvailable=false, feedError=false;
+    TouchStatistics touches;
+    bool touchesAvailable=false;
     struct ExperienceDelta { uint64_t amount=0; double percent=0; bool gain=true,percentKnown=false,available=false; } lastExperience;
     struct PenyaDelta { uint64_t amount=0; bool available=false,gain=true; } lastPenya;
     bool farmDetails=false;

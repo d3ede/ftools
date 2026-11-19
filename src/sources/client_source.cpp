@@ -192,6 +192,9 @@ Status Reader::connect(std::uint32_t pid, Mode mode) {
         impl_ = std::move(next); return Status::Ok;
     } catch(...) { return Status::ReadError; }
 }
+bool Reader::readTouches(TouchStatistics& output) const noexcept {
+    return impl_ && impl_->tapping && readEventTouches(output);
+}
 Status Reader::poll(Sample& output) {
     if(!impl_) return Status::Waiting;
     DWORD exitCode = 0;

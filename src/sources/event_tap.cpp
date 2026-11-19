@@ -22,6 +22,9 @@ struct Record {
     Change xp{};
 };
 SRWLOCK queueLock = SRWLOCK_INIT;
+SRWLOCK touchLock = SRWLOCK_INIT;
+TouchStatistics touchStatistics;
+std::uint32_t touchCharacter=0;
 std::array<Record, Capacity> queue{};
 std::size_t queued = 0;
 Status queueStatus = Status::Ok;
@@ -40,6 +43,7 @@ using Deserialize = void (__thiscall*)(void*, void*);
 Handler originalHit = nullptr, originalDeath = nullptr, originalReceipt = nullptr;
 Handler originalStat = nullptr;
 Handler originalQuantity=nullptr,originalExperience=nullptr,originalItemUpdate=nullptr;
+Handler originalRandomOption=nullptr;
 Deserialize originalDeserialize = nullptr;
 using Notification = void (__thiscall*)(void*,const char*,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t);
 using FloatingText = void (__stdcall*)(const char*,std::uint32_t,std::uint32_t);
@@ -47,7 +51,8 @@ using CenterText = void (__stdcall*)(const char*,std::uint32_t,std::uint32_t,std
 Notification originalNotification=nullptr;
 CenterText originalCenterText=nullptr;
 FloatingText originalFloatingText=nullptr;
-std::array<void*,ClientHandlerCount+3> targets{};
+constexpr std::size_t RequiredTargets=ClientHandlerCount+3;
+std::array<void*,RequiredTargets+1> targets{};
 struct ScopedFlag {
     bool& flag; bool previous;
     ScopedFlag(bool& target,bool value) : flag(target),previous(target) {flag=value;}
@@ -275,6 +280,38 @@ void __fastcall itemUpdateHook(void* self,void*,std::uint32_t receiver,void* arc
     }
     SetLastError(afterError);
 }
+void __fastcall randomOptionHook(void* self,void*,std::uint32_t receiver,void* archive) {
+    const auto beforeError=GetLastError();
+    const LocalMemory memory;
+    std::array<std::byte,10> packet{};
+    RandomOptionUpdate update;
+    TouchTarget before;
+    std::uint32_t pointer=0,id=0,character=0;
+    const bool capture=enabled.load(std::memory_order_acquire) && payload(archive,packet.data(),packet.size()) &&
+        decodeRandomOptionUpdate(packet,update) && player(pointer,id,character) && id==receiver &&
+        readTouchTarget(memory,clientLayout,pointer,character,update.slot,before);
+    SetLastError(beforeError);
+    originalRandomOption(self,receiver,archive);
+    const auto afterError=GetLastError();
+    TouchTarget after;
+    TouchRoll roll;
+    if(capture && player(pointer,id,character) && id==receiver &&
+       readTouchTarget(memory,clientLayout,pointer,character,update.slot,after) && before==after &&
+       confirmedTouch(memory,clientLayout,after,update.option,roll)) {
+        // Each accepted update is one roll, even if its result equals the previous roll.
+        AcquireSRWLockExclusive(&touchLock);
+        if(enabled.load(std::memory_order_relaxed)) {
+            if(touchCharacter!=character && player(pointer,id,character) && id==receiver && pointer==after.player &&
+               character==after.character) {
+                touchCharacter=character;
+                touchStatistics={};
+            }
+            if(touchCharacter==after.character) touchStatistics.record(after.itemId,roll);
+        }
+        ReleaseSRWLockExclusive(&touchLock);
+    }
+    SetLastError(afterError);
+}
 void __fastcall experienceHook(void* self,void*,std::uint32_t receiver,void* archive) {
     const auto beforeError=GetLastError();
     std::uint32_t pointer=0,id=0,character=0;
@@ -310,7 +347,8 @@ bool cleanup() noexcept {
 }
 }
 bool startEventTap(const ClientLayout& layout) noexcept {
-    if(enabled.load() || parked || (initialized && (clientLayout != layout || created != targets.size()))) return false;
+    const auto targetCount=RequiredTargets+(layout.randomOptionUpdate!=0);
+    if(enabled.load() || parked || (initialized && (clientLayout != layout || created != targetCount))) return false;
     if(!initialized) {
         clientLayout = layout; // Immutable once native callbacks can read the binding.
         if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
@@ -322,24 +360,40 @@ bool startEventTap(const ClientLayout& layout) noexcept {
         targets[ClientHandlerCount]=reinterpret_cast<void*>(clientLayout.notification);
         targets[ClientHandlerCount+1]=reinterpret_cast<void*>(clientLayout.centerText);
         targets[ClientHandlerCount+2]=reinterpret_cast<void*>(clientLayout.floatingText);
-        const std::array<void*,ClientHandlerCount+3> detours{reinterpret_cast<void*>(&hitHook), reinterpret_cast<void*>(&deathHook),
+        targets[RequiredTargets]=reinterpret_cast<void*>(clientLayout.randomOptionUpdate);
+        const std::array<void*,RequiredTargets+1> detours{reinterpret_cast<void*>(&hitHook), reinterpret_cast<void*>(&deathHook),
             reinterpret_cast<void*>(&receiptHook), reinterpret_cast<void*>(&deserializeHook), reinterpret_cast<void*>(&statHook),
             reinterpret_cast<void*>(&quantityHook),reinterpret_cast<void*>(&experienceHook),reinterpret_cast<void*>(&itemUpdateHook),
-            reinterpret_cast<void*>(&notificationHook),reinterpret_cast<void*>(&centerTextHook),reinterpret_cast<void*>(&floatingTextHook)};
-        const std::array<void**,ClientHandlerCount+3> originals{reinterpret_cast<void**>(&originalHit), reinterpret_cast<void**>(&originalDeath),
+            reinterpret_cast<void*>(&notificationHook),reinterpret_cast<void*>(&centerTextHook),reinterpret_cast<void*>(&floatingTextHook),
+            reinterpret_cast<void*>(&randomOptionHook)};
+        const std::array<void**,RequiredTargets+1> originals{reinterpret_cast<void**>(&originalHit), reinterpret_cast<void**>(&originalDeath),
             reinterpret_cast<void**>(&originalReceipt), reinterpret_cast<void**>(&originalDeserialize), reinterpret_cast<void**>(&originalStat),
             reinterpret_cast<void**>(&originalQuantity),reinterpret_cast<void**>(&originalExperience),reinterpret_cast<void**>(&originalItemUpdate),
-            reinterpret_cast<void**>(&originalNotification),reinterpret_cast<void**>(&originalCenterText),reinterpret_cast<void**>(&originalFloatingText)};
-        for(std::size_t i = 0; i < targets.size(); ++i) {
+            reinterpret_cast<void**>(&originalNotification),reinterpret_cast<void**>(&originalCenterText),reinterpret_cast<void**>(&originalFloatingText),
+            reinterpret_cast<void**>(&originalRandomOption)};
+        for(std::size_t i = 0; i < targetCount; ++i) {
             if(MH_CreateHook(targets[i], detours[i], originals[i]) != MH_OK) { cleanup(); return false; }
             ++created;
         }
     }
-    for(auto target : targets) if(MH_QueueEnableHook(target) != MH_OK) { cleanup(); return false; }
+    for(std::size_t i=0;i<created;++i) if(MH_QueueEnableHook(targets[i]) != MH_OK) { cleanup(); return false; }
     AcquireSRWLockExclusive(&queueLock); queued = 0; queueStatus = Status::Ok; totalsOwner = 0; ReleaseSRWLockExclusive(&queueLock);
+    AcquireSRWLockExclusive(&touchLock); touchCharacter=0; touchStatistics={}; ReleaseSRWLockExclusive(&touchLock);
     enabled.store(true, std::memory_order_release);
     if(MH_ApplyQueued() != MH_OK) { cleanup(); return false; }
     return true;
+}
+bool readEventTouches(TouchStatistics& output) noexcept {
+    if(!enabled.load(std::memory_order_acquire) || !clientLayout.randomOptionUpdate) return false;
+    AcquireSRWLockExclusive(&touchLock);
+    std::uint32_t pointer=0,id=0,character=0;
+    const bool ready=player(pointer,id,character);
+    if(ready) {
+        if(touchCharacter!=character) { touchCharacter=character; touchStatistics={}; }
+        output=touchStatistics;
+    }
+    ReleaseSRWLockExclusive(&touchLock);
+    return ready;
 }
 void setLootNotificationsHidden(bool hidden) noexcept {hideLootNotifications.store(hidden,std::memory_order_relaxed);}
 void setLeashCapture(bool active) noexcept {

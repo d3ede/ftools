@@ -117,6 +117,21 @@ void discovery() {
         f.accept();f.memory.put(at+92,f.expected.worldProjection+17);
         f.expected.worldView=f.expected.worldProjection=f.expected.worldViewport=0;f.accept();
     }
+    for(auto base:{0x400000u,0x17000000u}) {
+        Fixture f{base};
+        const auto at=base+0x4800;
+        f.memory.pattern(at,signatures::randomOptionUpdate);
+        f.memory.pattern(at+0x5e,"B9 ?? ?? ?? ?? 8D 44 24 10 89 56 08 50 FF 75 08 E8 ?? ?? ?? ??");
+        f.memory.put(at+0x5f,f.expected.objects);
+        f.memory.call(at+0x6e,f.expected.lookup);
+        f.memory.pattern(at+0x91,signatures::randomOptionWrite);
+        f.memory.pattern(at+0xe6,"C2 08 00");
+        f.expected.randomOptionUpdate=at;
+        f.accept();
+        f.memory.call(at+0x6e,f.expected.lookup+1);
+        f.expected.randomOptionUpdate=0;
+        f.accept();
+    }
     auto resources=Fixture{};resources.memory.image.resize(0x16000);
     resources.expected.size=0x16000;resources.memory.put(resources.memory.base+0x80+offsetof(IMAGE_NT_HEADERS32,OptionalHeader)+offsetof(IMAGE_OPTIONAL_HEADER32,SizeOfImage),std::uint32_t{0x16000});
     resources.memory.put(resources.memory.base+0x80+offsetof(IMAGE_NT_HEADERS32,FileHeader)+offsetof(IMAGE_FILE_HEADER,TimeDateStamp),std::uint32_t{123456});
@@ -171,7 +186,7 @@ void file(const char* path) {
     }
     ClientLayout layout;assert(discoverClientLayout(memory,memory.base,layout));
     assert(layout.worldView && layout.worldProjection && layout.worldViewport);
-    std::cout<<"Local client layout verified: handlers="<<layout.handlers.size()<<", player=0x"<<std::hex<<layout.player<<", XP=0x"<<layout.experience<<", windows=0x"<<layout.windows<<", world view=0x"<<layout.worldView<<std::dec<<"\n";
+    std::cout<<"Local client layout verified: handlers="<<layout.handlers.size()<<", player=0x"<<std::hex<<layout.player<<", XP=0x"<<layout.experience<<", windows=0x"<<layout.windows<<", world view=0x"<<layout.worldView<<", random option update=0x"<<layout.randomOptionUpdate<<std::dec<<"\n";
 }
 }
 int main(int argc,char** argv) {

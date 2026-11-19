@@ -264,6 +264,17 @@ public:
         const double time=now();
         if(!force && lastSourcePoll>=0 && time-lastSourcePoll<1) return liveStatus==source::Status::Ok;
         lastSourcePoll=time;
+        ui.touchesAvailable=live->readTouches(ui.touches);
+        if(ui.touchesAvailable) {
+            for(std::size_t i=0;i<ui.touches.itemCount;++i) {
+                const auto id=ui.touches.items[i].id;
+                auto* visual=rememberItem(id,{});
+                if(visual && !visual->described) {
+                    source::ItemMetadata metadata;
+                    if(live->describe(id,metadata)) itemMetadata(id,metadata);
+                }
+            }
+        }
         source::Sample sample;
         liveStatus=live->poll(sample);
         if(liveStatus!=source::Status::Ok) {
@@ -364,6 +375,7 @@ public:
         if(!checkpointCharacter) if(const auto record=ui.farm.stop(now(),utcMs())) { appendHistory(ui.history,*record); saveFarmHistory(); }
         if(checkpointCharacter) { ui.farm=FarmSession{}; checkpointCharacter=0; checkpointLoaded=false; ui.statistics={}; }
         live.reset(); ui.farm.rebaseSource(); sourceGeneration=0; lastSourcePoll=-1; clearFeed();
+        ui.touches={}; ui.touchesAvailable=false;
         auto next=std::make_unique<source::Reader>();
         liveStatus=next->connect(options.processId,(options.flags&FTOOLS_SOURCE_EVENTS) ? source::Mode::Events : source::Mode::ReadOnly);
         if(liveStatus!=source::Status::Ok) {
@@ -378,6 +390,7 @@ public:
         if(!checkpointCharacter) if(const auto record=ui.farm.stop(now(),utcMs())) { appendHistory(ui.history,*record); saveFarmHistory(); }
         if(checkpointCharacter && saved) { ui.farm=FarmSession{}; checkpointCharacter=0; checkpointLoaded=false; ui.statistics={}; }
         live.reset(); ui.farm.rebaseSource(); ui.sourceAvailable=false; ui.sourceState=SourceState::None; clearFeed();
+        ui.touches={}; ui.touchesAvailable=false;
     }
     HRESULT control(uint32_t command) {
         if(live && !pollLive(true) && (command==FTOOLS_SESSION_START || command==FTOOLS_SESSION_RESUME)) return S_FALSE;

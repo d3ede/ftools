@@ -4,6 +4,7 @@
 #include <memory>
 #include "leash.hpp"
 #include "leash_world.hpp"
+#include "touch_statistics.hpp"
 
 namespace ftools::source {
 enum Known : std::uint64_t {
@@ -70,6 +71,7 @@ public:
     Status connect(std::uint32_t pid, Mode mode = Mode::ReadOnly);
     Status poll(Sample& output);
     bool describe(std::uint64_t itemId,ItemMetadata& output) const;
+    bool readTouches(TouchStatistics& output) const noexcept;
     void disconnect();
     void hideLootNotifications(bool hidden) noexcept;
     bool pollLeash(LeashFrame& output,const LeashOptions& options,bool clear=false);

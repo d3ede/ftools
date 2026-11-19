@@ -31,6 +31,17 @@ struct InventorySlot {
 bool decodeMainInventoryUpdate(std::span<const std::byte>,std::uint32_t& slot) noexcept;
 bool readMainInventorySlot(const Memory&,const ClientLayout& layout,std::uint32_t slot,InventorySlot&) noexcept;
 bool confirmedInventoryChange(const InventorySlot& before,const InventorySlot& after,Change&) noexcept;
+struct TouchTarget {
+    std::uint32_t player=0,character=0,record=0,itemId=0;
+    bool operator==(const TouchTarget&) const = default;
+};
+struct RandomOptionUpdate {
+    std::uint8_t slot=0;
+    std::uint64_t option=0;
+};
+bool decodeRandomOptionUpdate(std::span<const std::byte>,RandomOptionUpdate&) noexcept;
+bool readTouchTarget(const Memory&,const ClientLayout&,std::uint32_t player,std::uint32_t character,std::uint8_t slot,TouchTarget&) noexcept;
+bool confirmedTouch(const Memory&,const ClientLayout&,const TouchTarget&,std::uint64_t option,TouchRoll&) noexcept;
 class ProgressTracker {
 public:
     Status observe(const Memory& memory, const ClientLayout& layout, const RawSample& raw, Sample& output) noexcept;

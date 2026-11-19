@@ -30,7 +30,8 @@ are never used. Closing/pausing that window makes those fields unknown.
 `FTOOLS_SOURCE_EVENTS` works only inside the current verified client. MinHook
 installs eight temporary function hooks: hit, death, inventory receipt, item
 deserialization, currency update, main-inventory quantity update, XP update and
-item-attribute update.
+item-attribute update. A separately validated random-option update binding
+enables Goddess Touch statistics on supported clients.
 Original arguments, archive positions and return behavior are forwarded unchanged. There is no packet interception, input
 automation, OCR, anti-cheat bypass or write to game files. Native code patches
 are restored on disconnect. This is not read-only memory access.
@@ -77,6 +78,17 @@ events are never inferred from a cumulative source counter resetting.
 The visible loot feed contains items only. The latest confirmed XP change is
 shown in the farm widget independently of session start; currency remains in
 the farm totals and hourly forecast. XP notifications are not mixed into loot.
+
+Touches use the event-mode client's authoritative 64-bit random-option update.
+The observer confirms that the update applies to the same local character and
+item record, checks the costume blessing category and validates the single
+rolled property and value. Each matching update counts once, including
+consecutive identical rolls. Removal and initial item deserialization do not
+count. The summary is collected independently of the farm event queue, starts
+fresh on reconnect or character change, and groups up to 128 item types by ID.
+All observed rolls still contribute to property counts and their denominator if
+the icon list reaches capacity. The [Homesickness equipment guide](https://hflyff.ru/guide/upgrade)
+describes the eligible items and property values.
 
 Optional native window rectangles identify the status panel, buffs, chat and
 taskbar within a validated viewport. Their available left-hand region is passed

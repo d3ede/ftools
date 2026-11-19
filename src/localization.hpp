@@ -37,7 +37,11 @@ enum class Text {
     LeashTracking, LeashRemaining, LeashLimiting, LeashWaiting, LeashUnavailable, LeashIncomplete, LeashOutside,
     LeashClear, LeashReset, LeashMapHint, LeashUnits, LeashPursuit, LeashDisplay, LeashCustomize, LeashAutoRight, LeashWorld, LeashWorldHint, LeashFollowHits, LeashFollowHint, LeashProjectionMissing,
     LeashTerrainMissing,LeashUnknownAnchors,LeashUnknownHint,LeashForgetReturning,LeashForgetReturningHint,LeashNoArea,LeashGroundGaps,
-    LeashSurfaceWidth,LeashSurfaceGlow,LeashSurfacePulse,LeashSurfaceMissing, Count
+    LeashSurfaceWidth,LeashSurfaceGlow,LeashSurfacePulse,LeashSurfaceMissing,
+    Touches, NoTouches, TouchesUnavailable, TouchItemLimit, TouchTotal, TouchProperty, TouchCount, TouchShare,
+    TouchShareHint, TouchStrength, TouchDexterity, TouchIntelligence, TouchStamina, TouchCriticalChance,
+    TouchCriticalDamage, TouchSpeed, TouchAttackSpeed, TouchMonsterDamage, TouchAttack, TouchHealth,
+    TouchMaxMana, TouchCastSpeed, TouchFocus, TouchMana, Count
 };
 struct Translation { const char* en; const char* ru; };
 inline constexpr auto Catalog = std::to_array<Translation>({
@@ -243,7 +247,18 @@ inline constexpr auto Catalog = std::to_array<Translation>({
      "Убирать моба после устойчивого движения от вас к центру, без недавних атак по вам и игровой цели погони. Это осторожная оценка движения, а не серверный флаг возврата; отключите при ложном удалении целей."},
     {"No shared area", "Нет общей области"}, {"Ground gaps", "Разрывы рельефа"},
     {"Boundary width", "Толщина границы"}, {"Glow", "Свечение"}, {"Pulse", "Пульсация"},
-    {"World effect unavailable", "Эффект сцены недоступен"}
+    {"World effect unavailable", "Эффект сцены недоступен"},
+    {"Touches", "Касания"}, {"No touches yet", "Касаний пока нет"},
+    {"Touch tracking unavailable", "Подсчёт касаний недоступен"},
+    {"Item list limit reached", "Достигнут лимит списка предметов"},
+    {"Total: %s", "Всего: %s"}, {"Property", "Свойство"}, {"Rolls", "Раз"}, {"Share", "Доля"},
+    {"Share of all recorded touches", "Доля от всех учтённых касаний"},
+    {"STR", "СИЛ"}, {"DEX", "ЛВК"}, {"INT", "ИНТ"}, {"STA", "ВНС"},
+    {"Critical chance", "Вероятность КРИТ"}, {"Critical damage", "Сила КРИТ"},
+    {"Speed", "Скорость"}, {"Attack speed", "Скорость атаки"},
+    {"Damage dealt to monsters", "Наносимый монстрам урон"}, {"ATK", "АТК"},
+    {"HP", "ОЗ"}, {"Max MP", "Запас ОМ"}, {"Casting speed", "Скорость заклинаний"},
+    {"FP", "ОЭ"}, {"MP", "ОМ"}
 });
 static_assert(Catalog.size() == static_cast<size_t>(Text::Count));
 inline const char* tr(Language language, Text text) {

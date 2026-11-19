@@ -183,6 +183,11 @@ bool discoverClientLayout(const Memory& memory, std::uint32_t base, ClientLayout
        !image.code(result.notification+0x530,"C2 14 00") || !image.code(result.centerText+0x25a,"C2 10 00")) return false;
     result.receiptNotificationReturn=result.handlers[2]+0x41a;
     result.moneyNotificationReturn=money+0x490;
+    if(const auto update=image.find(signatures::randomOptionUpdate);
+       update && image.code(update+0x5e,"B9 ?? ?? ?? ?? 8D 44 24 10 89 56 08 50 FF 75 08 E8 ?? ?? ?? ??") &&
+       image.value(update+0x5f)==result.objects && image.call(update+0x6e)==result.lookup &&
+       image.code(update+0x91,signatures::randomOptionWrite) && image.code(update+0xe6,"C2 08 00"))
+        result.randomOptionUpdate=update;
     if(const auto snapshot=image.find(signatures::worldSnapshot)) {
         const auto view=image.value(snapshot+21),projection=image.value(snapshot+78),viewport=image.value(snapshot+14);
         bool coherent=image.data(view,64) && image.data(projection,64) && image.data(viewport,24) &&

@@ -80,6 +80,17 @@ NOINLINE void __thiscall money(void* p,unsigned value,void* archive) {record(p,v
 NOINLINE void __thiscall quantity(void* p,unsigned value,void* archive) {record(p,value,archive,5);}
 NOINLINE void __thiscall experience(void* p,unsigned value,void* archive) {record(p,value,archive,6);}
 NOINLINE void __thiscall itemUpdate(void* p,unsigned value,void* archive) {record(p,value,archive,7);}
+std::array<std::byte,0xc8> touchedItem{};
+NOINLINE void __thiscall randomOption(void* p,unsigned value,void* archive) {
+    assert(GetLastError()==4321);
+    record(p,value,archive,8);
+    const auto* range=static_cast<std::uintptr_t*>(archive);
+    if(value==19 && range && range[3]-range[2]>=10) {
+        const auto* update=reinterpret_cast<const std::byte*>(range[2]);
+        if(update[0]==std::byte{0} && update[1]==std::byte{10}) std::memcpy(touchedItem.data()+0x80,update+2,8);
+    }
+    SetLastError(9876);
+}
 }
 int main() {
     using namespace ftools::source;
@@ -100,6 +111,19 @@ int main() {
     layout.notification=reinterpret_cast<std::uintptr_t>(&notification);
     layout.centerText=reinterpret_cast<std::uintptr_t>(&center);
     layout.floatingText=reinterpret_cast<std::uintptr_t>(&floating);
+    layout.randomOptionUpdate=reinterpret_cast<std::uintptr_t>(&randomOption);
+    std::array<std::byte,0xac> property{};
+    const unsigned costumeId=42, costumePart=26;
+    std::memcpy(touchedItem.data()+8,&costumeId,4);
+    std::memcpy(property.data(),&costumeId,4);
+    std::memcpy(property.data()+0xa8,&costumePart,4);
+    std::array<std::uintptr_t,43> properties{};
+    properties[costumeId]=reinterpret_cast<std::uintptr_t>(property.data());
+    auto table=reinterpret_cast<std::uintptr_t>(properties.data());
+    std::uint32_t propertyCount=properties.size();
+    layout.items=reinterpret_cast<std::uintptr_t>(&table);
+    layout.itemCount=reinterpret_cast<std::uintptr_t>(&propertyCount);
+    put(0xa28,1);put(0xa2c,reinterpret_cast<std::uintptr_t>(touchedItem.data()));
     assert(startEventTap(layout));
     auto invoke=[&]() {
         for(unsigned i=0;i<layout.handlers.size();++i) {
@@ -139,6 +163,46 @@ int main() {
     std::array<std::uintptr_t,4> archive{0,0,reinterpret_cast<std::uintptr_t>(packet.data()),reinterpret_cast<std::uintptr_t>(packet.data()+2)};
     using Method=void (__thiscall*)(void*,unsigned,void*);
     Method volatile wallet=&money;Context context;
+    Method volatile touch=&randomOption;
+    std::array<std::byte,10> touchPacket{std::byte{0},std::byte{10}};
+    std::array<std::uintptr_t,4> touchArchive{0,0,reinterpret_cast<std::uintptr_t>(touchPacket.data()),
+        reinterpret_cast<std::uintptr_t>(touchPacket.data()+touchPacket.size())};
+    const auto rollTouch=[&](std::uint64_t packed,unsigned receiver=19) {
+        std::memcpy(touchPacket.data()+2,&packed,sizeof packed);
+        SetLastError(4321);
+        const auto calls=context.calls;
+        touch(&context,receiver,touchArchive.data());
+        assert(context.calls==calls+1 && context.value==receiver+8 && context.archive==touchArchive.data());
+        assert(GetLastError()==9876);
+        SetLastError(4321);
+    };
+    using ftools::TouchProperty;
+    const auto pve=static_cast<std::size_t>(TouchProperty::MonsterDamage);
+    const auto attackSpeed=static_cast<std::size_t>(TouchProperty::AttackSpeed);
+    ftools::TouchStatistics touches;
+    assert(readEventTouches(touches) && !touches.total);
+    constexpr std::uint64_t pve2=((79<<10)|2)<<8;
+    rollTouch(pve2);rollTouch(pve2);
+    assert(readEventTouches(touches) && touches.total==2 && touches.itemCount==1);
+    assert(touches.items[0].id==costumeId && touches.items[0].count==2 && touches.rolls[pve][1]==2);
+    rollTouch(pve2,20);
+    rollTouch(0); // removal
+    rollTouch(pve2|(pve2<<18)); // multiple options
+    rollTouch(pve2|(UINT64_C(1)<<61)); // disabled options
+    rollTouch(pve2|(UINT64_C(0x200)<<8)); // negative
+    rollTouch(((79<<10)|4)<<8); // unavailable tier
+    rollTouch(((24<<10)|60)<<8);
+    assert(readEventTouches(touches) && touches.total==3 && touches.rolls[attackSpeed][1]==1);
+    const unsigned armorPart=10;
+    std::memcpy(property.data()+0xa8,&armorPart,4);
+    rollTouch(pve2);
+    assert(readEventTouches(touches) && touches.total==3);
+    std::memcpy(property.data()+0xa8,&costumePart,4);
+    put(0x320,8);
+    rollTouch(pve2); // count the first event even before a poll for the new character
+    assert(readEventTouches(touches) && touches.total==1);
+    put(0x320,7);
+    assert(readEventTouches(touches) && !touches.total);
     std::array<unsigned,1> destination{0};
     std::array<std::uintptr_t,4> receiptArchive{0,0,reinterpret_cast<std::uintptr_t>(destination.data()),reinterpret_cast<std::uintptr_t>(destination.data()+1)};
     unsigned itemId=42;std::int16_t quantity=3;
@@ -188,11 +252,16 @@ int main() {
     assert(drainEventTap(19,7,totals)==Status::Ok);
     Method volatile deathMethod=&death;archive[3]=archive[2]+sizeof(unsigned);deathMethod(&context,20,archive.data());
     assert(drainLeashContacts(contacts,contactCount) && contactCount==1 && contacts[0].dead);
+    hitMethod(&context,20,nullptr);
+    assert(drainEventTap(19,7,totals)==Status::InvalidData);
+    rollTouch(pve2);
+    assert(readEventTouches(touches) && touches.total==1 && touches.rolls[pve][1]==1);
     setLeashCapture(false);noPlayer=0;
     setLootNotificationsHidden(false);before=screenCalls;emit();assert(screenCalls==before+1 && floatingCalls==before+1);
     setLootNotificationsHidden(true);
     assert(!startEventTap(layout));
     stopEventTap();SetLastError(4321);before=screenCalls;emit();assert(screenCalls==before+1 && floatingCalls==before+1);invoke();
+    assert(!readEventTouches(touches));
     auto changed=layout;changed.handlers[0]=layout.handlers[1];assert(!startEventTap(changed));
     changed=layout;changed.centerText=layout.notification;assert(!startEventTap(changed));
     changed=layout;changed.floatingText=layout.centerText;assert(!startEventTap(changed));
@@ -200,5 +269,5 @@ int main() {
     assert(startEventTap(layout));invoke();
     assert(screenCalls==before+2 && floatingCalls==before+2); // detach resets filtering
     stopEventTap();
-    std::cout<<"Resolved event targets, bounded pulling contacts, refreshed hit anchors, queue isolation, notification filtering, chat/statistics preservation, forwarding, last-error preservation, stop/restart and changed-binding rejection passed\n";
+    std::cout<<"Event forwarding, independent Touches and pulling capture, notification filtering, last-error preservation, stop/restart and changed-binding rejection passed\n";
 }

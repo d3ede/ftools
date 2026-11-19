@@ -23,6 +23,15 @@ bool threshold(const Memory& memory, const ClientLayout& layout, std::uint32_t l
     if(level == 0 || level >= MaxLevel || !read(memory, layout.experience + level * 32, value) || value <= 0) return false;
     result = static_cast<std::uint64_t>(value); return true;
 }
+bool readItemProperty(const Memory& memory,const ClientLayout& layout,std::uint32_t id,std::uint32_t& property) noexcept {
+    std::uint32_t table=0,count=0,actualId=0;
+    if(!id || !read(memory,layout.items,table) || table<0x10000 ||
+       !read(memory,layout.itemCount,count) || count>1000000 || id>=count)
+        return false;
+    const auto entry=std::uint64_t(table)+std::uint64_t(id)*4;
+    return entry<=UINT32_MAX && read(memory,static_cast<std::uint32_t>(entry),property) &&
+        read(memory,property,actualId) && actualId==id;
+}
 }
 Status readRaw(const Memory& memory, const ClientLayout& layout, RawSample& output) noexcept {
     RawSample result;
@@ -82,10 +91,9 @@ Status readRaw(const Memory& memory, const ClientLayout& layout, RawSample& outp
 }
 bool readItemMetadata(const Memory& memory,const ClientLayout& layout,std::uint64_t id,ItemMetadata& output) noexcept {
     output={};
-    std::uint32_t table=0,count=0,property=0,actualId=0;
-    if(!id || id>UINT32_MAX || !read(memory,layout.items,table) || !read(memory,layout.itemCount,count) ||
-       count>1000000 || id>=count || !read(memory,table+static_cast<std::uint32_t>(id)*4,property) ||
-       !property || !read(memory,property,actualId) || actualId!=id) return false;
+    std::uint32_t property=0;
+    if(id>UINT32_MAX || !readItemProperty(memory,layout,static_cast<std::uint32_t>(id),property) ||
+       property>UINT32_MAX-0x2e4) return false;
     std::array<char,64> nativeName{},nativeIcon{};
     if(!read(memory,property+4,nativeName) || !read(memory,property+0x2a4,nativeIcon)) return false;
     ItemMetadata result;
@@ -176,6 +184,57 @@ bool confirmedInventoryChange(const InventorySlot& before,const InventorySlot& a
     result.gain=quantity>before.quantity;
     result.amount=result.gain ? quantity-before.quantity : before.quantity-quantity;
     output=result; return true;
+}
+bool decodeRandomOptionUpdate(std::span<const std::byte> packet,RandomOptionUpdate& output) noexcept {
+    if(packet.size()<10 || packet[1]!=std::byte{10}) return false;
+    RandomOptionUpdate result;
+    result.slot=std::to_integer<std::uint8_t>(packet[0]);
+    for(unsigned i=0;i<8;++i) result.option|=std::to_integer<std::uint64_t>(packet[i+2])<<(8*i);
+    output=result;
+    return true;
+}
+bool readTouchTarget(const Memory& memory,const ClientLayout& layout,std::uint32_t player,std::uint32_t character,
+    std::uint8_t slot,TouchTarget& output) noexcept {
+    std::uint32_t current=0,capacity=0,storage=0;
+    if(!character || player<0x10000 || player>UINT32_MAX-0xa30 || !read(memory,layout.player,current) || player!=current ||
+       !read(memory,player+0xa28,capacity) || capacity>1024 || slot>=capacity ||
+       !read(memory,player+0xa2c,storage) || storage<0x10000) return false;
+    const auto address=std::uint64_t(storage)+std::uint64_t(slot)*0xc8;
+    if(address+0x88>UINT32_MAX) return false;
+    TouchTarget result{player,character,static_cast<std::uint32_t>(address)};
+    if(!read(memory,result.record+8,result.itemId) || !result.itemId) return false;
+    output=result;
+    return true;
+}
+bool confirmedTouch(const Memory& memory,const ClientLayout& layout,const TouchTarget& target,std::uint64_t option,
+    TouchRoll& output) noexcept {
+    constexpr auto optionSlots=(UINT64_C(1)<<54)-1;
+    const auto packed=(option>>8)&optionSlots;
+    // The native option word has three 18-bit slots. Goddess Touch uses only the first.
+    if((option&(UINT64_C(1)<<61)) || packed>>18 || (packed&0x200)) return false;
+    constexpr std::array attributeIds{1u,2u,3u,4u,9u,77u,11u,24u,79u,66u,52u,36u,75u,54u,53u};
+    static_assert(attributeIds.size()==TouchPropertyCount);
+    const auto attribute=static_cast<unsigned>((packed>>10)&0x7f);
+    const auto entry=std::find(attributeIds.begin(),attributeIds.end(),attribute);
+    if(entry==attributeIds.end()) return false;
+    const auto index=static_cast<std::size_t>(entry-attributeIds.begin());
+    int value=static_cast<int>(packed&0x1ff);
+    if(attribute==24) { // Native attack-speed bonuses use 20 units per percentage point.
+        if(value%20) return false;
+        value/=20;
+    }
+    const auto& values=TouchBonuses[index].values;
+    const auto tier=std::find(values.begin(),values.end(),value);
+    if(tier==values.end()) return false;
+    std::uint32_t property=0,part=0;
+    std::uint64_t applied=0;
+    if(!read(memory,target.record+0x80,applied) || applied!=option ||
+       !readItemProperty(memory,layout,target.itemId,property) || property>UINT32_MAX-0xac ||
+       !read(memory,property+0xa8,part)) return false;
+    // Match the supported client's blessing category (costume pieces, mask, cape and wings).
+    if(part!=8 && part!=12 && part!=26 && part!=27 && part!=28 && part!=29 && part!=31) return false;
+    output={static_cast<TouchProperty>(index),static_cast<std::size_t>(tier-values.begin())};
+    return true;
 }
 bool experienceDifference(const Memory& memory,const ClientLayout& layout,std::uint32_t beforeLevel,std::uint64_t beforeXp,
     std::uint32_t afterLevel,std::uint64_t afterXp,Change& output) noexcept {

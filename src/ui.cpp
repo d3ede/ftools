@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <ctime>
 
@@ -791,6 +792,110 @@ void lootPage(const Settings& s,const UiState& u) {
     const auto& total=u.farm.totals();
     lootTable(s,u,total.knownFields,total.loot,total.lootItems);
 }
+void touchPage(const Settings& s,const UiState& u) {
+    const auto& stats=u.touches;
+    if(!stats.total) {
+        ImGui::TextDisabled("%s",T(s,u.touchesAvailable ? Text::NoTouches : Text::TouchesUnavailable));
+        return;
+    }
+    constexpr float tileWidth=64, tileHeight=44;
+    const auto columnsFor=[&](float width) {
+        const float spacing=ImGui::GetStyle().ItemSpacing.x;
+        return static_cast<std::size_t>(std::max(1.f,std::floor((width+spacing)/(tileWidth*S+spacing))));
+    };
+    const auto columns=columnsFor(ImGui::GetContentRegionAvail().x);
+    const auto rows=(stats.itemCount+columns-1)/columns;
+    const float itemHeight=std::min<std::size_t>(rows,2)*(tileHeight*S+ImGui::GetStyle().ItemSpacing.y);
+    if(ImGui::BeginChild("touch-items",{0,itemHeight},ImGuiChildFlags_None)) {
+        const auto visibleColumns=columnsFor(ImGui::GetContentRegionAvail().x);
+        for(std::size_t i=0;i<stats.itemCount;++i) {
+            if(i%visibleColumns) ImGui::SameLine();
+            const auto& item=stats.items[i];
+            ImGui::PushID(static_cast<int>(item.id));
+            const auto p=ImGui::GetCursorScreenPos();
+            auto* draw=ImGui::GetWindowDrawList();
+            draw->AddRectFilled({p.x,p.y+4*S},{p.x+41*S,p.y+tileHeight*S},color(Border,.30f),5*S);
+            const auto* visual=itemVisual(u,item.id);
+            itemIcon(draw,{p.x+4*S,p.y+7*S},33*S,visual ? visual->icon : ImTextureID{});
+            const auto count=grouped(item.count);
+            auto* font=ImGui::GetFont();
+            const float measured=font->CalcTextSizeA(12*S,FLT_MAX,0,count.c_str()).x;
+            const float size=12*S*std::min(1.f,(tileWidth-12)*S/std::max(1.f,measured));
+            const float width=font->CalcTextSizeA(size,FLT_MAX,0,count.c_str()).x+10*S;
+            const float left=p.x+std::min(29*S,tileWidth*S-width);
+            draw->AddRectFilled({left,p.y},{left+width,p.y+17*S},color(IM_COL32(38,66,53,255)),5*S);
+            draw->AddText(font,size,{left+5*S,p.y+(17*S-size)*.5f},color(Mint),count.c_str());
+            ImGui::InvisibleButton("touch-item",{tileWidth*S,tileHeight*S});
+            const auto tooltip=itemName(s,u,item.id,{})+" · "+count;
+            hint(tooltip.c_str());
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+    ImGui::TextDisabled(T(s,Text::TouchTotal),grouped(stats.total).c_str());
+    if(stats.itemLimitReached) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s",T(s,Text::TouchItemLimit));
+    }
+    ImGui::Separator();
+
+    std::array<std::size_t,TouchPropertyCount> properties{};
+    std::array<std::string_view,TouchPropertyCount> labels{};
+    for(std::size_t i=0;i<properties.size();++i) {
+        properties[i]=i;
+        labels[i]=T(s,static_cast<Text>(static_cast<std::size_t>(Text::TouchStrength)+i));
+    }
+    const auto lower=[](unsigned char ch) { return ch>='A' && ch<='Z' ? ch+('a'-'A') : ch; };
+    std::sort(properties.begin(),properties.end(),[&](auto a,auto b) {
+        return std::lexicographical_compare(labels[a].begin(),labels[a].end(),labels[b].begin(),labels[b].end(),
+            [&](char x,char y) { return lower(x)<lower(y); });
+    });
+    if(ImGui::BeginTable("touch-rolls",3,ImGuiTableFlags_BordersInnerH|ImGuiTableFlags_NoSavedSettings)) {
+        ImGui::TableSetupColumn(T(s,Text::TouchProperty),ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn(T(s,Text::TouchCount),ImGuiTableColumnFlags_WidthFixed,73*S);
+        ImGui::TableSetupColumn(T(s,Text::TouchShare),ImGuiTableColumnFlags_WidthFixed,76*S);
+        ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
+        for(int i=0;i<3;++i) {
+            ImGui::TableSetColumnIndex(i);
+            ImGui::TableHeader(ImGui::TableGetColumnName(i));
+            if(i==2) hint(T(s,Text::TouchShareHint));
+        }
+        for(const auto property:properties) {
+            const auto& rolls=stats.rolls[property];
+            if(std::none_of(rolls.begin(),rolls.end(),[](auto count) { return count!=0; })) continue;
+            ImGui::PushID(static_cast<int>(property));
+            ImGui::TableNextRow(0,25*S);
+            ImGui::TableSetColumnIndex(0);
+            if(ImGui::TreeNodeEx("bonus",ImGuiTreeNodeFlags_SpanAllColumns|ImGuiTreeNodeFlags_NoTreePushOnOpen,
+                "%s",labels[property].data())) {
+                const auto& bonus=TouchBonuses[property];
+                for(std::size_t tier=0;tier<rolls.size();++tier) {
+                    const auto count=rolls[tier];
+                    if(!count) continue;
+                    ImGui::TableNextRow(0,22*S);
+                    ImGui::TableSetColumnIndex(0);
+                    ImGui::Indent(20*S);
+                    ImGui::Text("+%d%s",bonus.values[tier],bonus.percent ? "%" : "");
+                    ImGui::Unindent(20*S);
+                    ImGui::TableSetColumnIndex(1);
+                    ImGui::TextUnformatted(grouped(count).c_str());
+                    ImGui::TableSetColumnIndex(2);
+                    const double share=100.0*static_cast<double>(count)/static_cast<double>(stats.total);
+                    char percent[24];
+                    std::snprintf(percent,sizeof percent,"%.2f",std::max(share,0.01));
+                    auto* end=percent+std::strlen(percent);
+                    while(end[-1]=='0') --end;
+                    if(end[-1]=='.') --end;
+                    *end=0;
+                    if(s.language==Language::Russian) if(auto* dot=std::strchr(percent,'.')) *dot=',';
+                    ImGui::TextDisabled("%s%s%%",share<0.01 ? "<" : "",percent);
+                }
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+}
 void historyPage(const Settings& s,UiState& u) {
     if(u.historyError) {
         ImGui::TextWrapped("%s",T(s,Text::HistoryError));
@@ -1361,6 +1466,11 @@ void icon(ImDrawList* d, ImVec2 p, int index, ImU32 ink) {
         d->AddCircle({x+9*S,y+9*S},8*S,ink,20,1.3f*S);
         d->AddCircleFilled({x+9*S,y+9*S},2*S,ink);
         d->AddLine({x+9*S,y+9*S},{x+17*S,y+2*S},ink,1.5f*S);
+    } else if(index==9) {
+        const ImVec2 points[]={{x+9*S,y},{x+11.5f*S,y+6.5f*S},{x+18*S,y+9*S},
+            {x+11.5f*S,y+11.5f*S},{x+9*S,y+18*S},{x+6.5f*S,y+11.5f*S},
+            {x,y+9*S},{x+6.5f*S,y+6.5f*S}};
+        d->AddPolyline(points,8,ink,1.3f*S,ImDrawFlags_Closed);
     } else if(index==7) {
         d->AddRect({x+2*S,y},{x+17*S,y+20*S},ink,2*S,0,1.4f*S);
         d->AddLine({x+5*S,y+6*S},{x+14*S,y+6*S},ink,1.3f*S);
@@ -1501,10 +1611,11 @@ void drawUi(Settings& s, UiState& u, float dt) {
         else {
             text(d,{p.x+17*S,p.y+20*S},"FTools",23,Mint);
         }
-        const Text pages[]={Text::Overview,Text::Damage,Text::Experience,Text::Overlays,Text::Settings,Text::History,Text::Loot,Text::Calculator,Text::Leash};
-        const int order[]={0,1,2,6,8,3,5,7,4};
-        if(u.page<0 || u.page>8) u.page=0;
-        constexpr int pageCount=9;
+        const Text pages[]={Text::Overview,Text::Damage,Text::Experience,Text::Overlays,Text::Settings,Text::History,Text::Loot,Text::Calculator,Text::Leash,Text::Touches};
+        const int order[]={0,1,2,6,9,8,3,5,7,4};
+        constexpr auto pageCount=static_cast<int>(std::size(pages));
+        static_assert(std::size(order)==std::size(pages));
+        if(u.page<0 || u.page>=pageCount) u.page=0;
         const float navStep=std::min(36*S,(size.y-125*S)/pageCount);
         const float navHeight=std::min(30*S,navStep-3*S);
         for(int position=0;position<pageCount;++position) {
@@ -1569,7 +1680,7 @@ void drawUi(Settings& s, UiState& u, float dt) {
         d->AddLine({cx-4*S,cy-4*S},{cx+4*S,cy+4*S},color(Muted),1.6f*S);
         d->AddLine({cx+4*S,cy-4*S},{cx-4*S,cy+4*S},color(Muted),1.6f*S);
         const bool calculator=u.page==7;
-        const bool independent=calculator || u.page==8;
+        const bool independent=calculator || u.page==8 || u.page==9;
         ImGui::SetCursorPos({left,56*S});
         if(!independent) {ImGui::PushFont(nullptr,16*S); sessionControls(s,u,true); ImGui::PopFont();}
         auto timer=duration(u.farm.seconds());
@@ -1591,6 +1702,7 @@ void drawUi(Settings& s, UiState& u, float dt) {
         case 6: lootPage(s,u); break;
         case 7: calculatorPage(s,u); break;
         case 8: leashPage(s,u); break;
+        case 9: touchPage(s,u); break;
         }
         ImGui::EndChild();
         ImGui::PopID();

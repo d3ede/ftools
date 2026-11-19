@@ -4,6 +4,7 @@ namespace ftools::source {
 bool startEventTap(const ClientLayout& layout) noexcept;
 void stopEventTap() noexcept;
 void setLootNotificationsHidden(bool hidden) noexcept;
+bool readEventTouches(TouchStatistics& output) noexcept;
 struct LeashContact {
     std::uint32_t character=0,world=0,id=0,pointer=0;
     LeashPoint point{};
