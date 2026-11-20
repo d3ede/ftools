@@ -260,7 +260,7 @@ public:
         const double time=now();
         if(!force && lastSourcePoll>=0 && time-lastSourcePoll<1) return liveStatus==source::Status::Ok;
         lastSourcePoll=time;
-        ui.touchesAvailable=live->readTouches(ui.touches);
+        ui.touchesAvailable=live->readTouches(ui.touches,ui.touchStorageError);
         source::Sample sample;
         liveStatus=live->poll(sample);
         if(liveStatus!=source::Status::Ok) {
@@ -356,9 +356,10 @@ public:
         live.reset(); ui.farm.rebaseSource(); sourceGeneration=0; lastSourcePoll=-1; clearFeed();
         giftNotice={}; onlineGift={}; nextGiftPoll=0;
         itemDescriptions.clear();
-        ui.touches={}; ui.touchesAvailable=false;
+        ui.touches={}; ui.touchesAvailable=false; ui.touchStorageError=false;
         auto next=std::make_unique<source::Reader>();
-        liveStatus=next->connect(options.processId,(options.flags&FTOOLS_SOURCE_EVENTS) ? source::Mode::Events : source::Mode::ReadOnly);
+        liveStatus=next->connect(options.processId,(options.flags&FTOOLS_SOURCE_EVENTS) ? source::Mode::Events : source::Mode::ReadOnly,
+            settingsPath.parent_path());
         if(liveStatus!=source::Status::Ok) {
             ui.sourceAvailable=false; ui.sourceState=liveStatus==source::Status::Unsupported ? SourceState::Unsupported : SourceState::Error;
             return E_FAIL;
@@ -373,7 +374,7 @@ public:
         live.reset(); ui.farm.rebaseSource(); ui.sourceAvailable=false; ui.sourceState=SourceState::None; clearFeed();
         giftNotice={}; onlineGift={}; nextGiftPoll=0;
         itemDescriptions.clear();
-        ui.touches={}; ui.touchesAvailable=false;
+        ui.touches={}; ui.touchesAvailable=false; ui.touchStorageError=false;
     }
     HRESULT control(uint32_t command) {
         if(live && !pollLive(true) && (command==FTOOLS_SESSION_START || command==FTOOLS_SESSION_RESUME)) return S_FALSE;

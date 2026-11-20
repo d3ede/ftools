@@ -1,8 +1,10 @@
 #include "sources/event_tap.hpp"
+#include "touch_store.hpp"
 #include <windows.h>
 #include <cassert>
 #include <iostream>
 #include <cstring>
+#include <fstream>
 #ifdef _MSC_VER
 #include <intrin.h>
 #endif
@@ -92,8 +94,12 @@ NOINLINE void __thiscall randomOption(void* p,unsigned value,void* archive) {
     SetLastError(9876);
 }
 }
-int main() {
+int main(int argc, char** argv) {
     using namespace ftools::source;
+    assert(argc==2);
+    const auto directory=std::filesystem::path(argv[1])/
+        (std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()));
+    assert(std::filesystem::create_directories(directory));
     std::array<std::byte,0x1200> player{};
     auto put=[&](unsigned at,unsigned value){std::memcpy(player.data()+at,&value,4);};
     put(0x170,5);put(0x2d4,19);put(0x320,7);put(0x11cc,100);
@@ -124,7 +130,7 @@ int main() {
     layout.items=reinterpret_cast<std::uintptr_t>(&table);
     layout.itemCount=reinterpret_cast<std::uintptr_t>(&propertyCount);
     put(0xa28,1);put(0xa2c,reinterpret_cast<std::uintptr_t>(touchedItem.data()));
-    assert(startEventTap(layout));
+    assert(startEventTap(layout,directory));
     auto invoke=[&]() {
         for(unsigned i=0;i<layout.handlers.size();++i) {
             Context context;
@@ -180,10 +186,12 @@ int main() {
     const auto pve=static_cast<std::size_t>(TouchProperty::MonsterDamage);
     const auto attackSpeed=static_cast<std::size_t>(TouchProperty::AttackSpeed);
     ftools::TouchStatistics touches;
-    assert(readEventTouches(touches) && !touches.total);
+    bool storageError=false;
+    const auto readTouches=[&] { return readEventTouches(touches,storageError) && !storageError; };
+    assert(readTouches() && !touches.total);
     constexpr std::uint64_t pve2=((79<<10)|2)<<8;
     rollTouch(pve2);rollTouch(pve2);
-    assert(readEventTouches(touches) && touches.total==2 && touches.itemCount==1);
+    assert(readTouches() && touches.total==2 && touches.itemCount==1);
     assert(touches.items[0].id==costumeId && touches.items[0].count==2 && touches.rolls[pve][1]==2);
     rollTouch(pve2,20);
     rollTouch(0); // removal
@@ -192,17 +200,28 @@ int main() {
     rollTouch(pve2|(UINT64_C(0x200)<<8)); // negative
     rollTouch(((79<<10)|4)<<8); // unavailable tier
     rollTouch(((24<<10)|60)<<8);
-    assert(readEventTouches(touches) && touches.total==3 && touches.rolls[attackSpeed][1]==1);
+    assert(readTouches() && touches.total==3 && touches.rolls[attackSpeed][1]==1);
     const unsigned armorPart=10;
     std::memcpy(property.data()+0xa8,&armorPart,4);
     rollTouch(pve2);
-    assert(readEventTouches(touches) && touches.total==3);
+    assert(readTouches() && touches.total==3);
     std::memcpy(property.data()+0xa8,&costumePart,4);
     put(0x320,8);
+    const auto lockPath=directory/L"touches-8.tsv.lock";
+    const auto lock=CreateFileW(lockPath.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+    assert(lock!=INVALID_HANDLE_VALUE);
     rollTouch(pve2); // count the first event even before a poll for the new character
-    assert(readEventTouches(touches) && touches.total==1);
+    assert(readEventTouches(touches,storageError) && storageError && touches.total==1);
     put(0x320,7);
-    assert(readEventTouches(touches) && !touches.total);
+    assert(readTouches() && touches.total==3 && touches.rolls[pve][1]==2);
+    assert(CloseHandle(lock));
+    assert(readTouches() && touches.total==3); // retry the pending roll after switching back
+    ftools::TouchStore disk;
+    disk.setDirectory(directory);
+    assert(disk.read(8,touches) && touches.total==1 && touches.rolls[pve][1]==1);
+    assert(disk.read(7,touches) && touches.total==3 && touches.items[0].count==3);
+    disk.record(7,costumeId,{TouchProperty::MonsterDamage,1}); // independent writer, same character
+    SetLastError(4321);
     std::array<unsigned,1> destination{0};
     std::array<std::uintptr_t,4> receiptArchive{0,0,reinterpret_cast<std::uintptr_t>(destination.data()),reinterpret_cast<std::uintptr_t>(destination.data()+1)};
     unsigned itemId=42;std::int16_t quantity=3;
@@ -255,19 +274,30 @@ int main() {
     hitMethod(&context,20,nullptr);
     assert(drainEventTap(19,7,totals)==Status::InvalidData);
     rollTouch(pve2);
-    assert(readEventTouches(touches) && touches.total==1 && touches.rolls[pve][1]==1);
+    assert(readTouches() && touches.total==5 && touches.rolls[pve][1]==4);
     setLeashCapture(false);noPlayer=0;
     setLootNotificationsHidden(false);before=screenCalls;emit();assert(screenCalls==before+1 && floatingCalls==before+1);
     setLootNotificationsHidden(true);
-    assert(!startEventTap(layout));
+    assert(!startEventTap(layout,directory));
     stopEventTap();SetLastError(4321);before=screenCalls;emit();assert(screenCalls==before+1 && floatingCalls==before+1);invoke();
-    assert(!readEventTouches(touches));
-    auto changed=layout;changed.handlers[0]=layout.handlers[1];assert(!startEventTap(changed));
-    changed=layout;changed.centerText=layout.notification;assert(!startEventTap(changed));
-    changed=layout;changed.floatingText=layout.centerText;assert(!startEventTap(changed));
+    assert(!readEventTouches(touches,storageError));
+    auto changed=layout;changed.handlers[0]=layout.handlers[1];assert(!startEventTap(changed,directory));
+    changed=layout;changed.centerText=layout.notification;assert(!startEventTap(changed,directory));
+    changed=layout;changed.floatingText=layout.centerText;assert(!startEventTap(changed,directory));
     before=screenCalls;
-    assert(startEventTap(layout));invoke();
+    assert(startEventTap(layout,directory));invoke();
     assert(screenCalls==before+2 && floatingCalls==before+2); // detach resets filtering
+    noPlayer=reinterpret_cast<std::uintptr_t>(player.data());
+    assert(readTouches() && touches.total==5 && touches.items[0].count==5);
+    put(0x320,8);
+    assert(readTouches() && touches.total==1);
+    put(0x320,9);
+    const auto unreadable=directory/L"touches-9.tsv";
+    std::ofstream(unreadable)<<"unsupported version\n";
+    rollTouch(pve2);
+    assert(readEventTouches(touches,storageError) && storageError && touches.total==1);
+    std::string header;
+    assert(std::getline(std::ifstream(unreadable),header) && header=="unsupported version");
     stopEventTap();
-    std::cout<<"Event forwarding, independent Touches and pulling capture, notification filtering, last-error preservation, stop/restart and changed-binding rejection passed\n";
+    std::cout<<"Event forwarding, persistent Touches with retry, pulling capture, notification filtering, last-error preservation, stop/restart and changed-binding rejection passed\n";
 }

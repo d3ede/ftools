@@ -38,7 +38,7 @@ enum class Text {
     LeashClear, LeashReset, LeashMapHint, LeashUnits, LeashPursuit, LeashDisplay, LeashCustomize, LeashAutoRight, LeashWorld, LeashWorldHint, LeashFollowHits, LeashFollowHint, LeashProjectionMissing,
     LeashTerrainMissing,LeashUnknownAnchors,LeashUnknownHint,LeashForgetReturning,LeashForgetReturningHint,LeashNoArea,LeashGroundGaps,
     LeashSurfaceWidth,LeashSurfaceGlow,LeashSurfacePulse,LeashSurfaceMissing,
-    Touches, NoTouches, TouchesUnavailable, TouchItemLimit, TouchTotal, TouchProperty, TouchCount, TouchShare,
+    Touches, NoTouches, TouchesUnavailable, TouchStorageError, TouchItemLimit, TouchTotal, TouchProperty, TouchCount, TouchShare,
     TouchShareHint, TouchStrength, TouchDexterity, TouchIntelligence, TouchStamina, TouchCriticalChance,
     TouchCriticalDamage, TouchSpeed, TouchAttackSpeed, TouchMonsterDamage, TouchAttack, TouchHealth,
     TouchMaxMana, TouchCastSpeed, TouchFocus, TouchMana, OnlineGiftNotifications, OnlineGiftNotificationsHint, Count
@@ -250,6 +250,7 @@ inline constexpr auto Catalog = std::to_array<Translation>({
     {"World effect unavailable", "Эффект сцены недоступен"},
     {"Touches", "Касания"}, {"No touches yet", "Касаний пока нет"},
     {"Touch tracking unavailable", "Подсчёт касаний недоступен"},
+    {"Could not load or save Touch totals", "Не удалось загрузить или сохранить статистику касаний"},
     {"Item list limit reached", "Достигнут лимит списка предметов"},
     {"Total: %s", "Всего: %s"}, {"Property", "Свойство"}, {"Rolls", "Раз"}, {"Share", "Доля"},
     {"Share of all recorded touches", "Доля от всех учтённых касаний"},

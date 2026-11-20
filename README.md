@@ -34,7 +34,7 @@ An in-game Flyff toolkit for damage, experience, loot and farm sessions, with cu
 | **Experience & farm** | Latest XP, session Total XP, smoothed XP/hour, next-level ETA, penya and confirmed kills. Latest and total XP percentages show three decimal places, or four for positive values below 0.01%. Pace and ETA update every five seconds after a 30-second warm-up. |
 | **Farm sessions** | Start, pause, resume and finish from the panel. A fixed-width clock has its own pause/resume button. Native sessions checkpoint per character and can resume after a restart; offline time and paused gains are excluded. Finish archives the result. |
 | **Loot & history** | Item totals with client names/icons, confirmed gains and removals in a compact feed, and the latest 100 completed sessions in History. Older records stay in the history file. |
-| **Touches** | Goddess Touch rolls are counted while FTools is connected in-game, even with the panel closed or farming paused. Item icons show uses by item type. Expand a property to see each rolled value, its count and its share of all recorded Touches. Totals start fresh on reconnect or character change. |
+| **Touches** | Goddess Touch rolls are saved per character as they are confirmed while FTools is connected in-game, even with the panel closed or farming paused. Totals carry over across logins and game restarts. Item icons show uses by item type. Expand a property to see each rolled value, its count and its share of all recorded Touches. |
 | **Currency** | Optional penya/perin conversion, compact k/kk/kkk values and exact amounts on hover. Farm Total penya is received income minus wallet debits, including transfers/conversions; it is not a change in total wealth. |
 | **Overlays** | Clock, damage, farm and loot widgets with separate visibility and opacity. Automatic left stacking, collapse/expand, Alt-drag and a placement mode with Save, Cancel and Reset. |
 | **Calculator** | Keyboard input, parentheses, decimals, percentages and normal arithmetic precedence. Expressions remain available while navigating within the same run. |
@@ -99,6 +99,8 @@ FTools discovers the supported **32-bit Homesickness client ABI** from unique in
 FTools reads known client fields and temporarily hooks native event handlers. It does not intercept network traffic, automate gameplay or bypass anti-cheat. A connected DLL remains loaded until game exit.
 
 Settings live in **`%LOCALAPPDATA%/FTools/settings.ini`**. Finished sessions use `history.tsv`; active native sessions use `active-<character-id>.tsv` checkpoints beside it. They save periodically and at manual boundaries. A crash resumes from the last successful snapshot; pace and ETA warm up again. Save failures appear with Retry, and unreadable existing data is preserved.
+
+Touch totals are stored beside the settings in `touches-<character-id>.tsv`. FTools retries failed writes while connected and reports storage errors in the Touches tab.
 
 Client images are read locally and are not distributed. Missing values show a dash. Retained totals after a source gap do not estimate missed events. **XP without bonuses** remains unavailable until the source supplies the necessary bonus information. See [source details](docs/SOURCES.md), [XP limits](docs/EXPERIENCE.md) and [session persistence](docs/SESSIONS.md).
 

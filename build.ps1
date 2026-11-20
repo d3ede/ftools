@@ -18,7 +18,7 @@ node tools/embed-updater.mjs build/generated/update_worker.hpp
 if($LASTEXITCODE){throw 'Update worker embedding failed'}
 $imgui='vendor/imgui-1.92.9b'
 $minhook='vendor/minhook-1.3.4'
-$source=@('src/sources/client_layout.cpp','src/sources/client_source.cpp','src/sources/source_core.cpp','src/sources/event_tap.cpp')
+$source=@('src/sources/client_layout.cpp','src/sources/client_source.cpp','src/sources/source_core.cpp','src/sources/event_tap.cpp','src/touch_store.cpp')
 $hooks=@('-x','c++',"$minhook/src/buffer.c","$minhook/src/hook.c","$minhook/src/trampoline.c","$minhook/src/hde/hde32.c",'-x','none')
 $options=@('-std=c++20','-O2','-static','-Wall','-Wextra','-Wno-unused-parameter','-DIMGUI_DISABLE_DEMO_WINDOWS','-DIMGUI_DISABLE_DEBUG_TOOLS','-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD','-Isrc','-Iinclude','-Ibuild',"-I$imgui")
 $sources=@('src/runtime.cpp','src/ui.cpp','src/world_boundary.cpp','src/settings.cpp','src/icons.cpp','src/history.cpp','src/checkpoint.cpp','src/updater.cpp',"$imgui/imgui.cpp","$imgui/imgui_draw.cpp","$imgui/imgui_tables.cpp","$imgui/imgui_widgets.cpp","$imgui/backends/imgui_impl_dx9.cpp","$imgui/backends/imgui_impl_win32.cpp")
@@ -158,7 +158,7 @@ if($Tests) {
     if($LASTEXITCODE){throw 'Hook tests failed'}
     & $Compiler @options '-UNDEBUG' @hooks 'tests/source_binding_test.cpp' @source '-o' 'build/FTools-source-binding-tests.exe'
     if($LASTEXITCODE){throw 'Source binding test build failed'}
-    & './build/FTools-source-binding-tests.exe'
+    & './build/FTools-source-binding-tests.exe' 'build/source-binding-test-data'
     if($LASTEXITCODE){throw 'Source binding tests failed'}
     & $Compiler @options '-UNDEBUG' 'tests/presentation_hook_test.cpp' '-ld3d9' '-o' 'build/FTools-presentation-tests.exe'
     if($LASTEXITCODE){throw 'Presentation test build failed'}

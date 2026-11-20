@@ -67,7 +67,7 @@ struct UiState {
     bool feedAvailable=false, feedError=false;
     Rect onlineGiftOutline;
     TouchStatistics touches;
-    bool touchesAvailable=false;
+    bool touchesAvailable=false,touchStorageError=false;
     struct ExperienceDelta { uint64_t amount=0; double percent=0; bool gain=true,percentKnown=false,available=false; } lastExperience;
     struct PenyaDelta { uint64_t amount=0; bool available=false,gain=true; } lastPenya;
     bool farmDetails=false;

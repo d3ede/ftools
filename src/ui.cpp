@@ -791,8 +791,14 @@ void farmLoot(const Settings& s,const UiState& u) {
 }
 void touchPage(const Settings& s,const UiState& u) {
     const auto& stats=u.touches;
+    if(u.touchStorageError) {
+        ImGui::PushStyleColor(ImGuiCol_Text,ImGui::ColorConvertU32ToFloat4(CriticalInk));
+        ImGui::TextWrapped("%s",T(s,Text::TouchStorageError));
+        ImGui::PopStyleColor();
+    }
     if(!stats.total) {
-        ImGui::TextDisabled("%s",T(s,u.touchesAvailable ? Text::NoTouches : Text::TouchesUnavailable));
+        if(!u.touchStorageError)
+            ImGui::TextDisabled("%s",T(s,u.touchesAvailable ? Text::NoTouches : Text::TouchesUnavailable));
         return;
     }
     constexpr float tileWidth=64, tileHeight=44;

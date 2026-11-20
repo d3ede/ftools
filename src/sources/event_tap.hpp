@@ -1,10 +1,11 @@
 #pragma once
 #include "source_core.hpp"
+#include <filesystem>
 namespace ftools::source {
-bool startEventTap(const ClientLayout& layout) noexcept;
+bool startEventTap(const ClientLayout& layout, const std::filesystem::path& touchDirectory);
 void stopEventTap() noexcept;
 void setLootNotificationsHidden(bool hidden) noexcept;
-bool readEventTouches(TouchStatistics& output) noexcept;
+bool readEventTouches(TouchStatistics& output, bool& storageError) noexcept;
 struct LeashContact {
     std::uint32_t character=0,world=0,id=0,pointer=0;
     LeashPoint point{};

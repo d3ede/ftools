@@ -84,8 +84,12 @@ The observer confirms that the update applies to the same local character and
 item record, checks the costume blessing category and validates the single
 rolled property and value. Each matching update counts once, including
 consecutive identical rolls. Removal and initial item deserialization do not
-count. The summary is collected independently of the farm event queue, starts
-fresh on reconnect or character change, and groups up to 128 item types by ID.
+count. The summary is collected independently of the farm event queue and groups
+up to 128 item types by ID. Each roll is merged into the character's on-disk
+totals beside the settings. The writer locks the file transaction and replaces
+the previous snapshot atomically. Failed writes remain pending for retry while
+the process is open. The tab reloads the character's totals after reconnecting
+or switching characters.
 All observed rolls still contribute to property counts and their denominator if
 the icon list reaches capacity. The [Homesickness equipment guide](https://hflyff.ru/guide/upgrade)
 describes the eligible items and property values.

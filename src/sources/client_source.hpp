@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include "leash.hpp"
 #include "leash_world.hpp"
@@ -69,10 +70,10 @@ public:
     ~Reader();
     Reader(const Reader&) = delete;
     Reader& operator=(const Reader&) = delete;
-    Status connect(std::uint32_t pid, Mode mode = Mode::ReadOnly);
+    Status connect(std::uint32_t pid, Mode mode = Mode::ReadOnly, const std::filesystem::path& touchDirectory = {});
     Status poll(Sample& output);
     bool describe(std::uint64_t itemId,ItemMetadata& output) const;
-    bool readTouches(TouchStatistics& output) const noexcept;
+    bool readTouches(TouchStatistics& output, bool& storageError) const noexcept;
     void disconnect();
     void hideLootNotifications(bool hidden) noexcept;
     OnlineGift onlineGift() const noexcept;

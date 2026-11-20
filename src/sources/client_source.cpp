@@ -170,7 +170,7 @@ bool Reader::leashProjection(LeashProjection& output) const {
     output.x=float(viewport.x);output.y=float(viewport.y);output.width=float(viewport.width);output.height=float(viewport.height);
     output.available=true;return true;
 }
-Status Reader::connect(std::uint32_t pid, Mode mode) {
+Status Reader::connect(std::uint32_t pid, Mode mode, const std::filesystem::path& touchDirectory) {
     disconnect();
     if(!pid) return Status::ProcessGone;
     if(mode != Mode::ReadOnly && mode != Mode::Events) return Status::Unsupported;
@@ -189,14 +189,16 @@ Status Reader::connect(std::uint32_t pid, Mode mode) {
         if(base > UINT32_MAX || !discoverClientLayout(*next,static_cast<std::uint32_t>(base),next->layout) ||
            next->layout.size != module.modBaseSize) return Status::Unsupported;
         if(mode == Mode::Events) {
-            if(!startEventTap(next->layout)) return Status::HookError;
+            if(!startEventTap(next->layout,touchDirectory)) return Status::HookError;
             next->tapping = true;
         }
         impl_ = std::move(next); return Status::Ok;
     } catch(...) { return Status::ReadError; }
 }
-bool Reader::readTouches(TouchStatistics& output) const noexcept {
-    return impl_ && impl_->tapping && readEventTouches(output);
+bool Reader::readTouches(TouchStatistics& output, bool& storageError) const noexcept {
+    if(impl_ && impl_->tapping) return readEventTouches(output,storageError);
+    output={}; storageError=false;
+    return false;
 }
 Status Reader::poll(Sample& output) {
     if(!impl_) return Status::Waiting;

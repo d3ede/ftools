@@ -1,4 +1,5 @@
 #include "event_tap.hpp"
+#include "touch_store.hpp"
 #include <windows.h>
 #include <MinHook.h>
 #include <atomic>
@@ -23,8 +24,11 @@ struct Record {
 };
 SRWLOCK queueLock = SRWLOCK_INIT;
 SRWLOCK touchLock = SRWLOCK_INIT;
-TouchStatistics touchStatistics;
-std::uint32_t touchCharacter=0;
+TouchStore touchStore;
+struct TouchLock {
+    TouchLock() { AcquireSRWLockExclusive(&touchLock); }
+    ~TouchLock() { ReleaseSRWLockExclusive(&touchLock); }
+};
 std::array<Record, Capacity> queue{};
 std::size_t queued = 0;
 Status queueStatus = Status::Ok;
@@ -299,16 +303,11 @@ void __fastcall randomOptionHook(void* self,void*,std::uint32_t receiver,void* a
        readTouchTarget(memory,clientLayout,pointer,character,update.slot,after) && before==after &&
        confirmedTouch(memory,clientLayout,after,update.option,roll)) {
         // Each accepted update is one roll, even if its result equals the previous roll.
-        AcquireSRWLockExclusive(&touchLock);
-        if(enabled.load(std::memory_order_relaxed)) {
-            if(touchCharacter!=character && player(pointer,id,character) && id==receiver && pointer==after.player &&
-               character==after.character) {
-                touchCharacter=character;
-                touchStatistics={};
-            }
-            if(touchCharacter==after.character) touchStatistics.record(after.itemId,roll);
+        const TouchLock lock;
+        if(enabled.load(std::memory_order_relaxed) && player(pointer,id,character) && id==receiver &&
+           pointer==after.player && character==after.character) {
+            try { touchStore.record(character,after.itemId,roll); } catch(...) {}
         }
-        ReleaseSRWLockExclusive(&touchLock);
     }
     SetLastError(afterError);
 }
@@ -346,9 +345,13 @@ bool cleanup() noexcept {
     return ok;
 }
 }
-bool startEventTap(const ClientLayout& layout) noexcept {
+bool startEventTap(const ClientLayout& layout, const std::filesystem::path& touchDirectory) {
     const auto targetCount=RequiredTargets+(layout.randomOptionUpdate!=0);
     if(enabled.load() || parked || (initialized && (clientLayout != layout || created != targetCount))) return false;
+    if(layout.randomOptionUpdate) {
+        const TouchLock lock;
+        touchStore.setDirectory(touchDirectory);
+    }
     if(!initialized) {
         clientLayout = layout; // Immutable once native callbacks can read the binding.
         if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
@@ -378,21 +381,23 @@ bool startEventTap(const ClientLayout& layout) noexcept {
     }
     for(std::size_t i=0;i<created;++i) if(MH_QueueEnableHook(targets[i]) != MH_OK) { cleanup(); return false; }
     AcquireSRWLockExclusive(&queueLock); queued = 0; queueStatus = Status::Ok; totalsOwner = 0; ReleaseSRWLockExclusive(&queueLock);
-    AcquireSRWLockExclusive(&touchLock); touchCharacter=0; touchStatistics={}; ReleaseSRWLockExclusive(&touchLock);
     enabled.store(true, std::memory_order_release);
     if(MH_ApplyQueued() != MH_OK) { cleanup(); return false; }
     return true;
 }
-bool readEventTouches(TouchStatistics& output) noexcept {
+bool readEventTouches(TouchStatistics& output, bool& storageError) noexcept {
+    output={};
+    storageError=false;
     if(!enabled.load(std::memory_order_acquire) || !clientLayout.randomOptionUpdate) return false;
-    AcquireSRWLockExclusive(&touchLock);
+    const TouchLock lock;
     std::uint32_t pointer=0,id=0,character=0;
     const bool ready=player(pointer,id,character);
-    if(ready) {
-        if(touchCharacter!=character) { touchCharacter=character; touchStatistics={}; }
-        output=touchStatistics;
+    try {
+        touchStore.flush();
+        if(ready) storageError=!touchStore.read(character,output);
+    } catch(...) {
+        storageError=true;
     }
-    ReleaseSRWLockExclusive(&touchLock);
     return ready;
 }
 void setLootNotificationsHidden(bool hidden) noexcept {hideLootNotifications.store(hidden,std::memory_order_relaxed);}
@@ -411,7 +416,13 @@ bool drainLeashContacts(std::span<LeashContact> output,std::size_t& count) noexc
     ReleaseSRWLockExclusive(&queueLock);
     return complete;
 }
-void stopEventTap() noexcept { if(initialized && !parked) cleanup(); }
+void stopEventTap() noexcept {
+    if(initialized && !parked) cleanup();
+    if(clientLayout.randomOptionUpdate) {
+        const TouchLock lock;
+        try { touchStore.flush(); } catch(...) {}
+    }
+}
 Status drainEventTap(std::uint32_t playerId, std::uint32_t characterId, EventTotals& totals) noexcept {
     AcquireSRWLockExclusive(&queueLock);
     auto result = queueStatus;
