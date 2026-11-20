@@ -5,6 +5,54 @@
 #include <iostream>
 #include <string_view>
 using namespace ftools;
+void farmNavigation() {
+    ImGui::CreateContext();
+    auto& io=ImGui::GetIO();
+    io.DisplaySize={1024,700};io.DeltaTime=1.f/60;io.IniFilename=nullptr;io.LogFilename=nullptr;
+    io.BackendFlags|=ImGuiBackendFlags_RendererHasTextures;io.Fonts->AddFontDefault();
+    Settings settings;settings.animations=false;
+    UiState state;state.menu=true;
+    FarmRecord record;
+    record.capabilities=FarmDataAvailable|FarmLoot;
+    record.lootItems=8;
+    for(uint32_t i=0;i<record.lootItems;++i) record.loot[i]={i+1,1};
+    assert(state.farm.restore(record,FarmPhase::Running,0));
+    for(uint64_t i=1;i<=8;++i) {
+        record.startedMs=i*1000;record.endedMs=(i+1)*1000;
+        state.history.push_back(record);
+    }
+    auto frame=[&] {
+        ImGui::NewFrame();drawUi(settings,state,1.f/60);ImGui::Render();
+        for(auto* texture:ImGui::GetPlatformIO().Textures)
+            if(texture->Status==ImTextureStatus_WantCreate || texture->Status==ImTextureStatus_WantUpdates) {
+                texture->SetTexID(1);texture->SetStatus(ImTextureStatus_OK);
+            }
+    };
+    frame();frame();
+    auto* menu=ImGui::FindWindowByName("###ftools-menu");
+    ImGuiWindow* content=nullptr;
+    for(auto* window:ImGui::GetCurrentContext()->Windows)
+        if(window->Active && window->ParentWindow==menu) content=window;
+    assert(content);
+    auto activate=[&](ImGuiID scope) {
+        ImGui::ActivateItemByID(ImHashStr("###control",0,scope));frame();frame();
+    };
+    auto jump=[&](Text section) {activate(ImHashStr("farm-jump",0,menu->GetID(static_cast<int>(section))));};
+    for(auto language:{Language::English,Language::Russian}) {
+        settings.language=language;frame();
+        jump(Text::Damage);const auto damageScroll=content->Scroll.y;assert(damageScroll>0);
+        jump(Text::Loot);const auto lootScroll=content->Scroll.y;assert(lootScroll>damageScroll);
+        const auto compact=content->ScrollMax.y;
+        activate(content->GetID("farm-loot-limit"));assert(content->ScrollMax.y>compact);
+        activate(content->GetID("farm-loot-limit"));assert(content->ScrollMax.y==compact);
+        jump(Text::History);assert(content->Scroll.y>lootScroll);
+        activate(content->GetID("farm-history-limit"));assert(content->ScrollMax.y>compact);
+        activate(content->GetID("farm-history-limit"));assert(content->ScrollMax.y==compact);
+        jump(Text::Experience);assert(content->Scroll.y==0);
+        assert(state.sessionCommand==0 && state.farm.phase()==FarmPhase::Running);
+    }
+    ImGui::DestroyContext();
+}
 void timerControls() {
     for(auto language:{Language::English,Language::Russian}) for(float scale:{.8f,1.f,1.3f}) {
         ImGui::CreateContext();auto& io=ImGui::GetIO();
@@ -58,6 +106,7 @@ void timerControls() {
     }
 }
 int main() {
+    farmNavigation();
     ImGui::CreateContext(); auto& io=ImGui::GetIO();
     io.DisplaySize={1280,800}; io.DeltaTime=1.f/60; io.IniFilename=nullptr; io.LogFilename=nullptr;
     io.BackendFlags|=ImGuiBackendFlags_RendererHasTextures; io.Fonts->AddFontDefault();

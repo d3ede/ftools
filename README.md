@@ -29,6 +29,7 @@ An in-game Flyff toolkit for damage, experience, loot and farm sessions, with cu
 
 | | Features |
 | --- | --- |
+| **Farm panel (current source)** | Experience, Damage, Loot and History share one scrollable page. Jump to each section from the toolbar while keeping the clock and session controls visible. Loot initially shows up to five entries and history four, with the full lists available on demand. |
 | **Damage** | Recent DPS, damage to the tracked mob, hit/miss/critical percentages and incoming combat statistics. Live DPS works independently of farming; session total damage counts only while farming is running. |
 | **Experience & farm** | Latest XP, session Total XP, smoothed XP/hour, next-level ETA, penya and confirmed kills. Latest and total XP percentages show three decimal places, or four for positive values below 0.01%. Pace and ETA update every five seconds after a 30-second warm-up. |
 | **Farm sessions** | Start, pause, resume and finish from the panel. A fixed-width clock has its own pause/resume button. Native sessions checkpoint per character and can resume after a restart; offline time and paused gains are excluded. Finish archives the result. |

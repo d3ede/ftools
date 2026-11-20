@@ -104,8 +104,8 @@ bool sessionButton(const char* id,const char* label,ImVec2 size,SessionIcon icon
     hint(label);
     return pressed;
 }
-void sessionControls(const Settings& s,UiState& u,bool compact=false) {
-    const float available=std::max(1.f,ImGui::GetContentRegionAvail().x);
+void sessionControls(const Settings& s,UiState& u,bool compact=false,float reserved=0) {
+    const float available=std::max(1.f,ImGui::GetContentRegionAvail().x-reserved);
     const float height=(compact ? 28.f : 32.f)*S;
     if(u.farm.phase()==FarmPhase::Idle) {
         const char* label=T(s,Text::StartFarm);
@@ -119,9 +119,11 @@ void sessionControls(const Settings& s,UiState& u,bool compact=false) {
         const float desired=std::max((compact ? 112.f : 135.f)*S,label+41*S);
         const float width=std::min(available,desired);
         const bool sideBySide=width*2+ImGui::GetStyle().ItemSpacing.x<=available;
+        const float left=ImGui::GetCursorPosX();
         if(sessionButton("pause-farm",T(s,paused ? Text::Resume : Text::Pause),{width,height},paused ? SessionIcon::Play : SessionIcon::Pause))
             u.sessionCommand=paused ? FTOOLS_SESSION_RESUME : FTOOLS_SESSION_PAUSE;
         if(sideBySide) ImGui::SameLine();
+        else ImGui::SetCursorPosX(left);
         if(sessionButton("finish-farm",T(s,Text::FinishFarm),{width,height},SessionIcon::Stop)) u.sessionCommand=FTOOLS_SESSION_STOP;
     }
 }
@@ -701,17 +703,17 @@ void incomingRows(const Settings& s,uint32_t fields,uint64_t damage,uint64_t hit
     row(T(s,Text::Dodges),countRatio(dodges,attempts,has(FarmDodges),has(FarmIncomingAttempts)).c_str());
     row(T(s,Text::Blocks),countRatio(blocks,attempts,has(FarmBlocks),has(FarmIncomingAttempts)).c_str());
 }
-void lootTable(const Settings& s,const UiState& u,uint32_t fields,const std::array<FarmLootItem,128>& items,uint32_t count) {
-    if(!(fields&FarmLoot) && !count) {
-        ImGui::TextDisabled("%s",T(s,Text::NoData));
+void lootTable(const Settings& s,const UiState& u,uint32_t fields,const std::array<FarmLootItem,128>& items,uint32_t count,
+               uint32_t limit=128) {
+    if(!count) {
+        ImGui::TextDisabled("%s",T(s,fields&FarmLoot ? Text::NoLoot : Text::NoData));
         return;
     }
-    if(!count) { ImGui::TextDisabled("%s",T(s,Text::NoLoot)); return; }
     if(ImGui::BeginTable("loot-items",2,ImGuiTableFlags_BordersInnerH|ImGuiTableFlags_SizingStretchProp|ImGuiTableFlags_NoSavedSettings)) {
         ImGui::TableSetupColumn(T(s,Text::Item),ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn(T(s,Text::Quantity),ImGuiTableColumnFlags_WidthFixed,132*S);
         ImGui::TableHeadersRow();
-        for(uint32_t i=0;i<std::min(count,static_cast<uint32_t>(items.size()));++i) {
+        for(uint32_t i=0;i<std::min({count,limit,static_cast<uint32_t>(items.size())});++i) {
             const auto& item=items[i];
             ImGui::TableNextRow(0,29*S); ImGui::TableNextColumn();
             const auto visual=ImGui::IsRectVisible({24*S,24*S}) ? itemVisual(u,item.itemId,item.name) : UiState::ItemVisual{};
@@ -733,37 +735,21 @@ void lootTable(const Settings& s,const UiState& u,uint32_t fields,const std::arr
         ImGui::EndTable();
     }
 }
-void overview(const Settings& s,const UiState& u) {
-    columns("overview-top",[&] {
-        section(T(s,Text::Experience));
-        row(T(s,Text::ExperienceHour),u.hasData && liveKnown(u,FarmExperience) ? number(xpHour(u),true,s.language).c_str() : Dash);
-        row(T(s,Text::Received),retained(u,FarmExperience,u.snapshot.experience,number(u.snapshot.experience,true,s.language)).c_str());
-        row(T(s,Text::NextLevel),eta(s,u).c_str()); hint(T(s,Text::EtaHint));
-    },[&] {
-        section(T(s,Text::FarmShort));
-        row(T(s,Text::KilledMobs),retained(u,FarmKills,u.killedMobs,grouped(u.killedMobs)).c_str());
-        moneyRow(s,u);
-        row(T(s,Text::PenyaHour),u.hasData && liveKnown(u,FarmMoney) ? number(u.statistics.view().penyaPerHour,true,s.language).c_str() : Dash);
-    });
-    ImGui::Dummy({0,12*S});
-    columns("overview-bottom",[&] {
-        section(T(s,Text::Damage));
-        row(T(s,Text::Dps),liveKnown(u,FarmDamage) ? number(dps(u),true,s.language).c_str() : Dash,DpsInk);
-        row(T(s,Text::TotalDamage),retained(u,FarmDamage,u.snapshot.damage,number(u.snapshot.damage,true,s.language)).c_str(),DamageInk);
-        row(T(s,Text::IncomingDamage),known(u,FarmIncomingDamage) ? grouped(u.farm.totals().incomingDamage).c_str() : Dash,IncomingInk);
-    },[&] {
-        section(T(s,Text::Loot));
-        const auto& total=u.farm.totals();
-        lootTable(s,u,total.knownFields,total.loot,total.lootItems);
-    });
+size_t farmListLimit(const Settings& s,const char* id,size_t count,size_t previewCount) {
+    if(count<=previewCount) return count;
+    auto* storage=ImGui::GetStateStorage();
+    const auto key=ImGui::GetID(id);
+    bool expanded=storage->GetBool(key);
+    const auto label=expanded ? std::string(T(s,Text::ShowFewer)) :
+        std::string(T(s,Text::ShowAll))+" ("+std::to_string(count)+")";
+    if(button(id,label.c_str(),{0,26*S})) {
+        expanded=!expanded;
+        storage->SetBool(key,expanded);
+    }
+    return expanded ? count : previewCount;
 }
-void damagePage(const Settings& s,const UiState& u) {
+void farmDamage(const Settings& s,const UiState& u) {
     columns("combat-columns",[&] {
-        section(T(s,Text::Outgoing));
-        row(T(s,Text::TotalDamage),retained(u,FarmDamage,u.snapshot.damage,number(u.snapshot.damage,true,s.language)).c_str(),DamageInk);
-        row(T(s,Text::Hits),retained(u,FarmHits,u.snapshot.hits,grouped(u.snapshot.hits)).c_str());
-        row(T(s,Text::PeakHit),retained(u,FarmPeak,u.farm.totals().peakHit,number(u.farm.totals().peakHit)).c_str(),CriticalInk);
-        ImGui::Dummy({0,12*S});
         section(T(s,Text::RecentCombat)); hint(T(s,Text::RecentHint));
         row(T(s,Text::Dps),liveKnown(u,FarmDamage) ? number(dps(u),true,s.language).c_str() : Dash,DpsInk);
         const auto& recent=u.liveCombat.view();
@@ -775,22 +761,33 @@ void damagePage(const Settings& s,const UiState& u) {
         const auto& total=u.farm.totals();
         incomingRows(s,total.knownFields,total.incomingDamage,total.incomingHits,total.incomingAttempts,total.dodges,total.blocks);
     });
+    section(T(s,Text::Outgoing));
+    columns("outgoing-columns",[&] {
+        row(T(s,Text::TotalDamage),retained(u,FarmDamage,u.snapshot.damage,number(u.snapshot.damage,true,s.language)).c_str(),DamageInk);
+        row(T(s,Text::Hits),retained(u,FarmHits,u.snapshot.hits,grouped(u.snapshot.hits)).c_str());
+    },[&] {
+        row(T(s,Text::PeakHit),retained(u,FarmPeak,u.farm.totals().peakHit,number(u.farm.totals().peakHit)).c_str(),CriticalInk);
+    });
 }
-void experiencePage(const Settings& s,const UiState& u) {
-    row(T(s,Text::ExperienceHour),u.hasData && liveKnown(u,FarmExperience) ? number(xpHour(u),true,s.language).c_str() : Dash);
-    row(T(s,Text::Received),retained(u,FarmExperience,u.snapshot.experience,number(u.snapshot.experience)).c_str());
-    row(T(s,Text::NextLevel),eta(s,u).c_str()); hint(T(s,Text::EtaHint));
-    row(T(s,Text::Progress),known(u,FarmProgress) ? percentage(u.snapshot.levelProgress*100,true).c_str() : Dash);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,{0,0});
-    ImGui::ProgressBar(known(u,FarmProgress) ? static_cast<float>(u.snapshot.levelProgress) : 0,{-1,4*S},"");
-    ImGui::PopStyleVar();
-    ImGui::Dummy({0,15*S});
-    section(T(s,Text::Rewards));
-    moneyRow(s,u);
+void farmExperience(const Settings& s,const UiState& u) {
+    columns("experience-columns",[&] {
+        row(T(s,Text::ExperienceHour),u.hasData && liveKnown(u,FarmExperience) ? number(xpHour(u),true,s.language).c_str() : Dash);
+        row(T(s,Text::Received),retained(u,FarmExperience,u.snapshot.experience,number(u.snapshot.experience)).c_str());
+        row(T(s,Text::NextLevel),eta(s,u).c_str()); hint(T(s,Text::EtaHint));
+        row(T(s,Text::Progress),known(u,FarmProgress) ? percentage(u.snapshot.levelProgress*100,true).c_str() : Dash);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,{0,0});
+        ImGui::ProgressBar(known(u,FarmProgress) ? static_cast<float>(u.snapshot.levelProgress) : 0,{-1,4*S},"");
+        ImGui::PopStyleVar();
+    },[&] {
+        row(T(s,Text::KilledMobs),retained(u,FarmKills,u.killedMobs,grouped(u.killedMobs)).c_str());
+        moneyRow(s,u);
+        row(T(s,Text::PenyaHour),u.hasData && liveKnown(u,FarmMoney) ? number(u.statistics.view().penyaPerHour,true,s.language).c_str() : Dash);
+    });
 }
-void lootPage(const Settings& s,const UiState& u) {
+void farmLoot(const Settings& s,const UiState& u) {
     const auto& total=u.farm.totals();
-    lootTable(s,u,total.knownFields,total.loot,total.lootItems);
+    const auto limit=farmListLimit(s,"farm-loot-limit",total.lootItems,5);
+    lootTable(s,u,total.knownFields,total.loot,total.lootItems,static_cast<uint32_t>(limit));
 }
 void touchPage(const Settings& s,const UiState& u) {
     const auto& stats=u.touches;
@@ -896,15 +893,15 @@ void touchPage(const Settings& s,const UiState& u) {
         ImGui::EndTable();
     }
 }
-void historyPage(const Settings& s,UiState& u) {
+void farmHistory(const Settings& s,UiState& u) {
     if(u.historyError) {
         ImGui::TextWrapped("%s",T(s,Text::HistoryError));
         if(button("retry-history",T(s,Text::Retry),{130*S,32*S})) u.retryHistory=true;
         ImGui::Spacing();
     }
     if(u.history.empty()) { ImGui::TextDisabled("%s",T(s,Text::NoHistory)); return; }
-    size_t visible=0;
-    for(auto record=u.history.rbegin();record!=u.history.rend() && visible<HistoryLimit;++record,++visible) {
+    const auto limit=farmListLimit(s,"farm-history-limit",std::min(u.history.size(),HistoryLimit),4);
+    for(auto record=u.history.rbegin(),end=record+limit;record!=end;++record) {
         char date[64]{};
         const auto seconds=record->startedMs/1000;
         if(seconds<=static_cast<uint64_t>(std::numeric_limits<std::time_t>::max())) {
@@ -915,7 +912,7 @@ void historyPage(const Settings& s,UiState& u) {
         const auto title=std::string(*date ? date : Dash)+"  ·  "+duration(record->activeSeconds)+
             "###farm-"+std::to_string(record->startedMs)+"-"+std::to_string(record->endedMs);
         ImGui::PushID(title.c_str());
-        if(ImGui::CollapsingHeader(title.c_str(),record==u.history.rbegin() ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
+        if(ImGui::CollapsingHeader(title.c_str())) {
             const auto fields=record->capabilities;
             row(T(s,Text::Stopwatch),duration(record->activeSeconds).c_str());
             const bool saved=(fields&FarmDataAvailable)!=0;
@@ -931,6 +928,39 @@ void historyPage(const Settings& s,UiState& u) {
             lootTable(s,u,fields,record->loot,record->lootItems);
         }
         ImGui::PopID();
+    }
+}
+constexpr std::array FarmSections{Text::Experience,Text::Damage,Text::Loot,Text::History};
+Text farmNavigation(const Settings& s,float width,bool wrapped) {
+    Text jump=Text::Count;
+    const int perRow=wrapped ? 2 : 4;
+    const float gap=ImGui::GetStyle().ItemSpacing.x;
+    const float buttonWidth=std::max(1.f,(width-gap*(perRow-1))/perRow);
+    const float left=ImGui::GetCursorPosX();
+    ImGui::PushFont(nullptr,15*S);
+    for(size_t i=0;i<FarmSections.size();++i) {
+        if(i%perRow) ImGui::SameLine();
+        else ImGui::SetCursorPosX(left);
+        ImGui::PushID(static_cast<int>(FarmSections[i]));
+        if(button("farm-jump",T(s,FarmSections[i]),{buttonWidth,25*S})) jump=FarmSections[i];
+        ImGui::PopID();
+    }
+    ImGui::PopFont();
+    return jump;
+}
+void farmPage(const Settings& s,UiState& u,Text jump) {
+    for(const auto title:FarmSections) {
+        if(title!=FarmSections.front()) ImGui::Dummy({0,8*S});
+        if(jump==title)
+            ImGui::SetScrollFromPosY(ImGui::GetCursorScreenPos().y-ImGui::GetWindowPos().y,0);
+        section(T(s,title));
+        switch(title) {
+        case Text::Experience: farmExperience(s,u); break;
+        case Text::Damage: farmDamage(s,u); break;
+        case Text::Loot: farmLoot(s,u); break;
+        case Text::History: farmHistory(s,u); break;
+        default: break;
+        }
     }
 }
 void overlayOption(const Settings& s,UiState& u,const char* id,Text label,OverlaySettings& overlay,Text tooltip) {
@@ -1621,15 +1651,16 @@ void drawUi(Settings& s, UiState& u, float dt) {
         else {
             text(d,{p.x+17*S,p.y+20*S},"FTools",23,Mint);
         }
-        const Text pages[]={Text::Overview,Text::Damage,Text::Experience,Text::Overlays,Text::Settings,Text::History,Text::Loot,Text::Calculator,Text::Leash,Text::Touches};
-        const int order[]={0,1,2,6,9,8,3,5,7,4};
-        constexpr auto pageCount=static_cast<int>(std::size(pages));
-        static_assert(std::size(order)==std::size(pages));
-        if(u.page<0 || u.page>=pageCount) u.page=0;
+        struct MenuLink { int page; Text label; };
+        constexpr MenuLink links[]={{0,Text::FarmShort},{9,Text::Touches},{8,Text::Leash},
+            {3,Text::Overlays},{7,Text::Calculator},{4,Text::Settings}};
+        constexpr auto pageCount=static_cast<int>(std::size(links));
+        if(std::ranges::none_of(links,[&](MenuLink link) { return link.page==u.page; })) u.page=0;
         const float navStep=std::min(36*S,(size.y-125*S)/pageCount);
         const float navHeight=std::min(30*S,navStep-3*S);
+        Text pageTitle=links[0].label;
         for(int position=0;position<pageCount;++position) {
-            const int i=order[position];
+            const auto [i,label]=links[position];
             ImVec2 q{p.x+8*S,p.y+69*S+position*navStep};
             ImGui::SetCursorScreenPos(q);
             ImGui::PushID(i);
@@ -1643,9 +1674,10 @@ void drawUi(Settings& s, UiState& u, float dt) {
             if(glow>.01f) d->AddRectFilled(q,{q.x+nav-16*S,q.y+navHeight},color(Mint,glow*.04f));
             if(selected) d->AddRectFilled({p.x,q.y+7*S},{p.x+2*S,q.y+23*S},color(Mint));
             if(narrow) icon(d,{q.x+6*S,q.y+6*S},i,color(selected ? Mint : Muted));
-            else text(d,{q.x+10*S,q.y+5*S},T(s,pages[i]),16,selected ? Mint : Muted);
-            if(narrow) hint(T(s,pages[i]));
+            else text(d,{q.x+10*S,q.y+5*S},T(s,label),16,selected ? Mint : Muted);
+            if(narrow) hint(T(s,label));
             if(clicked) u.page=i;
+            if(u.page==i) pageTitle=label;
             ImGui::PopID();
         }
         const char* versionLabel=T(s,Text::VersionLabel);
@@ -1682,34 +1714,36 @@ void drawUi(Settings& s, UiState& u, float dt) {
             const auto delta=ImGui::GetIO().MouseDelta;
             u.menuPosition={keepOnScreen(p.x+delta.x,size.x,display.x,10),keepOnScreen(p.y+delta.y,size.y,display.y,10)};
         }
-        text(d,{p.x+left,p.y+20*S},T(s,pages[u.page]),21);
+        text(d,{p.x+left,p.y+20*S},T(s,pageTitle),21);
         ImGui::SetCursorPos({size.x-44*S,15*S});
         if(ImGui::InvisibleButton("close",{28*S,28*S})) u.menu=false;
         hint(T(s,Text::Close));
         float cx=p.x+size.x-30*S,cy=p.y+29*S;
         d->AddLine({cx-4*S,cy-4*S},{cx+4*S,cy+4*S},color(Muted),1.6f*S);
         d->AddLine({cx+4*S,cy-4*S},{cx-4*S,cy+4*S},color(Muted),1.6f*S);
-        const bool calculator=u.page==7;
-        const bool independent=calculator || u.page==8 || u.page==9;
+        const float contentWidth=size.x-left-22*S;
         ImGui::SetCursorPos({left,56*S});
-        if(!independent) {ImGui::PushFont(nullptr,16*S); sessionControls(s,u,true); ImGui::PopFont();}
-        auto timer=duration(u.farm.seconds());
-        auto timerWidth=ImGui::GetFont()->CalcTextSizeA(18*S,10000,0,timer.c_str()).x;
-        const bool wrapToolbar=size.x-left-22*S<335*S;
-        if(!independent) text(d,{p.x+size.x-22*S-timerWidth,p.y+(wrapToolbar ? 94 : 61)*S},timer.c_str(),18);
-        const float header=independent ? 56.f : wrapToolbar ? 128.f : 98.f;
+        float header=56.f;
+        Text jump=Text::Count;
+        if(u.page==0) {
+            const auto timer=duration(u.farm.seconds());
+            const auto timerWidth=ImGui::GetFont()->CalcTextSizeA(18*S,10000,0,timer.c_str()).x;
+            ImGui::PushFont(nullptr,16*S);
+            sessionControls(s,u,true,timerWidth+34*S);
+            ImGui::PopFont();
+            text(d,{p.x+size.x-22*S-timerWidth,p.y+61*S},timer.c_str(),18);
+            ImGui::SetCursorPosX(left);
+            jump=farmNavigation(s,std::max(1.f,contentWidth),contentWidth<250*S);
+            header=ImGui::GetCursorPosY()/S+3;
+        }
         d->AddLine({p.x+left,p.y+header*S},{p.x+size.x-22*S,p.y+header*S},color(Border,.7f));
         ImGui::SetCursorPos({left,(header+10)*S});
         ImGui::PushID(u.page);
-        ImGui::BeginChild("content",{size.x-left-22*S,size.y-(header+46)*S},ImGuiChildFlags_None);
+        ImGui::BeginChild("content",{contentWidth,std::max(1.f,size.y-(header+46)*S)},ImGuiChildFlags_None);
         switch(u.page) {
-        case 0: overview(s,u); break;
-        case 1: damagePage(s,u); break;
-        case 2: experiencePage(s,u); break;
+        case 0: farmPage(s,u,jump); break;
         case 3: overlayPage(s,u); break;
         case 4: settingsPage(s,u); break;
-        case 5: historyPage(s,u); break;
-        case 6: lootPage(s,u); break;
         case 7: calculatorPage(s,u); break;
         case 8: leashPage(s,u); break;
         case 9: touchPage(s,u); break;
