@@ -48,6 +48,7 @@ Settings loadSettings(const std::filesystem::path& path) {
         else if (key == "automaticUpdates") { if(value=="0" || value=="1") s.automaticUpdates=value=="1"; }
         else if (key == "cursor") input >> s.cursor;
         else if (key == "hideLootNotifications") { if(value=="0" || value=="1") s.hideLootNotifications=value=="1"; }
+        else if (key == "onlineGiftNotifications") { if(value=="0" || value=="1") s.onlineGiftNotifications=value=="1"; }
         else if (key == "convertCurrency") input >> s.convertCurrency;
         else if (key == "autoLeft") input >> s.autoLeft;
         else if (key == "leash.enabled") {if(value=="0" || value=="1") s.leash.enabled=value=="1";}
@@ -107,7 +108,8 @@ bool saveSettings(const std::filesystem::path& path, const Settings& settings) {
          << std::setprecision(7) << "\nscale=" << s.scale << "\nopacity=" << s.opacity
          << "\nbodyOpacity=" << s.bodyOpacity << "\nanimations=" << s.animations << "\ncursor=" << s.cursor << "\nconvertCurrency=" << s.convertCurrency << "\nautoLeft=" << s.autoLeft;
     file << "\nautomaticUpdates=" << s.automaticUpdates
-         << "\nhideLootNotifications=" << s.hideLootNotifications;
+         << "\nhideLootNotifications=" << s.hideLootNotifications
+         << "\nonlineGiftNotifications=" << s.onlineGiftNotifications;
     const auto& l=s.leash;
     file << "\nleash.enabled=" << l.enabled << "\nleash.indicator=" << l.indicator << "\nleash.map=" << l.map
          << "\nleash.warningOnly=" << l.warningOnly << "\nleash.highlight=" << l.highlight

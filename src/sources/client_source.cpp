@@ -41,6 +41,9 @@ void Reader::disconnect() { impl_.reset(); }
 void Reader::hideLootNotifications(bool hidden) noexcept {
     if(impl_ && impl_->tapping) setLootNotificationsHidden(hidden);
 }
+OnlineGift Reader::onlineGift() const noexcept {
+    return impl_ && impl_->tapping ? readOnlineGift(*impl_,impl_->layout) : OnlineGift{};
+}
 bool Reader::pollLeash(LeashFrame& output,const LeashOptions& options,bool clear) {
     output={};
     if(!impl_ || !impl_->tapping) return false;

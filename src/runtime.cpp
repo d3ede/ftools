@@ -88,6 +88,9 @@ public:
     std::unique_ptr<source::Reader> live;
     source::Status liveStatus=source::Status::Waiting;
     double lastSourcePoll=-1;
+    OnlineGiftNotice giftNotice;
+    OnlineGift onlineGift;
+    ULONGLONG nextGiftPoll=0;
     uint64_t sourceGeneration=0;
     ReceiptFeed receiptFeed;
     uint32_t checkpointCharacter=0;
@@ -351,6 +354,7 @@ public:
         if(!checkpointCharacter) if(const auto record=ui.farm.stop(now(),utcMs())) { appendHistory(ui.history,*record); saveFarmHistory(); }
         if(checkpointCharacter) { ui.farm=FarmSession{}; checkpointCharacter=0; checkpointLoaded=false; ui.statistics={}; }
         live.reset(); ui.farm.rebaseSource(); sourceGeneration=0; lastSourcePoll=-1; clearFeed();
+        giftNotice={}; onlineGift={}; nextGiftPoll=0;
         itemDescriptions.clear();
         ui.touches={}; ui.touchesAvailable=false;
         auto next=std::make_unique<source::Reader>();
@@ -367,6 +371,7 @@ public:
         if(!checkpointCharacter) if(const auto record=ui.farm.stop(now(),utcMs())) { appendHistory(ui.history,*record); saveFarmHistory(); }
         if(checkpointCharacter && saved) { ui.farm=FarmSession{}; checkpointCharacter=0; checkpointLoaded=false; ui.statistics={}; }
         live.reset(); ui.farm.rebaseSource(); ui.sourceAvailable=false; ui.sourceState=SourceState::None; clearFeed();
+        giftNotice={}; onlineGift={}; nextGiftPoll=0;
         itemDescriptions.clear();
         ui.touches={}; ui.touchesAvailable=false;
     }
@@ -584,6 +589,22 @@ public:
            (settings.leash.warningOnly && summary.remaining>settings.leash.warning)){boundaryWorldReady=true;return true;}
         const bool drawn=drawWorldBoundary(device,boundaryMesh,camera,surfaceStyle());boundaryWorldReady=drawn;return drawn;
     }
+    void updateGiftNotification(ImVec2 display) {
+        ui.onlineGiftOutline={};
+        if(!live || !settings.onlineGiftNotifications) {
+            onlineGift={}; nextGiftPoll=0;
+            return;
+        }
+        const auto now=GetTickCount64();
+        if(now>=nextGiftPoll) {
+            nextGiftPoll=now+200;
+            onlineGift=live->onlineGift();
+            if(giftNotice.observe(onlineGift)) MessageBeep(MB_ICONASTERISK);
+        }
+        if(onlineGift.width!=display.x || onlineGift.height!=display.y) return;
+        const auto& b=onlineGift.bounds;
+        ui.onlineGiftOutline={{float(b[0]),float(b[1])},{float(b[2]),float(b[3])}};
+    }
     void render() {
         if(live) pollLive();
         if(lost || !window || !IsWindow(window)) return;
@@ -608,6 +629,7 @@ public:
         if(ui.menu) updater.menuOpened(settings.automaticUpdates,ui.preview,settings.language);
         updater.poll(ui.menu); ui.update=updater.status();
         icons.beginFrame();
+        updateGiftNotification(ImGui::GetIO().DisplaySize);
         drawUi(settings,ui,dt);
         if(ui.checkUpdates) { ui.checkUpdates=false; updater.check(); }
         if(ui.installUpdate || ui.rollbackUpdate) {

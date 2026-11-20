@@ -41,7 +41,7 @@ enum class Text {
     Touches, NoTouches, TouchesUnavailable, TouchItemLimit, TouchTotal, TouchProperty, TouchCount, TouchShare,
     TouchShareHint, TouchStrength, TouchDexterity, TouchIntelligence, TouchStamina, TouchCriticalChance,
     TouchCriticalDamage, TouchSpeed, TouchAttackSpeed, TouchMonsterDamage, TouchAttack, TouchHealth,
-    TouchMaxMana, TouchCastSpeed, TouchFocus, TouchMana, Count
+    TouchMaxMana, TouchCastSpeed, TouchFocus, TouchMana, OnlineGiftNotifications, OnlineGiftNotificationsHint, Count
 };
 struct Translation { const char* en; const char* ru; };
 inline constexpr auto Catalog = std::to_array<Translation>({
@@ -258,7 +258,10 @@ inline constexpr auto Catalog = std::to_array<Translation>({
     {"Speed", "Скорость"}, {"Attack speed", "Скорость атаки"},
     {"Damage dealt to monsters", "Наносимый монстрам урон"}, {"ATK", "АТК"},
     {"HP", "ОЗ"}, {"Max MP", "Запас ОМ"}, {"Casting speed", "Скорость заклинаний"},
-    {"FP", "ОЭ"}, {"MP", "ОМ"}
+    {"FP", "ОЭ"}, {"MP", "ОМ"},
+    {"Online gift notification", "Уведомлять о подарке за онлайн"},
+    {"Play a sound once when an online gift is ready and outline its icon until the gift is collected.",
+     "Подать звуковой сигнал, когда подарок за онлайн доступен, и обвести его значок до получения."}
 });
 static_assert(Catalog.size() == static_cast<size_t>(Text::Count));
 inline const char* tr(Language language, Text text) {

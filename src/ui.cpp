@@ -1210,6 +1210,8 @@ void settingsPage(Settings& s, UiState& u) {
     u.changed |= toggle(s,"cursor",Text::Cursor,s.cursor,Text::CursorHint);
     ImGui::Spacing(); ImGui::Spacing();
     u.changed |= toggle(s,"hide-loot-notifications",Text::HideLootNotifications,s.hideLootNotifications,Text::HideLootNotificationsHint);
+    ImGui::Spacing();
+    u.changed |= toggle(s,"online-gift-notifications",Text::OnlineGiftNotifications,s.onlineGiftNotifications,Text::OnlineGiftNotificationsHint);
     ImGui::Spacing(); ImGui::Spacing();
     section(T(s,Text::Updates));
     u.changed |= toggle(s,"automatic-updates",Text::AutomaticUpdates,s.automaticUpdates,Text::AutomaticUpdatesHint);
@@ -1524,6 +1526,14 @@ void style() {
 void drawUi(Settings& s, UiState& u, float dt) {
     const auto display=ImGui::GetIO().DisplaySize;
     if(display.x<64 || display.y<64) return;
+    const auto& gift=u.onlineGiftOutline;
+    if(s.onlineGiftNotifications && gift.max.x>gift.min.x && gift.max.y>gift.min.y &&
+       gift.min.x>=0 && gift.min.y>=0 && gift.max.x<=display.x && gift.max.y<=display.y) {
+        const ImVec2 low{gift.min.x-2,gift.min.y-2},high{gift.max.x+2,gift.max.y+2};
+        auto* draw=ImGui::GetForegroundDrawList();
+        draw->AddRect(low,high,IM_COL32(9,24,17,230),5.f,4.f);
+        draw->AddRect(low,high,Mint,5.f,2.f);
+    }
     auto fit=layout(display.x,display.y,s.scale);
     S=fit.scale;
     style(); ImGui::GetStyle().ScaleAllSizes(S);

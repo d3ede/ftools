@@ -143,6 +143,58 @@ bool readHudLayout(const Memory& memory,const ClientLayout& layout,HudLayout& ou
         static_cast<std::uint32_t>(top),static_cast<std::uint32_t>(bottom),true};
     return true;
 }
+OnlineGift readOnlineGift(const Memory& memory,const ClientLayout& layout) noexcept {
+    std::uint32_t player=0,type=0,deleted=0,character=0,world=0,vtable=0,id=0;
+    if(!layout.onlineGiftWorld || !layout.onlineGiftWorldVtable ||
+       !read(memory,layout.player,player) || player<0x10000 || player>UINT32_MAX-0x324 ||
+       !read(memory,player+4,deleted) || (deleted&1) || !read(memory,player+0x170,type) || type!=5 ||
+       !read(memory,player+0x320,character) || !character ||
+       !read(memory,layout.onlineGiftWorld,world) || world<0x10000 || world>UINT32_MAX-0x10b8 ||
+       !read(memory,world,vtable) || vtable!=layout.onlineGiftWorldVtable ||
+       !read(memory,world+0x30,id) || id!=0x64) return {};
+
+    // The world HUD owns up to ten shortcut buttons. The gift has its own entry key.
+    struct Shortcut { std::uint32_t window,key; };
+    constexpr std::uint32_t giftKey=0x7fff0001;
+    std::array<std::uint32_t,2> range{};
+    std::array<Shortcut,10> shortcuts{};
+    if(!read(memory,world+0x109c,range) || range[0]<0x10000 || range[1]<range[0] ||
+       (range[1]-range[0])%sizeof(Shortcut) || range[1]-range[0]>sizeof(shortcuts)) return {};
+    const auto count=(range[1]-range[0])/sizeof(Shortcut);
+    if(count && !memory.read(range[0],std::as_writable_bytes(std::span(shortcuts).first(count)))) return {};
+    const auto end=shortcuts.begin()+count;
+    const auto button=std::find_if(shortcuts.begin(),end,[](const Shortcut& entry){return entry.key==giftKey;});
+    std::array<std::uint32_t,4> gift{}; // availability, native deadline, item ID, quantity
+    if(!read(memory,world+0x10a8,gift)) return {};
+    if(!gift[0] || !gift[2] || gift[2]==UINT32_MAX || !gift[3] || gift[3]>INT32_MAX)
+        return {OnlineGift::State::Waiting,character};
+    if(button==end) return {};
+    const auto icon=button->window;
+    std::uint32_t parent=0;
+    if(icon<0x10000 || icon>UINT32_MAX-0x88 || !read(memory,icon+0x18,parent) || parent!=world) return {};
+
+    OnlineGift result{OnlineGift::State::Ready,character,gift[2],gift[3]};
+    std::uint8_t worldVisible=0,iconVisible=0;
+    std::uint32_t style=0;
+    std::array<std::int32_t,4> rect{},viewport{};
+    std::array<std::int32_t,2> origin{};
+    if(!read(memory,world+0x34,worldVisible) || !worldVisible ||
+       !read(memory,icon+0x34,iconVisible) || !iconVisible ||
+       !read(memory,icon+0x40,style) || !(style&0x20000) ||
+       !read(memory,world+0x78,viewport) || viewport[0]!=0 || viewport[1]!=0 ||
+       viewport[2]<64 || viewport[3]<64 || viewport[2]>16384 || viewport[3]>16384 ||
+       !read(memory,world+((style&0x4000000) ? 0x78 : 0x88),origin) ||
+       !read(memory,icon+0x78,rect)) return result;
+    // Child rectangles are relative to the parent's frame or client origin.
+    const auto left=std::int64_t(rect[0])+origin[0],top=std::int64_t(rect[1])+origin[1];
+    const auto right=std::int64_t(rect[2])+origin[0],bottom=std::int64_t(rect[3])+origin[1];
+    if(left>=0 && top>=0 && right>left && bottom>top && right<=viewport[2] && bottom<=viewport[3]) {
+        result.bounds={static_cast<std::int32_t>(left),static_cast<std::int32_t>(top),
+                       static_cast<std::int32_t>(right),static_cast<std::int32_t>(bottom)};
+        result.width=viewport[2];result.height=viewport[3];
+    }
+    return result;
+}
 bool decodeMainInventoryUpdate(std::span<const std::byte> packet,std::uint32_t& slot) noexcept {
     if(packet.size()<15) return false;
     const auto kind=std::to_integer<unsigned>(packet[2]);

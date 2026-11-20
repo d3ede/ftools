@@ -21,6 +21,7 @@ struct RawSample {
 Status readRaw(const Memory& memory, const ClientLayout& layout, RawSample& output) noexcept;
 bool readItemMetadata(const Memory&,const ClientLayout& layout,std::uint64_t itemId,ItemMetadata&) noexcept;
 bool readHudLayout(const Memory&,const ClientLayout& layout,HudLayout&) noexcept;
+OnlineGift readOnlineGift(const Memory&,const ClientLayout&) noexcept;
 bool experienceDifference(const Memory&,const ClientLayout& layout,std::uint32_t beforeLevel,std::uint64_t beforeXp,
     std::uint32_t afterLevel,std::uint64_t afterXp,Change&) noexcept;
 struct InventorySlot {

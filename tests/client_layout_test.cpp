@@ -132,6 +132,22 @@ void discovery() {
         f.expected.randomOptionUpdate=0;
         f.accept();
     }
+    for(auto base:{0x400000u,0x17000000u}) {
+        Fixture f{base};
+        const auto update=base+0x4800,setter=base+0x4900,constructor=base+0x4a00;
+        f.memory.pattern(update,signatures::onlineGiftUpdate);
+        f.memory.pattern(setter+0x32,signatures::onlineGiftState);
+        f.memory.pattern(constructor,signatures::onlineGiftWorldType);
+        f.expected.onlineGiftWorld=base+0xa300;f.expected.onlineGiftWorldVtable=base+0x6200;
+        f.memory.put(update+2,f.expected.onlineGiftWorld);
+        f.memory.call(update+0x16,setter);
+        f.memory.put(constructor+8,f.expected.onlineGiftWorldVtable);
+        f.memory.put(f.expected.onlineGiftWorldVtable,f.expected.handlers[0]);
+        f.accept();
+        f.memory.call(update+0x16,setter+1);
+        f.expected.onlineGiftWorld=f.expected.onlineGiftWorldVtable=0;
+        f.accept();
+    }
     auto resources=Fixture{};resources.memory.image.resize(0x16000);
     resources.expected.size=0x16000;resources.memory.put(resources.memory.base+0x80+offsetof(IMAGE_NT_HEADERS32,OptionalHeader)+offsetof(IMAGE_OPTIONAL_HEADER32,SizeOfImage),std::uint32_t{0x16000});
     resources.memory.put(resources.memory.base+0x80+offsetof(IMAGE_NT_HEADERS32,FileHeader)+offsetof(IMAGE_FILE_HEADER,TimeDateStamp),std::uint32_t{123456});
@@ -187,6 +203,7 @@ void file(const char* path) {
     ClientLayout layout;assert(discoverClientLayout(memory,memory.base,layout));
     assert(layout.worldView && layout.worldProjection && layout.worldViewport);
     std::cout<<"Local client layout verified: handlers="<<layout.handlers.size()<<", player=0x"<<std::hex<<layout.player<<", XP=0x"<<layout.experience<<", windows=0x"<<layout.windows<<", world view=0x"<<layout.worldView<<", random option update=0x"<<layout.randomOptionUpdate<<std::dec<<"\n";
+    std::cout<<"Optional online gift HUD: "<<(layout.onlineGiftWorld ? "bound" : "unavailable")<<"\n";
 }
 }
 int main(int argc,char** argv) {

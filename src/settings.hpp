@@ -18,6 +18,7 @@ struct Settings {
     bool automaticUpdates = false;
     bool cursor = true;
     bool hideLootNotifications = false;
+    bool onlineGiftNotifications = false;
     bool convertCurrency = true;
     bool autoLeft = true;
     LeashOptions leash;

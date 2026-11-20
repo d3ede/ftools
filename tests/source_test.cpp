@@ -87,6 +87,45 @@ void movedGlobals() {
     raw.level=67;raw.xp=10;raw.requiredXp=200;
     assert(tracker.observe(f.memory,layout,raw,sample)==Status::Ok && sample.experience==85);
 }
+void onlineGift() {
+    using ftools::OnlineGift;
+    using State=OnlineGift::State;
+    Fixture f;
+    auto layout=TestLayout;
+    assert(readOnlineGift(f.memory,layout).state==State::Unknown);
+    layout.onlineGiftWorld=0xc50000;layout.onlineGiftWorldVtable=0xb51000;
+    constexpr std::uint32_t world=0x350000,entries=0x360000,icon=0x370000;
+    f.memory.put(layout.onlineGiftWorld,world);
+    f.memory.put(world,layout.onlineGiftWorldVtable);
+    f.memory.put(world+0x30,std::uint32_t{0x64});
+    f.memory.put(world+0x34,std::uint8_t{1});
+    f.memory.put(world+0x78,std::array<std::int32_t,4>{0,0,1024,768});
+    f.memory.put(world+0x88,std::array<std::int32_t,2>{5,7});
+    f.memory.put(world+0x109c,std::array<std::uint32_t,2>{entries,entries+16});
+    f.memory.put(entries,std::array<std::uint32_t,4>{0,0x3c8,icon,0x7fff0001});
+    f.memory.put(icon+0x18,world);
+    f.memory.put(icon+0x34,std::uint8_t{1});
+    f.memory.put(icon+0x40,std::uint32_t{0x220010});
+    f.memory.put(icon+0x78,std::array<std::int32_t,4>{43,135,75,167});
+    f.memory.put(world+0x10a8,std::array<std::uint32_t,4>{0,0,4310,1});
+    ftools::OnlineGiftNotice notice;
+    const auto waiting=readOnlineGift(f.memory,layout);
+    assert(waiting.state==State::Waiting && !notice.observe(waiting)); // A zero timer still awaits client confirmation.
+    f.memory.put(world+0x10a8,std::array<std::uint32_t,4>{1,0,4310,1});
+    const auto ready=readOnlineGift(f.memory,layout);
+    assert(ready.state==State::Ready && ready.character==1234 && ready.item==4310 && ready.quantity==1);
+    assert((ready.bounds==std::array<std::int32_t,4>{48,142,80,174}));
+    assert(ready.width==1024 && ready.height==768 && notice.observe(ready) && !notice.observe(ready));
+    f.memory.put(icon+0x34,std::uint8_t{0});
+    const auto hidden=readOnlineGift(f.memory,layout);
+    assert(hidden.state==State::Ready && hidden.width==0 && !notice.observe(hidden));
+    assert(!notice.observe({}) && !notice.observe(ready));
+    assert(!notice.observe(waiting) && notice.observe(ready));
+    auto otherCharacter=ready;++otherCharacter.character;
+    assert(notice.observe(otherCharacter));
+    f.memory.put(world+0x109c,std::array<std::uint32_t,2>{entries,entries+88});
+    assert(readOnlineGift(f.memory,layout).state==State::Unknown);
+}
 void progression() {
     Fixture f;
     ProgressTracker tracker;
@@ -303,6 +342,6 @@ void inventoryUpdates() {
 }
 }
 int main() {
-    rawReads(); movedGlobals(); progression(); nativeEvents(); metadata(); experienceEvents(); hudLayout(); inventoryUpdates(); mobDamage();
+    rawReads(); movedGlobals(); onlineGift(); progression(); nativeEvents(); metadata(); experienceEvents(); hudLayout(); inventoryUpdates(); mobDamage();
     std::cout << "Source decoding, raw counters, XP transitions, incoming outcomes, receipts and bounds passed\n";
 }

@@ -188,6 +188,18 @@ bool discoverClientLayout(const Memory& memory, std::uint32_t base, ClientLayout
        image.value(update+0x5f)==result.objects && image.call(update+0x6e)==result.lookup &&
        image.code(update+0x91,signatures::randomOptionWrite) && image.code(update+0xe6,"C2 08 00"))
         result.randomOptionUpdate=update;
+    const auto giftUpdate=image.find(signatures::onlineGiftUpdate);
+    const auto giftType=image.find(signatures::onlineGiftWorldType);
+    if(giftUpdate && giftType) {
+        const auto setter=image.call(giftUpdate+0x16);
+        const auto world=image.value(giftUpdate+2),vtable=image.value(giftType+8);
+        if(setter && image.code(setter+0x32,signatures::onlineGiftState) && image.data(world,4) &&
+           image.region(vtable,4,IMAGE_SCN_MEM_READ,IMAGE_SCN_MEM_WRITE|IMAGE_SCN_MEM_EXECUTE) &&
+           image.region(image.value(vtable),16,IMAGE_SCN_MEM_READ|IMAGE_SCN_MEM_EXECUTE,IMAGE_SCN_MEM_WRITE)) {
+            result.onlineGiftWorld=world;
+            result.onlineGiftWorldVtable=vtable;
+        }
+    }
     if(const auto snapshot=image.find(signatures::worldSnapshot)) {
         const auto view=image.value(snapshot+21),projection=image.value(snapshot+78),viewport=image.value(snapshot+14);
         bool coherent=image.data(view,64) && image.data(projection,64) && image.data(viewport,24) &&

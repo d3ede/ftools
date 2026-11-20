@@ -127,6 +127,13 @@ int main() {
         ImGui::ActivateItemByID(id);frame();
         assert(!settings.hideLootNotifications && state.changed && settings.language==language);
         state.changed=false;
+        const auto gift=ImHashStr("###toggle",0,content->GetID("online-gift-notifications"));
+        ImGui::ActivateItemByID(gift);frame();
+        assert(settings.onlineGiftNotifications && state.changed && settings.language==language);
+        state.changed=false;
+        ImGui::ActivateItemByID(gift);frame();
+        assert(!settings.onlineGiftNotifications && state.changed && settings.language==language);
+        state.changed=false;
     }
     ImGui::DestroyContext();
     std::cout<<"Full-body placement drag, held-drag cancellation and normal Alt drag passed\n";

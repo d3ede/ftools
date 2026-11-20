@@ -33,6 +33,13 @@ inline constexpr std::string_view randomOptionUpdate =
 inline constexpr std::string_view randomOptionWrite =
     "0F B6 C7 3B 81 28 0A 00 00 73 44 69 C0 C8 00 00 00 03 81 2C 0A 00 00 83 78 08 00 74 32 "
     "85 C0 74 2E 80 FB 0A 75 10 8B 4C 24 0C 89 B8 80 00 00 00 89 88 84 00 00 00";
+inline constexpr std::string_view onlineGiftUpdate =
+    "8B 0D ?? ?? ?? ?? 5F 5E 85 C9 74 0F 52 FF 75 08 FF 75 FC FF 75 F8 E8 ?? ?? ?? ?? 8B E5 5D C2 04 00";
+inline constexpr std::string_view onlineGiftState =
+    "8D B1 94 10 00 00 8B 45 08 89 81 A8 10 00 00 A1 ?? ?? ?? ?? 03 45 0C 89 81 AC 10 00 00 "
+    "8B 45 10 89 81 B0 10 00 00 8B 45 14 89 81 B4 10 00 00 C7 81 B8 10 00 00 00 00 00 00 8B CE 68 01 00 FF 7F";
+inline constexpr std::string_view onlineGiftWorldType =
+    "8D B7 94 10 00 00 C7 07 ?? ?? ?? ?? C7 87 78 10 00 00 00 00 00 00 C7 87 7C 10 00 00 00 00 00 00";
 inline constexpr std::string_view player =
     "A1 ?? ?? ?? ?? 05 20 03 00 00 50 E8 ?? ?? ?? ?? A1 ?? ?? ?? ?? 8B 8F 8C 10 00 00 05 D8 11 00 00";
 inline constexpr std::string_view xp =

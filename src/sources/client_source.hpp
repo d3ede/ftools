@@ -4,6 +4,7 @@
 #include <memory>
 #include "leash.hpp"
 #include "leash_world.hpp"
+#include "online_gift.hpp"
 #include "touch_statistics.hpp"
 
 namespace ftools::source {
@@ -74,6 +75,7 @@ public:
     bool readTouches(TouchStatistics& output) const noexcept;
     void disconnect();
     void hideLootNotifications(bool hidden) noexcept;
+    OnlineGift onlineGift() const noexcept;
     bool pollLeash(LeashFrame& output,const LeashOptions& options,bool clear=false);
     bool leashProjection(LeashProjection& output) const;
 private:
