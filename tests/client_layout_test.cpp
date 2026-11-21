@@ -109,7 +109,7 @@ void discovery() {
     for(auto base:{0x400000u,0x17000000u}) {
         Fixture f{base};
         const auto boards=base+0x4800,time=base+0x4850,vendor=base+0x48a0,opened=base+0x4900;
-        const auto text=base+0x4950,textFrame=base+0x49a0,fontCall=textFrame+0x40,fontFrame=base+0x4b00;
+        const auto text=base+0x4950,textFrame=base+0x49a0,fontCall=textFrame+0xce,fontFrame=base+0x4b00;
         const auto flush=fontFrame+0x4b8,draw=fontFrame+0x5a2;
         f.expected.shops={base+0xa300,base+0x6200,base+0xa400,text+38,fontCall+42,{flush+22,draw+27}};
         f.memory.pattern(boards,signatures::shopBoards);f.memory.put(boards+1,f.expected.shops.boards+4);
@@ -120,11 +120,15 @@ void discovery() {
         f.memory.pattern(opened,signatures::shopOpen);f.memory.put(opened+1,f.expected.shops.activePlayer);
         f.memory.pattern(text,signatures::shopText);f.memory.call(text+33,textFrame);f.memory.put(text+45,f.expected.shops.boards+4);
         f.memory.pattern(textFrame,signatures::shopTextFrame);
+        f.memory.pattern(textFrame+0x46,signatures::shopTextArgument);
         f.memory.pattern(fontCall,signatures::shopFontCall);f.memory.call(fontCall+37,fontFrame);
         f.memory.pattern(fontFrame,signatures::shopFontFrame);
         f.memory.pattern(flush,signatures::shopGlyphFlush);
         f.memory.pattern(draw,signatures::shopGlyphDraw);
         f.accept();
+        f.memory.put(textFrame+0x51,std::uint8_t{0xc4});
+        const auto shops=f.expected.shops;f.expected.shops={};f.accept();
+        f.memory.pattern(textFrame+0x46,signatures::shopTextArgument);f.expected.shops=shops;
         f.memory.put(text+45,f.expected.shops.boards+8);f.expected.shops={};f.accept();
     }
     // Optional camera discovery must not disable otherwise supported statistics.

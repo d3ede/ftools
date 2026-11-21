@@ -129,9 +129,11 @@ void viewedShops() {
     visits.update(61008,1,false,{1234,world+8});
     assert(visits.empty());
 
-    constexpr std::uint32_t fontFrame=0x310000,textFrame=fontFrame+64;
-    f.memory.put(fontFrame,std::array{textFrame,layout.shops.fontReturn,0u,0u,board});
+    constexpr std::uint32_t fontFrame=0x310000,textFrame=fontFrame+0x100;
+    constexpr std::uint32_t vertexBuffer=0x320000;
+    f.memory.put(fontFrame,std::array{textFrame,layout.shops.fontReturn,0u,0u,vertexBuffer});
     f.memory.put(textFrame+4,layout.shops.textReturn);
+    f.memory.put(textFrame-0x38,board);
     assert(shopBoardForDraw(f.memory,layout.shops,layout.shops.drawReturns[0],fontFrame)==board);
     assert(shopBoardForDraw(f.memory,layout.shops,layout.shops.drawReturns[1],fontFrame)==board);
     assert(!shopBoardForDraw(f.memory,layout.shops,0x700000,fontFrame));

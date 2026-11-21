@@ -250,13 +250,14 @@ std::uint32_t shopBoardForDraw(const Memory& memory,const ClientLayout::Shops& s
     std::uintptr_t fontFrame) noexcept {
     if(!shops.textReturn || (returnAddress!=shops.drawReturns[0] && returnAddress!=shops.drawReturns[1]) ||
        fontFrame<0x10000 || fontFrame>UINT32_MAX-0x14 || (fontFrame&3)) return 0;
-    // These two verified x86 callers keep EBP frames. The font's third stack
-    // argument is the text object, which starts the native shop board.
-    std::array<std::uint32_t,5> font{};
+    // The font reuses its text argument slot for the vertex buffer. Read the
+    // original text object from the verified caller's saved local instead.
+    std::array<std::uint32_t,2> font{};
     if(!read(memory,static_cast<std::uint32_t>(fontFrame),font) || font[1]!=shops.fontReturn ||
        font[0]<=fontFrame || font[0]-fontFrame>4096 || font[0]>UINT32_MAX-8 || (font[0]&3)) return 0;
-    std::uint32_t textReturn=0;
-    return read(memory,font[0]+4,textReturn) && textReturn==shops.textReturn ? font[4] : 0;
+    std::uint32_t textReturn=0,board=0;
+    return read(memory,font[0]+4,textReturn) && textReturn==shops.textReturn &&
+        read(memory,font[0]-0x38,board) ? board : 0;
 }
 bool decodeMainInventoryUpdate(std::span<const std::byte> packet,std::uint32_t& slot) noexcept {
     if(packet.size()<15) return false;

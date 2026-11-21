@@ -220,7 +220,8 @@ bool discoverClientLayout(const Memory& memory, std::uint32_t base, ClientLayout
            image.data(activePlayer,4) &&
            image.region(vtable,4,IMAGE_SCN_MEM_READ,IMAGE_SCN_MEM_WRITE|IMAGE_SCN_MEM_EXECUTE) &&
            image.region(image.value(vtable),16,IMAGE_SCN_MEM_READ|IMAGE_SCN_MEM_EXECUTE,IMAGE_SCN_MEM_WRITE) &&
-           image.code(textFunction,signatures::shopTextFrame) && fontCall>=textFunction && fontCall-textFunction<0x100 &&
+           image.code(textFunction,signatures::shopTextFrame) && image.code(textFunction+0x46,signatures::shopTextArgument) &&
+           fontCall>=textFunction && fontCall-textFunction<0x100 &&
            image.code(fontFunction,signatures::shopFontFrame) && image.code(flush,signatures::shopGlyphFlush) &&
            draw>=flush && draw-fontFunction<0x800) {
             result.shops={list,vtable,activePlayer,text+38,fontCall+42,{flush+22,draw+27}};

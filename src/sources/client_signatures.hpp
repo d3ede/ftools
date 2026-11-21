@@ -57,6 +57,8 @@ inline constexpr std::string_view shopText =
     "8B 8D 0C F6 FF FF A1 ?? ?? ?? ??";
 inline constexpr std::string_view shopTextFrame =
     "53 8B DC 83 EC 08 83 E4 F8 83 C4 04 55 8B 6B 04 89 6C 24 04 8B EC";
+inline constexpr std::string_view shopTextArgument =
+    "8B 4E 24 89 45 A4 8B 43 10 89 45 C8 FF 30 8D 45 98 50 E8 ?? ?? ?? ??";
 inline constexpr std::string_view shopFontCall =
     "6A 00 FF 73 1C 66 0F 6E D1 FF 73 18 8B 4E 24 52 66 0F 6E C8 57 83 EC 08 0F 5B D2 C7 04 24 00 00 80 3F 0F 5B C9 E8 ?? ?? ?? ??";
 inline constexpr std::string_view shopFontFrame =
