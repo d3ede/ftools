@@ -1,6 +1,7 @@
 #pragma once
 #include "localization.hpp"
 #include "leash.hpp"
+#include "shop_visits.hpp"
 #include <filesystem>
 namespace ftools {
 struct OverlaySettings {
@@ -19,6 +20,8 @@ struct Settings {
     bool cursor = true;
     bool hideLootNotifications = false;
     bool onlineGiftNotifications = false;
+    bool markViewedShops = false;
+    int viewedShopResetMinutes = DefaultShopResetMinutes;
     bool convertCurrency = true;
     bool autoLeft = true;
     LeashOptions leash;

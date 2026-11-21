@@ -40,6 +40,31 @@ inline constexpr std::string_view onlineGiftState =
     "8B 45 10 89 81 B0 10 00 00 8B 45 14 89 81 B4 10 00 00 C7 81 B8 10 00 00 00 00 00 00 8B CE 68 01 00 FF 7F";
 inline constexpr std::string_view onlineGiftWorldType =
     "8D B7 94 10 00 00 C7 07 ?? ?? ?? ?? C7 87 78 10 00 00 00 00 00 00 C7 87 7C 10 00 00 00 00 00 00";
+inline constexpr std::string_view shopBoards =
+    "A1 ?? ?? ?? ?? 33 FF 85 C0 7E ?? 8B 55 08 85 FF 0F 88 ?? ?? ?? ?? 3B F8 "
+    "0F 8D ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 8B 0C B9 39 51 78";
+inline constexpr std::string_view shopBoardTime =
+    "8B 45 08 89 47 78 C7 87 A8 00 00 00 00 40 9C 45 FF 15 ?? ?? ?? ?? 56 66 0F 6E C0 "
+    "F3 0F E6 C0 C1 E8 1F F2 0F 58 04 C5 ?? ?? ?? ?? F2 0F 11 87 98 00 00 00";
+inline constexpr std::string_view shopWindow =
+    "8B F1 89 75 F0 E8 ?? ?? ?? ?? C7 45 FC 00 00 00 00 8D 8E 70 10 00 00 "
+    "C7 06 ?? ?? ?? ?? E8 ?? ?? ?? ?? C7 86 C0 02 00 00 00 00 00 00 8B C6 C7 86 A4 11 00 00 00 00 00 00 "
+    "C7 86 A8 11 00 00 00 00 00 00 C7 86 A0 11 00 00 00 00 00 00";
+inline constexpr std::string_view shopOpen =
+    "A1 ?? ?? ?? ?? 8D BB B4 0B 00 00 8B 8B D4 02 00 00 8D B5 78 FF FF FF 68 4F 02 00 00 89 88 2C 0C 00 00 B9 1E 00 00 00 F3 A5";
+inline constexpr std::string_view shopText =
+    "66 0F 6E C7 0F 5B C0 6A 00 6A 00 6A 00 56 F3 0F 5C 05 ?? ?? ?? ?? F3 0F 2C C0 50 FF B5 04 F6 FF FF E8 ?? ?? ?? ?? "
+    "8B 8D 0C F6 FF FF A1 ?? ?? ?? ??";
+inline constexpr std::string_view shopTextFrame =
+    "53 8B DC 83 EC 08 83 E4 F8 83 C4 04 55 8B 6B 04 89 6C 24 04 8B EC";
+inline constexpr std::string_view shopFontCall =
+    "6A 00 FF 73 1C 66 0F 6E D1 FF 73 18 8B 4E 24 52 66 0F 6E C8 57 83 EC 08 0F 5B D2 C7 04 24 00 00 80 3F 0F 5B C9 E8 ?? ?? ?? ??";
+inline constexpr std::string_view shopFontFrame =
+    "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 40 53 56 57";
+inline constexpr std::string_view shopGlyphFlush =
+    "FF B6 D8 00 00 00 8B 46 5C 6A 00 6A 04 50 8B 00 FF 90 44 01 00 00 8B 46 60";
+inline constexpr std::string_view shopGlyphDraw =
+    "8B 8E D8 00 00 00 85 C9 74 11 8B 46 5C 51 6A 00 6A 04 50 8B 00 FF 90 44 01 00 00 8B 4D D8";
 inline constexpr std::string_view player =
     "A1 ?? ?? ?? ?? 05 20 03 00 00 50 E8 ?? ?? ?? ?? A1 ?? ?? ?? ?? 8B 8F 8C 10 00 00 05 D8 11 00 00";
 inline constexpr std::string_view xp =

@@ -22,6 +22,10 @@ Status readRaw(const Memory& memory, const ClientLayout& layout, RawSample& outp
 bool readItemMetadata(const Memory&,const ClientLayout& layout,std::uint64_t itemId,ItemMetadata&) noexcept;
 bool readHudLayout(const Memory&,const ClientLayout& layout,HudLayout&) noexcept;
 OnlineGift readOnlineGift(const Memory&,const ClientLayout&) noexcept;
+ShopBrowse readShopBrowse(const Memory&,const ClientLayout&) noexcept;
+ShopBoard readShopBoard(const Memory&,std::uint32_t address) noexcept;
+std::uint32_t shopBoardForDraw(const Memory&,const ClientLayout::Shops&,std::uintptr_t returnAddress,
+    std::uintptr_t fontFrame) noexcept;
 bool experienceDifference(const Memory&,const ClientLayout& layout,std::uint32_t beforeLevel,std::uint64_t beforeXp,
     std::uint32_t afterLevel,std::uint64_t afterXp,Change&) noexcept;
 struct InventorySlot {

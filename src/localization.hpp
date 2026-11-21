@@ -41,7 +41,8 @@ enum class Text {
     Touches, NoTouches, TouchesUnavailable, TouchStorageError, TouchItemLimit, TouchTotal, TouchProperty, TouchCount, TouchShare,
     TouchShareHint, TouchStrength, TouchDexterity, TouchIntelligence, TouchStamina, TouchCriticalChance,
     TouchCriticalDamage, TouchSpeed, TouchAttackSpeed, TouchMonsterDamage, TouchAttack, TouchHealth,
-    TouchMaxMana, TouchCastSpeed, TouchFocus, TouchMana, OnlineGiftNotifications, OnlineGiftNotificationsHint, Count
+    TouchMaxMana, TouchCastSpeed, TouchFocus, TouchMana, OnlineGiftNotifications, OnlineGiftNotificationsHint,
+    MarkViewedShops, MarkViewedShopsHint, ResetViewedShopsHint, ShopResetInterval, ShopResetIntervalHint, Count
 };
 struct Translation { const char* en; const char* ru; };
 inline constexpr auto Catalog = std::to_array<Translation>({
@@ -262,7 +263,13 @@ inline constexpr auto Catalog = std::to_array<Translation>({
     {"FP", "ОЭ"}, {"MP", "ОМ"},
     {"Online gift notification", "Уведомлять о подарке за онлайн"},
     {"Play a sound once when an online gift is ready and outline its icon until the gift is collected.",
-     "Подать звуковой сигнал, когда подарок за онлайн доступен, и обвести его значок до получения."}
+     "Подать звуковой сигнал, когда подарок за онлайн доступен, и обвести его значок до получения."},
+    {"Mark viewed shops", "Помечать просмотренные лавки"},
+    {"Turn a shop's sign green after its items open. A reopened shop starts with its original color.",
+     "Название лавки станет зелёным после открытия списка товаров. При новом открытии лавки продавцом вернётся обычный цвет."},
+    {"Clear all viewed shop marks and restart the timer.", "Снять все отметки просмотренных лавок и запустить отсчёт заново."},
+    {"Clear marks every (min)", "Сбрасывать каждые (мин)"},
+    {"The chosen interval clears all viewed shop marks at once.", "Через заданный интервал все отметки просмотренных лавок сбрасываются одновременно."}
 });
 static_assert(Catalog.size() == static_cast<size_t>(Text::Count));
 inline const char* tr(Language language, Text text) {

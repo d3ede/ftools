@@ -134,6 +134,18 @@ int main() {
         ImGui::ActivateItemByID(gift);frame();
         assert(!settings.onlineGiftNotifications && state.changed && settings.language==language);
         state.changed=false;
+        const auto shops=ImHashStr("###toggle",0,content->GetID("mark-viewed-shops"));
+        const auto clear=ImHashStr("###control",0,content->GetID("reset-viewed-shops"));
+        ImGui::ActivateItemByID(clear);frame();
+        assert(!state.resetViewedShops);
+        ImGui::ActivateItemByID(shops);frame();frame();
+        assert(settings.markViewedShops && state.changed && settings.language==language);
+        ImGui::ActivateItemByID(clear);frame();
+        assert(state.resetViewedShops && settings.markViewedShops);
+        ImGui::ActivateItemByID(shops);frame();frame();
+        assert(!settings.markViewedShops);
+        state.resetViewedShops=false;
+        state.changed=false;
     }
     ImGui::DestroyContext();
     std::cout<<"Full-body placement drag, held-drag cancellation and normal Alt drag passed\n";

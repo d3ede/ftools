@@ -4,6 +4,7 @@
 #include "startup_readiness.hpp"
 #include "world_boundary.hpp"
 #include "world_pass.hpp"
+#include "shop_tint.hpp"
 #include <MinHook.h>
 #include <commctrl.h>
 #include <array>
@@ -12,6 +13,9 @@
 #include <filesystem>
 #include <fstream>
 #include <cstring>
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#endif
 
 namespace {
 using Present = HRESULT (WINAPI*)(IDirect3DDevice9*,const RECT*,const RECT*,HWND,const RGNDATA*);
@@ -36,6 +40,7 @@ UINT stopMessage = 0;
 thread_local bool insidePresent = false;
 thread_local bool insideWorld = false;
 std::atomic<bool> worldWanted{false};
+std::atomic<bool> shopTintWanted{false};
 std::atomic<DWORD> worldThread{0};
 ftools::WorldPass worldPass;
 SRWLOCK administration = SRWLOCK_INIT;
@@ -87,7 +92,7 @@ struct Diagnostics {
 } diagnostics;
 
 void shutdownOnWindowThread() {
-    worldWanted=false;worldPass.frame();
+    worldWanted=false;shopTintWanted=false;worldPass.frame();
     chainTable.restore(); deviceTable.restore();
     if(runtimeReady) { FTools_Shutdown(); runtimeReady = false; }
     const auto window=mainWindow.load();
@@ -216,6 +221,7 @@ void frame(IDirect3DDevice9* device,IDirect3DSwapChain9* chain,DWORD flags) {
         diagnostics.write("rendered",S_OK);
     }
     backbuffer->Release();
+    shopTintWanted.store(ftools::visitedShopTintWanted(),std::memory_order_relaxed);
     worldWanted.store(ftools::worldBoundaryWanted(),std::memory_order_relaxed);worldPass.frame();
 }
 HRESULT WINAPI presentHook(IDirect3DDevice9* device,const RECT* src,const RECT* dst,HWND window,const RGNDATA* dirty) {
@@ -359,10 +365,31 @@ HRESULT WINAPI worldFvf(IDirect3DDevice9* device,DWORD fvf) {
     const auto result=reinterpret_cast<Call>(deviceTable.original(89))(device,fvf);
     if(SUCCEEDED(result) && trackWorld())worldPass.pretransformed=(fvf&D3DFVF_POSITION_MASK)==D3DFVF_XYZRHW;return result;
 }
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma optimize("y", off)
+#endif
 HRESULT WINAPI worldPrimitive(IDirect3DDevice9* device,D3DPRIMITIVETYPE type,UINT start,UINT count) {
-    using Call=HRESULT(WINAPI*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT);const auto result=reinterpret_cast<Call>(deviceTable.original(81))(device,type,start,count);
-    if(SUCCEEDED(result) && trackWorld())worldPass.drawn();return result;
+    using Call=HRESULT(WINAPI*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT);
+    bool tint=false;
+    if(shopTintWanted.load(std::memory_order_relaxed) && type==D3DPT_TRIANGLELIST && start==0 &&
+       !insidePresent && !insideWorld && GetCurrentThreadId()==worldThread.load(std::memory_order_relaxed)) {
+#if defined(_MSC_VER) && !defined(__clang__)
+        const auto callerFrame=*(static_cast<const std::uintptr_t*>(_AddressOfReturnAddress())-1);
+        const auto returnAddress=reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+#else
+        const auto callerFrame=*static_cast<const std::uintptr_t*>(__builtin_frame_address(0));
+        const auto returnAddress=reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
+#endif
+        tint=ftools::isVisitedShopDraw(returnAddress,callerFrame);
+    }
+    const ftools::ShopNameTint color(tint ? device : nullptr);
+    const auto result=reinterpret_cast<Call>(deviceTable.original(81))(device,type,start,count);
+    if(SUCCEEDED(result) && trackWorld()) worldPass.drawn();
+    return result;
 }
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma optimize("", on)
+#endif
 HRESULT WINAPI worldIndexed(IDirect3DDevice9* device,D3DPRIMITIVETYPE type,INT base,UINT min,UINT vertices,UINT start,UINT count) {
     using Call=HRESULT(WINAPI*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT);const auto result=reinterpret_cast<Call>(deviceTable.original(82))(device,type,base,min,vertices,start,count);
     if(SUCCEEDED(result) && trackWorld())worldPass.drawn();return result;

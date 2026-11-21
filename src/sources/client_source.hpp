@@ -1,4 +1,5 @@
 #pragma once
+#include "../shop_visits.hpp"
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -77,6 +78,9 @@ public:
     void disconnect();
     void hideLootNotifications(bool hidden) noexcept;
     OnlineGift onlineGift() const noexcept;
+    bool shopTrackingAvailable() const noexcept;
+    ShopBrowse shopBrowse() const noexcept;
+    bool viewedShopDraw(const ShopVisits&,std::uintptr_t returnAddress,std::uintptr_t fontFrame) const noexcept;
     bool pollLeash(LeashFrame& output,const LeashOptions& options,bool clear=false);
     bool leashProjection(LeashProjection& output) const;
 private:

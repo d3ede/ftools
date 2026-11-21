@@ -44,6 +44,17 @@ void Reader::hideLootNotifications(bool hidden) noexcept {
 OnlineGift Reader::onlineGift() const noexcept {
     return impl_ && impl_->tapping ? readOnlineGift(*impl_,impl_->layout) : OnlineGift{};
 }
+bool Reader::shopTrackingAvailable() const noexcept {
+    return impl_ && impl_->tapping && impl_->layout.shops.boards;
+}
+ShopBrowse Reader::shopBrowse() const noexcept {
+    return shopTrackingAvailable() ? readShopBrowse(*impl_,impl_->layout) : ShopBrowse{};
+}
+bool Reader::viewedShopDraw(const ShopVisits& visits,std::uintptr_t returnAddress,std::uintptr_t fontFrame) const noexcept {
+    if(!shopTrackingAvailable() || visits.empty()) return false;
+    const auto board=shopBoardForDraw(*impl_,impl_->layout.shops,returnAddress,fontFrame);
+    return board && visits.hasAddress(board) && visits.contains(readShopBoard(*impl_,board));
+}
 bool Reader::pollLeash(LeashFrame& output,const LeashOptions& options,bool clear) {
     output={};
     if(!impl_ || !impl_->tapping) return false;

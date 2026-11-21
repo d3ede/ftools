@@ -72,6 +72,72 @@ void rawReads() {
     Fixture tooMany; tooMany.memory.put(0xd1d368, std::int32_t{257});
     assert(readRaw(tooMany.memory, TestLayout, raw) == Status::InvalidData);
 }
+void viewedShops() {
+    using namespace ftools;
+    Fixture f;
+    auto layout=TestLayout;
+    constexpr std::uint32_t vendor=0x210000,owner=0x110000,world=0x120000,board=0x220000;
+    constexpr std::uint32_t boards=0x230000,active=0x240000,vtable=0xbb0000,actor=83;
+    layout.shops={boards,vtable,active,0x700001,0x700002,{0x700003,0x700004}};
+    f.memory.put(active,Fixture::Player);
+    f.memory.put(Fixture::Player+0x16c,world);
+    f.memory.put(layout.windows,std::array{Fixture::Windows,1u});
+    f.memory.put(Fixture::Windows,vendor);
+    f.memory.put(vendor,vtable);
+    f.memory.put(vendor+0x30,0x24fu);
+    f.memory.put(vendor+0x34,std::uint8_t{1});
+    f.memory.put(vendor+0x11a4,owner);
+    f.memory.put(owner+4,0u);
+    f.memory.put(owner+0x16c,world);
+    f.memory.put(owner+0x170,5u);
+    f.memory.put(owner+0x2d4,actor);
+    f.memory.put(boards,std::array{boards+8,1u});
+    f.memory.put(boards+8,board);
+    f.memory.put(board+0x78,owner);
+    f.memory.put(board+0x98,23.);
+
+    ShopVisits visits;
+    visits.update(1000,1,false,readShopBrowse(f.memory,layout));
+    assert(visits.empty()); // The vendor window alone does not confirm an opening.
+    f.memory.put(Fixture::Player+0xc2c,actor);
+    const ShopBoard original{board,owner,23},reopened{board,owner,24};
+    const auto browsing=readShopBrowse(f.memory,layout);
+    assert(browsing.character==1234 && browsing.world==world && browsing.window==vendor && browsing.board==original);
+    visits.update(1001,1,false,browsing);
+    assert(visits.contains(original) && visits.hasAddress(board));
+    f.memory.put(board+0x98,24.);
+    visits.update(1002,1,false,readShopBrowse(f.memory,layout));
+    assert(!visits.contains(reopened)); // Same address, owner and title, new open time.
+    f.memory.put(vendor+0x34,std::uint8_t{0});
+    visits.update(1003,1,false,readShopBrowse(f.memory,layout));
+    f.memory.put(vendor+0x34,std::uint8_t{1});
+    visits.update(1004,1,false,readShopBrowse(f.memory,layout));
+    assert(visits.contains(reopened));
+    visits.update(1005,1,true,readShopBrowse(f.memory,layout));
+    assert(visits.empty());
+    visits.update(1006,1,false,readShopBrowse(f.memory,layout));
+    assert(visits.empty()); // Manual reset does not re-mark a shop left open.
+    visits.update(1007,1,false,{1234,world});
+    visits.update(1008,1,false,readShopBrowse(f.memory,layout));
+    assert(visits.contains(reopened));
+    visits.update(61004,1,false,readShopBrowse(f.memory,layout));
+    assert(visits.contains(reopened));
+    visits.update(61005,1,false,readShopBrowse(f.memory,layout));
+    assert(visits.empty());
+    visits.update(61006,1,false,{1234,world});
+    visits.update(61007,1,false,readShopBrowse(f.memory,layout));
+    visits.update(61008,1,false,{1234,world+8});
+    assert(visits.empty());
+
+    constexpr std::uint32_t fontFrame=0x310000,textFrame=fontFrame+64;
+    f.memory.put(fontFrame,std::array{textFrame,layout.shops.fontReturn,0u,0u,board});
+    f.memory.put(textFrame+4,layout.shops.textReturn);
+    assert(shopBoardForDraw(f.memory,layout.shops,layout.shops.drawReturns[0],fontFrame)==board);
+    assert(shopBoardForDraw(f.memory,layout.shops,layout.shops.drawReturns[1],fontFrame)==board);
+    assert(!shopBoardForDraw(f.memory,layout.shops,0x700000,fontFrame));
+    f.memory.put(textFrame+4,0u);
+    assert(!shopBoardForDraw(f.memory,layout.shops,layout.shops.drawReturns[0],fontFrame));
+}
 void movedGlobals() {
     Fixture f;f.farm();
     auto layout=TestLayout;
@@ -342,6 +408,6 @@ void inventoryUpdates() {
 }
 }
 int main() {
-    rawReads(); movedGlobals(); onlineGift(); progression(); nativeEvents(); metadata(); experienceEvents(); hudLayout(); inventoryUpdates(); mobDamage();
+    rawReads(); movedGlobals(); onlineGift(); viewedShops(); progression(); nativeEvents(); metadata(); experienceEvents(); hudLayout(); inventoryUpdates(); mobDamage();
     std::cout << "Source decoding, raw counters, XP transitions, incoming outcomes, receipts and bounds passed\n";
 }

@@ -195,6 +195,69 @@ OnlineGift readOnlineGift(const Memory& memory,const ClientLayout& layout) noexc
     }
     return result;
 }
+ShopBoard readShopBoard(const Memory& memory,std::uint32_t address) noexcept {
+    if(address<0x10000 || address>UINT32_MAX-0xa0) return {};
+    std::uint32_t owner=0;
+    double opened=0;
+    if(!read(memory,address+0x78,owner) || owner<0x10000 ||
+       !read(memory,address+0x98,opened) || !std::isfinite(opened) || opened<0 ||
+       opened>UINT32_MAX || opened!=std::floor(opened)) return {};
+    return {address,owner,static_cast<std::uint32_t>(opened)};
+}
+ShopBrowse readShopBrowse(const Memory& memory,const ClientLayout& layout) noexcept {
+    ShopBrowse browse;
+    std::uint32_t player=0,type=0,flags=0,seller=0,active=0;
+    if(!layout.shops.boards || !read(memory,layout.player,player) || player<0x10000 || player>UINT32_MAX-0xc30 ||
+       !read(memory,player+4,flags) || (flags&1) || !read(memory,player+0x170,type) || type!=5 ||
+       !read(memory,player+0x320,browse.character) || !browse.character ||
+       !read(memory,player+0x16c,browse.world) || !browse.world) return {};
+    // The server's successful inventory response sets this seller ID. The
+    // window owner alone can still refer to a pending request or your own shop.
+    if(!read(memory,layout.shops.activePlayer,active) || active!=player ||
+       !read(memory,active+0xc2c,seller) || !seller || seller==UINT32_MAX) return browse;
+    std::array<std::uint32_t,2> windows{};
+    std::array<std::uint32_t,256> handles{};
+    if(!read(memory,layout.windows,windows) || windows[1]>handles.size() ||
+       !windows[1] || !memory.read(windows[0],std::as_writable_bytes(std::span(handles).first(windows[1])))) return browse;
+    std::uint32_t owner=0;
+    for(const auto window:std::span(handles).first(windows[1])) {
+        std::uint32_t vtable=0,id=0;
+        std::uint8_t visible=0;
+        if(window<0x10000 || window>UINT32_MAX-0x11a8 || !read(memory,window,vtable) || vtable!=layout.shops.vendorVtable ||
+           !read(memory,window+0x30,id) || id!=0x24f || !read(memory,window+0x34,visible) || !visible ||
+           !read(memory,window+0x11a4,owner) || owner<0x10000 || owner==player || owner>UINT32_MAX-0x324) continue;
+        std::uint32_t actor=0,world=0;
+        if(!read(memory,owner+4,flags) || (flags&1) || !read(memory,owner+0x170,type) || type!=5 ||
+           !read(memory,owner+0x2d4,actor) || actor!=seller || !read(memory,owner+0x16c,world) || world!=browse.world) continue;
+        browse.window=window;
+        break;
+    }
+    if(!browse.window) return browse;
+    std::array<std::uint32_t,2> boards{};
+    std::array<std::uint32_t,2048> addresses{};
+    if(!read(memory,layout.shops.boards,boards) || boards[1]>addresses.size() || !boards[1] ||
+       !memory.read(boards[0],std::as_writable_bytes(std::span(addresses).first(boards[1])))) return browse;
+    for(const auto address:std::span(addresses).first(boards[1])) {
+        std::uint32_t candidate=0;
+        if(address>=0x10000 && address<=UINT32_MAX-0xa0 && read(memory,address+0x78,candidate) && candidate==owner) {
+            browse.board=readShopBoard(memory,address);
+            break;
+        }
+    }
+    return browse;
+}
+std::uint32_t shopBoardForDraw(const Memory& memory,const ClientLayout::Shops& shops,std::uintptr_t returnAddress,
+    std::uintptr_t fontFrame) noexcept {
+    if(!shops.textReturn || (returnAddress!=shops.drawReturns[0] && returnAddress!=shops.drawReturns[1]) ||
+       fontFrame<0x10000 || fontFrame>UINT32_MAX-0x14 || (fontFrame&3)) return 0;
+    // These two verified x86 callers keep EBP frames. The font's third stack
+    // argument is the text object, which starts the native shop board.
+    std::array<std::uint32_t,5> font{};
+    if(!read(memory,static_cast<std::uint32_t>(fontFrame),font) || font[1]!=shops.fontReturn ||
+       font[0]<=fontFrame || font[0]-fontFrame>4096 || font[0]>UINT32_MAX-8 || (font[0]&3)) return 0;
+    std::uint32_t textReturn=0;
+    return read(memory,font[0]+4,textReturn) && textReturn==shops.textReturn ? font[4] : 0;
+}
 bool decodeMainInventoryUpdate(std::span<const std::byte> packet,std::uint32_t& slot) noexcept {
     if(packet.size()<15) return false;
     const auto kind=std::to_integer<unsigned>(packet[2]);

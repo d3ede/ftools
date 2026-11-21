@@ -18,9 +18,12 @@ ftools::BoundaryMesh mesh;
 float margin=120;
 unsigned callbacks=0,draws=0;
 bool armed=true;
+bool visitedShop=false;
 }
 namespace ftools {
 bool worldBoundaryWanted() noexcept{return armed;}
+bool visitedShopTintWanted() noexcept{return visitedShop;}
+bool isVisitedShopDraw(std::uintptr_t,std::uintptr_t) noexcept{return visitedShop;}
 bool renderNativeWorldBoundary(IDirect3DDevice9* device,const D3DMATRIX& projection) noexcept {
     ++callbacks;auto current=camera;if(!boundaryWorldContext(device,current,projection))return false;
     if(!drawWorldBoundary(device,mesh,current,boundaryStyle(margin,25,1,.85f,false,0)))return false;
@@ -51,6 +54,38 @@ std::vector<DWORD> pixels(IDirect3DDevice9* device) {
 void save(const std::filesystem::path& path,const std::vector<DWORD>& values) {
     const CLSID png={0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0,0,0xf8,0x1e,0xf3,0x2e}};
     Gdiplus::Bitmap image(640,480,640*4,PixelFormat32bppRGB,reinterpret_cast<BYTE*>(const_cast<DWORD*>(values.data())));assert(image.Save(path.c_str(),&png,nullptr)==Gdiplus::Ok);
+}
+void shopTint(IDirect3DDevice9* device) {
+    worldWanted=false;
+    sceneState(device);
+    assert(SUCCEEDED(device->SetRenderState(D3DRS_ZENABLE,FALSE)));
+    assert(SUCCEEDED(device->SetRenderState(D3DRS_TEXTUREFACTOR,0xff317429)));
+    assert(SUCCEEDED(device->SetFVF(D3DFVF_XYZRHW|D3DFVF_DIFFUSE)));
+    constexpr DWORD red=0xffe02020;
+    const ScreenVertex vertices[]{{16,16,0,1,red},{16,80,0,1,red},{80,16,0,1,red}};
+    IDirect3DVertexBuffer9* buffer=nullptr;
+    assert(SUCCEEDED(device->CreateVertexBuffer(sizeof vertices,0,0,D3DPOOL_MANAGED,&buffer,nullptr)));
+    void* surface=nullptr;
+    assert(SUCCEEDED(buffer->Lock(0,0,&surface,0)));
+    std::memcpy(surface,vertices,sizeof vertices);
+    assert(SUCCEEDED(buffer->Unlock()));
+    assert(SUCCEEDED(device->SetStreamSource(0,buffer,0,sizeof(ScreenVertex))));
+    shopTintWanted=true;
+    for(const bool viewed:{false,true,false}) {
+        visitedShop=viewed;
+        assert(SUCCEEDED(device->Clear(0,nullptr,D3DCLEAR_TARGET,0xffeeeeee,1,0)));
+        assert(SUCCEEDED(device->BeginScene()));
+        assert(SUCCEEDED(device->DrawPrimitive(D3DPT_TRIANGLELIST,0,1)));
+        assert(SUCCEEDED(device->EndScene()));
+        const auto color=pixels(device)[22*640+22]&0xffffff;
+        assert(color==(viewed ? 0x008000u : red&0xffffff));
+        DWORD factor=0,argument=0;
+        assert(SUCCEEDED(device->GetRenderState(D3DRS_TEXTUREFACTOR,&factor)) && factor==0xff317429);
+        assert(SUCCEEDED(device->GetTextureStageState(0,D3DTSS_COLORARG1,&argument)) && argument==D3DTA_DIFFUSE);
+    }
+    shopTintWanted=false;
+    device->SetStreamSource(0,nullptr,0,0);
+    buffer->Release();
 }
 int main(int argc,char** argv) {
     assert(argc==2);const auto output=std::filesystem::path(argv[1]);std::filesystem::create_directories(output);
@@ -135,6 +170,7 @@ int main(int argc,char** argv) {
         assert(changedFloor>300);
     }
     camera.view=originalView;
+    shopTint(device);
 
     deviceTable.restore();chainTable.restore();if(mainChain){mainChain->Release();mainChain=nullptr;}worldWanted=false;device->Release();api->Release();DestroyWindow(window);Gdiplus::GdiplusShutdown(token);
     std::cout<<"World phase gating, one draw, offscreen rejection, additive colors, pulse, depth, state and stream restoration passed\n";

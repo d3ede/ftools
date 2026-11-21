@@ -106,6 +106,27 @@ struct Fixture {
 };
 void discovery() {
     Fixture{}.accept();Fixture{0x17000000,0x90}.accept();
+    for(auto base:{0x400000u,0x17000000u}) {
+        Fixture f{base};
+        const auto boards=base+0x4800,time=base+0x4850,vendor=base+0x48a0,opened=base+0x4900;
+        const auto text=base+0x4950,textFrame=base+0x49a0,fontCall=textFrame+0x40,fontFrame=base+0x4b00;
+        const auto flush=fontFrame+0x4b8,draw=fontFrame+0x5a2;
+        f.expected.shops={base+0xa300,base+0x6200,base+0xa400,text+38,fontCall+42,{flush+22,draw+27}};
+        f.memory.pattern(boards,signatures::shopBoards);f.memory.put(boards+1,f.expected.shops.boards+4);
+        f.memory.put(boards+32,f.expected.shops.boards);
+        f.memory.pattern(time,signatures::shopBoardTime);
+        f.memory.pattern(vendor,signatures::shopWindow);f.memory.put(vendor+25,f.expected.shops.vendorVtable);
+        f.memory.put(f.expected.shops.vendorVtable,f.expected.handlers[0]);
+        f.memory.pattern(opened,signatures::shopOpen);f.memory.put(opened+1,f.expected.shops.activePlayer);
+        f.memory.pattern(text,signatures::shopText);f.memory.call(text+33,textFrame);f.memory.put(text+45,f.expected.shops.boards+4);
+        f.memory.pattern(textFrame,signatures::shopTextFrame);
+        f.memory.pattern(fontCall,signatures::shopFontCall);f.memory.call(fontCall+37,fontFrame);
+        f.memory.pattern(fontFrame,signatures::shopFontFrame);
+        f.memory.pattern(flush,signatures::shopGlyphFlush);
+        f.memory.pattern(draw,signatures::shopGlyphDraw);
+        f.accept();
+        f.memory.put(text+45,f.expected.shops.boards+8);f.expected.shops={};f.accept();
+    }
     // Optional camera discovery must not disable otherwise supported statistics.
     for(auto base:{0x400000u,0x17000000u}) {
         Fixture f{base};const auto at=base+0x4800;
@@ -204,6 +225,7 @@ void file(const char* path) {
     assert(layout.worldView && layout.worldProjection && layout.worldViewport);
     std::cout<<"Local client layout verified: handlers="<<layout.handlers.size()<<", player=0x"<<std::hex<<layout.player<<", XP=0x"<<layout.experience<<", windows=0x"<<layout.windows<<", world view=0x"<<layout.worldView<<", random option update=0x"<<layout.randomOptionUpdate<<std::dec<<"\n";
     std::cout<<"Optional online gift HUD: "<<(layout.onlineGiftWorld ? "bound" : "unavailable")<<"\n";
+    std::cout<<"Optional viewed shop signs: "<<(layout.shops.boards ? "bound" : "unavailable")<<"\n";
 }
 }
 int main(int argc,char** argv) {

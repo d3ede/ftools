@@ -18,6 +18,8 @@ int main(int argc,char** argv) {
     s.hideLootNotifications=true;
     assert(!s.onlineGiftNotifications);
     s.onlineGiftNotifications=true;
+    assert(!s.markViewedShops && s.viewedShopResetMinutes==ftools::DefaultShopResetMinutes);
+    s.markViewedShops=true; s.viewedShopResetMinutes=45;
     assert(s.damage.expanded && s.experience.expanded);
     assert(s.loot.opacity==1 && s.timer.opacity==1 && s.autoLeft);
     s.language=ftools::Language::Russian; s.opacity=.27f; s.bodyOpacity=.42f;
@@ -25,15 +27,17 @@ int main(int argc,char** argv) {
     assert(ftools::saveSettings(path,s));
     auto loaded=ftools::loadSettings(path);
     assert(loaded.hideLootNotifications && loaded.onlineGiftNotifications);
+    assert(loaded.markViewedShops && loaded.viewedShopResetMinutes==45);
     assert(loaded.language==s.language && std::abs(loaded.opacity-.27f)<.0001f);
     assert(std::abs(loaded.bodyOpacity-.42f)<.0001f);
     assert(loaded.damage.expanded && !loaded.experience.visible && std::abs(loaded.damage.x-.72f)<.0001f);
     {
         std::ofstream out(path);
-        out<<"language=ru\ndamage.expanded=0\nexperience.expanded=0\ndamage.x=0.72\n";
+        out<<"language=ru\ndamage.expanded=0\nexperience.expanded=0\ndamage.x=0.72\nviewedShopResetMinutes=9999\n";
     }
     loaded=ftools::loadSettings(path);
     assert(!loaded.hideLootNotifications && !loaded.onlineGiftNotifications);
+    assert(!loaded.markViewedShops && loaded.viewedShopResetMinutes==ftools::MaxShopResetMinutes);
     assert(loaded.damage.expanded && loaded.experience.expanded);
     assert(loaded.language==ftools::Language::Russian && std::abs(loaded.damage.x-.72f)<.0001f);
     for(const auto* value:{"0","1","garbage","2","-1"}) {

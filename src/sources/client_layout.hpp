@@ -17,6 +17,11 @@ struct ClientLayout {
     std::uint32_t worldView=0,worldProjection=0,worldViewport=0;
     std::uint32_t randomOptionUpdate=0;
     std::uint32_t onlineGiftWorld=0, onlineGiftWorldVtable=0;
+    struct Shops {
+        std::uint32_t boards=0, vendorVtable=0, activePlayer=0, textReturn=0, fontReturn=0;
+        std::array<std::uint32_t,2> drawReturns{};
+        bool operator==(const Shops&) const = default;
+    } shops{};
     bool operator==(const ClientLayout&) const = default;
 };
 // Discovery reads bounded PE sections once per connection, never per frame/hit.

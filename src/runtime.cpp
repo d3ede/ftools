@@ -1,6 +1,7 @@
 #include <ftools/api.h>
 #include "ui.hpp"
 #include "world_boundary.hpp"
+#include "shop_tint.hpp"
 #include "layout.hpp"
 #include "icons.hpp"
 #include "preview_data.hpp"
@@ -21,6 +22,7 @@
 #include <chrono>
 #include <cstring>
 #include <unordered_map>
+#include <utility>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND,UINT,WPARAM,LPARAM);
 namespace ftools {
@@ -91,6 +93,9 @@ public:
     OnlineGiftNotice giftNotice;
     OnlineGift onlineGift;
     ULONGLONG nextGiftPoll=0;
+    ShopVisits shopVisits;
+    ShopBrowse shopBrowse;
+    ULONGLONG nextShopPoll=0;
     uint64_t sourceGeneration=0;
     ReceiptFeed receiptFeed;
     uint32_t checkpointCharacter=0;
@@ -355,6 +360,7 @@ public:
         if(checkpointCharacter) { ui.farm=FarmSession{}; checkpointCharacter=0; checkpointLoaded=false; ui.statistics={}; }
         live.reset(); ui.farm.rebaseSource(); sourceGeneration=0; lastSourcePoll=-1; clearFeed();
         giftNotice={}; onlineGift={}; nextGiftPoll=0;
+        shopVisits={}; shopBrowse={}; nextShopPoll=0;
         itemDescriptions.clear();
         ui.touches={}; ui.touchesAvailable=false; ui.touchStorageError=false;
         auto next=std::make_unique<source::Reader>();
@@ -373,6 +379,7 @@ public:
         if(checkpointCharacter && saved) { ui.farm=FarmSession{}; checkpointCharacter=0; checkpointLoaded=false; ui.statistics={}; }
         live.reset(); ui.farm.rebaseSource(); ui.sourceAvailable=false; ui.sourceState=SourceState::None; clearFeed();
         giftNotice={}; onlineGift={}; nextGiftPoll=0;
+        shopVisits={}; shopBrowse={}; nextShopPoll=0;
         itemDescriptions.clear();
         ui.touches={}; ui.touchesAvailable=false; ui.touchStorageError=false;
     }
@@ -606,6 +613,19 @@ public:
         const auto& b=onlineGift.bounds;
         ui.onlineGiftOutline={{float(b[0]),float(b[1])},{float(b[2]),float(b[3])}};
     }
+    void updateShopVisits() noexcept {
+        const bool reset=std::exchange(ui.resetViewedShops,false);
+        if(!live || !settings.markViewedShops || !live->shopTrackingAvailable()) {
+            if(nextShopPoll) { shopVisits={}; shopBrowse={}; nextShopPoll=0; }
+            return;
+        }
+        const auto now=GetTickCount64();
+        if(reset || now>=nextShopPoll) {
+            shopBrowse=live->shopBrowse();
+            nextShopPoll=now+75;
+        }
+        shopVisits.update(now,settings.viewedShopResetMinutes,reset,shopBrowse);
+    }
     void render() {
         if(live) pollLive();
         if(lost || !window || !IsWindow(window)) return;
@@ -632,6 +652,7 @@ public:
         icons.beginFrame();
         updateGiftNotification(ImGui::GetIO().DisplaySize);
         drawUi(settings,ui,dt);
+        updateShopVisits();
         if(ui.checkUpdates) { ui.checkUpdates=false; updater.check(); }
         if(ui.installUpdate || ui.rollbackUpdate) {
             const bool rollback=ui.rollbackUpdate; ui.installUpdate=ui.rollbackUpdate=false;
@@ -784,6 +805,12 @@ public:
 std::unique_ptr<Runtime> runtime;
 }
 bool worldBoundaryWanted() noexcept {return runtime && runtime->onThread() && runtime->wantsBoundary();}
+bool visitedShopTintWanted() noexcept {
+    return runtime && runtime->onThread() && runtime->settings.markViewedShops && !runtime->shopVisits.empty();
+}
+bool isVisitedShopDraw(std::uintptr_t returnAddress,std::uintptr_t fontFrame) noexcept {
+    return runtime && runtime->live && runtime->live->viewedShopDraw(runtime->shopVisits,returnAddress,fontFrame);
+}
 bool renderNativeWorldBoundary(IDirect3DDevice9* device,const D3DMATRIX& projection) noexcept {
     if(!runtime || !runtime->onThread())return false;
     try{return runtime->worldSurface(device,projection);}catch(...){return false;}

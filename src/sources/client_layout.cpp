@@ -208,6 +208,24 @@ bool discoverClientLayout(const Memory& memory, std::uint32_t base, ClientLayout
         for(unsigned row=1;row<4;++row) coherent=coherent && image.value(snapshot+78+row*14)==projection+row*16;
         if(coherent) {result.worldView=view;result.worldProjection=projection;result.worldViewport=viewport;}
     }
+    const auto boards=image.find(signatures::shopBoards),time=image.find(signatures::shopBoardTime);
+    const auto vendor=image.find(signatures::shopWindow),opened=image.find(signatures::shopOpen);
+    const auto text=image.find(signatures::shopText),fontCall=image.find(signatures::shopFontCall);
+    const auto draw=image.find(signatures::shopGlyphDraw);
+    if(boards && time && vendor && opened && text && fontCall && draw) {
+        const auto list=image.value(boards+32),vtable=image.value(vendor+25),activePlayer=image.value(opened+1);
+        const auto textFunction=image.call(text+33),fontFunction=image.call(fontCall+37);
+        const auto flush=fontFunction+0x4b8;
+        if(image.data(list,8) && image.value(boards+1)==list+4 && image.value(text+45)==list+4 &&
+           image.data(activePlayer,4) &&
+           image.region(vtable,4,IMAGE_SCN_MEM_READ,IMAGE_SCN_MEM_WRITE|IMAGE_SCN_MEM_EXECUTE) &&
+           image.region(image.value(vtable),16,IMAGE_SCN_MEM_READ|IMAGE_SCN_MEM_EXECUTE,IMAGE_SCN_MEM_WRITE) &&
+           image.code(textFunction,signatures::shopTextFrame) && fontCall>=textFunction && fontCall-textFunction<0x100 &&
+           image.code(fontFunction,signatures::shopFontFrame) && image.code(flush,signatures::shopGlyphFlush) &&
+           draw>=flush && draw-fontFunction<0x800) {
+            result.shops={list,vtable,activePlayer,text+38,fontCall+42,{flush+22,draw+27}};
+        }
+    }
     output=result;
     return true;
 }

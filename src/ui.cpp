@@ -1248,6 +1248,35 @@ void settingsPage(Settings& s, UiState& u) {
     u.changed |= toggle(s,"hide-loot-notifications",Text::HideLootNotifications,s.hideLootNotifications,Text::HideLootNotificationsHint);
     ImGui::Spacing();
     u.changed |= toggle(s,"online-gift-notifications",Text::OnlineGiftNotifications,s.onlineGiftNotifications,Text::OnlineGiftNotificationsHint);
+    ImGui::Spacing();
+    const char* markShops=T(s,Text::MarkViewedShops);
+    const char* reset=T(s,Text::Reset);
+    const auto& style=ImGui::GetStyle();
+    const float available=ImGui::GetContentRegionAvail().x;
+    const float right=ImGui::GetCursorPosX()+available;
+    const float resetWidth=ImGui::CalcTextSize(reset).x+2*style.FramePadding.x;
+    const float toggleWidth=ImGui::GetFrameHeight()+style.ItemInnerSpacing.x+ImGui::CalcTextSize(markShops).x;
+    u.changed |= toggle(s,"mark-viewed-shops",Text::MarkViewedShops,s.markViewedShops,Text::MarkViewedShopsHint);
+    if(available>=toggleWidth+style.ItemSpacing.x+resetWidth) {
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(right-resetWidth);
+    }
+    ImGui::BeginDisabled(!s.markViewedShops);
+    if(button("reset-viewed-shops",reset,{resetWidth,0})) u.resetViewedShops=true;
+    hint(T(s,Text::ResetViewedShopsHint));
+    if(s.markViewedShops) {
+        const char* interval=T(s,Text::ShopResetInterval);
+        const float fieldWidth=std::min(120*S,available);
+        ImGui::TextUnformatted(interval);
+        if(available>=ImGui::CalcTextSize(interval).x+style.ItemSpacing.x+fieldWidth) ImGui::SameLine();
+        ImGui::SetNextItemWidth(fieldWidth);
+        if(ImGui::InputInt("###shop-reset-minutes",&s.viewedShopResetMinutes,1,5)) {
+            s.viewedShopResetMinutes=shopResetMinutes(s.viewedShopResetMinutes);
+            u.changed=true;
+        }
+        hint(T(s,Text::ShopResetIntervalHint));
+    }
+    ImGui::EndDisabled();
     ImGui::Spacing(); ImGui::Spacing();
     section(T(s,Text::Updates));
     u.changed |= toggle(s,"automatic-updates",Text::AutomaticUpdates,s.automaticUpdates,Text::AutomaticUpdatesHint);

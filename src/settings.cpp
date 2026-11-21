@@ -20,6 +20,7 @@ void sanitize(Settings& s) {
     s.scale = bounded(s.scale, .8f, 1.4f, 1);
     s.opacity = bounded(s.opacity, 0, 1, .78f);
     s.bodyOpacity = bounded(s.bodyOpacity,0,1,0);
+    s.viewedShopResetMinutes=shopResetMinutes(s.viewedShopResetMinutes);
     const Settings defaults;
     s.leash.radius=bounded(s.leash.radius,10,500,120);
     s.leash.warning=bounded(s.leash.warning,1,s.leash.radius,25);
@@ -49,6 +50,11 @@ Settings loadSettings(const std::filesystem::path& path) {
         else if (key == "cursor") input >> s.cursor;
         else if (key == "hideLootNotifications") { if(value=="0" || value=="1") s.hideLootNotifications=value=="1"; }
         else if (key == "onlineGiftNotifications") { if(value=="0" || value=="1") s.onlineGiftNotifications=value=="1"; }
+        else if (key == "markViewedShops") { if(value=="0" || value=="1") s.markViewedShops=value=="1"; }
+        else if (key == "viewedShopResetMinutes") {
+            int minutes=0;
+            if(input>>minutes) s.viewedShopResetMinutes=minutes;
+        }
         else if (key == "convertCurrency") input >> s.convertCurrency;
         else if (key == "autoLeft") input >> s.autoLeft;
         else if (key == "leash.enabled") {if(value=="0" || value=="1") s.leash.enabled=value=="1";}
@@ -109,7 +115,9 @@ bool saveSettings(const std::filesystem::path& path, const Settings& settings) {
          << "\nbodyOpacity=" << s.bodyOpacity << "\nanimations=" << s.animations << "\ncursor=" << s.cursor << "\nconvertCurrency=" << s.convertCurrency << "\nautoLeft=" << s.autoLeft;
     file << "\nautomaticUpdates=" << s.automaticUpdates
          << "\nhideLootNotifications=" << s.hideLootNotifications
-         << "\nonlineGiftNotifications=" << s.onlineGiftNotifications;
+         << "\nonlineGiftNotifications=" << s.onlineGiftNotifications
+         << "\nmarkViewedShops=" << s.markViewedShops
+         << "\nviewedShopResetMinutes=" << s.viewedShopResetMinutes;
     const auto& l=s.leash;
     file << "\nleash.enabled=" << l.enabled << "\nleash.indicator=" << l.indicator << "\nleash.map=" << l.map
          << "\nleash.warningOnly=" << l.warningOnly << "\nleash.highlight=" << l.highlight
