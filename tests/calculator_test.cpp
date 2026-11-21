@@ -16,6 +16,9 @@ int main() {
     assert(calculate(std::string(40,'(')+"1"+std::string(40,')')).error==CalculationError::Limit);
     assert(calculationNumber(-0.)=="0");
     assert(calculationNumber(.1+.2)=="0.3");assert(calculationNumber(123456789012345.)=="123456789012345");
+    assert(formatCalculation("2222222")=="2\u00a0222\u00a0222");
+    assert(formatCalculation("(-1234567.890123+1000)*10% =")=="(-1\u00a0234\u00a0567.890123+1\u00a0000)*10% =");
+    assert(formatCalculation(".123456+1234.56e-1234+1234E+5678")==".123456+1\u00a0234.56e-1234+1\u00a0234E+5678");
     Calculator c;assert(c.insert("12+3") && c.equals() && c.expression()=="15" && c.previous=="12+3 =");
     assert(c.insert("*2") && c.equals() && c.expression()=="30");
     assert(c.insert("7") && c.expression()=="7");c.backspace();assert(c.expression().empty());

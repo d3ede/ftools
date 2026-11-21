@@ -1376,6 +1376,14 @@ void updateDialog(const Settings& s,UiState& u) {
     }
     ImGui::PopFont(); ImGui::PopStyleVar(2);
 }
+int calculatorDisplayPosition(std::string_view display,int cursor) {
+    std::size_t at=0;
+    for(;cursor>0 && at<display.size();++at) {
+        if(display.substr(at).starts_with(CalculationSeparator)) at+=CalculationSeparator.size();
+        --cursor;
+    }
+    return static_cast<int>(at);
+}
 int calculatorInput(ImGuiInputTextCallbackData* data) {
     auto& c=*static_cast<Calculator*>(data->UserData);
     if(data->EventFlag==ImGuiInputTextFlags_CallbackCharFilter) {
@@ -1383,27 +1391,66 @@ int calculatorInput(ImGuiInputTextCallbackData* data) {
         if(ch=='=') {c.keyboardEquals=true;return 1;}
         if(ch==',' ) ch='.';
         if(ch==0x00d7) ch='*';if(ch==0x00f7) ch='/';if(ch==0x2212) ch='-';
+        if(ch==0x202f) ch=0x00a0;
         return (ch>='0' && ch<='9') || ch=='.' || ch=='+' || ch=='-' || ch=='*' || ch=='/' ||
-            ch=='%' || ch=='(' || ch==')' || ch=='e' || ch=='E' || ch==' ' ? 0 : 1;
+            ch=='%' || ch=='(' || ch==')' || ch=='e' || ch=='E' || ch==' ' || ch==0x00a0 ? 0 : 1;
     }
+    const std::string_view display(data->Buf,static_cast<std::size_t>(data->BufTextLen));
+    std::string raw(display);
+    int cursor=data->CursorPos,start=data->SelectionStart,end=data->SelectionEnd;
+    const auto erase=[&](int index,int count) {
+        raw.erase(index,count);
+        for(auto* pos:{&cursor,&start,&end}) *pos-=std::clamp(*pos-index,0,count);
+    };
+    for(auto at=raw.find(CalculationSeparator);at!=std::string::npos;at=raw.find(CalculationSeparator,at))
+        erase(static_cast<int>(at),static_cast<int>(CalculationSeparator.size()));
+
     if(data->EventFlag==ImGuiInputTextFlags_CallbackEdit) {
         const auto old=c.expression();
-        if(c.evaluated && data->BufTextLen>static_cast<int>(old.size()) &&
-           std::memcmp(data->Buf,old.data(),old.size())==0) {
-            const char next=data->Buf[old.size()];
-            if((next>='0' && next<='9') || next=='.' || next=='(') data->DeleteChars(0,static_cast<int>(old.size()));
+        if(c.evaluated && raw.size()>old.size() && raw.starts_with(old)) {
+            const char next=raw[old.size()];
+            if(calculationDigit(next) || next=='.' || next=='(') erase(0,static_cast<int>(old.size()));
         }
-        for(int i=0;i<data->BufTextLen;++i) if(calculationOperator(data->Buf[i])) {
-            const auto start=static_cast<int>(precedingCalculationOperator({data->Buf,static_cast<std::size_t>(data->BufTextLen)},i));
-            if(start<i) {data->DeleteChars(start,i-start);i=start;}
+        if(raw==old && c.selectionStart==c.selectionEnd && display.size()<formatCalculation(old).size() &&
+           ImGui::IsKeyPressed(ImGuiKey_Delete) && cursor<static_cast<int>(raw.size())) {
+            // Delete at a group boundary consumes the next digit.
+            erase(cursor,1);
         }
-        c.edited();
+        for(int i=0;i<static_cast<int>(raw.size());++i) if(calculationOperator(raw[i])) {
+            const auto first=static_cast<int>(precedingCalculationOperator(raw,i));
+            if(first<i) {erase(first,i-first);i=first;}
+        }
+        if(raw.size()<=CalculationLimit) c.keyboardEdit(std::move(raw));
+        else {c.error=CalculationError::Limit;cursor=c.cursor;start=c.selectionStart;end=c.selectionEnd;}
+    } else if(!c.placeCursor) {
+        const bool undo=ImGui::Shortcut(ImGuiMod_Ctrl|ImGuiKey_Z,ImGuiInputFlags_Repeat,data->ID);
+        const bool redo=ImGui::Shortcut(ImGuiMod_Ctrl|ImGuiKey_Y,ImGuiInputFlags_Repeat,data->ID) ||
+            ImGui::Shortcut(ImGuiMod_Ctrl|ImGuiMod_Shift|ImGuiKey_Z,ImGuiInputFlags_Repeat,data->ID);
+        if((undo || redo) && c.restoreEdit(redo)) c.placeCursor=true;
+
+        // Both sides of a separator map to the same raw position. Skip it on Right Arrow.
+        const auto before=calculatorDisplayPosition(display,c.cursor);
+        if(cursor==c.cursor && data->CursorPos>before && ImGui::IsKeyPressed(ImGuiKey_RightArrow) &&
+           (c.selectionStart==c.selectionEnd || ImGui::GetIO().KeyShift)) {
+            if(data->SelectionStart==data->CursorPos) ++start;
+            if(data->SelectionEnd==data->CursorPos) ++end;
+            ++cursor;
+        }
     }
     if(c.placeCursor) {
-        data->CursorPos=std::clamp(c.cursor,0,data->BufTextLen);
-        data->SelectionStart=data->SelectionEnd=data->CursorPos;c.placeCursor=false;
+        cursor=start=end=c.cursor;
+        c.placeCursor=false;
     }
-    c.cursor=data->CursorPos;c.selectionStart=data->SelectionStart;c.selectionEnd=data->SelectionEnd;
+    const auto formatted=formatCalculation(c.expression());
+    if(display!=formatted) {
+        std::memcpy(data->Buf,formatted.c_str(),formatted.size()+1);
+        data->BufTextLen=static_cast<int>(formatted.size());
+        data->BufDirty=true;
+    }
+    c.cursor=cursor;c.selectionStart=start;c.selectionEnd=end;
+    data->CursorPos=calculatorDisplayPosition(formatted,cursor);
+    data->SelectionStart=calculatorDisplayPosition(formatted,start);
+    data->SelectionEnd=calculatorDisplayPosition(formatted,end);
     return 0;
 }
 void calculatorPage(const Settings& s,UiState& u) {
@@ -1417,7 +1464,11 @@ void calculatorPage(const Settings& s,UiState& u) {
     const ImVec2 displayEnd{p.x+width,p.y+displayHeight};
     draw->AddRectFilled(p,displayEnd,color(IM_COL32(22,33,28,255)),14*S);
     draw->AddRect(p,displayEnd,color(Border,.8f),14*S);
-    const auto measured=ImGui::GetFont()->CalcTextSizeA(28*S,10000,0,c.input[0] ? c.input.data() : "0");
+    const auto formatted=formatCalculation(c.expression());
+    constexpr auto displayCapacity=CalculationLimit+(CalculationLimit/3)*CalculationSeparator.size();
+    std::array<char,displayCapacity+CalculationSeparator.size()+1> display{};
+    std::copy(formatted.begin(),formatted.end(),display.begin());
+    const auto measured=ImGui::GetFont()->CalcTextSizeA(28*S,10000,0,formatted.empty() ? "0" : display.data());
     const float inputSize=std::clamp(28*S*(width-32*S)/std::max(1.f,measured.x),18*S,28*S);
     const float inputWidth=std::min(width-28*S,std::max(8*S,measured.x*(inputSize/(28*S))+6*S));
     ImGui::SetCursorScreenPos({p.x+width-14*S-inputWidth,p.y+displayHeight-inputSize-13*S});
@@ -1430,8 +1481,8 @@ void calculatorPage(const Settings& s,UiState& u) {
     if(measured.x*(inputSize/(28*S))<width-32*S)
         if(auto* input=ImGui::GetInputTextState(ImGui::GetID("###calculator-expression"))) input->Scroll.x=0;
     if(!u.calculatorWasOpen || c.focus) {ImGui::SetKeyboardFocusHere();c.focus=false;}
-    const bool enter=ImGui::InputTextWithHint("###calculator-expression","0",c.input.data(),c.input.size(),
-        ImGuiInputTextFlags_EnterReturnsTrue|ImGuiInputTextFlags_CallbackCharFilter|
+    const bool enter=ImGui::InputTextWithHint("###calculator-expression","0",display.data(),display.size(),
+        ImGuiInputTextFlags_EnterReturnsTrue|ImGuiInputTextFlags_CallbackCharFilter|ImGuiInputTextFlags_NoUndoRedo|
         ImGuiInputTextFlags_CallbackEdit|ImGuiInputTextFlags_CallbackAlways,calculatorInput,&c);
     if(ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsMouseHoveringRect(p,displayEnd) && !ImGui::IsItemHovered()) {
         c.cursor=c.selectionStart=c.selectionEnd=static_cast<int>(c.expression().size());c.focus=c.placeCursor=true;
@@ -1440,10 +1491,10 @@ void calculatorPage(const Settings& s,UiState& u) {
     if(enter || c.keyboardEquals) {c.keyboardEquals=false;c.equals();ImGui::ClearActiveID();}
     const auto preview=calculate(c.expression());
     if(c.error==CalculationError::None) {
-        std::string detail=c.evaluated ? c.previous : std::string{};
+        std::string detail=c.evaluated ? formatCalculation(c.previous) : std::string{};
         if(!c.evaluated && !c.expression().empty() && preview.error==CalculationError::None) {
             const auto result=calculationNumber(preview.value);
-            if(result!=c.expression()) detail="= "+result;
+            if(result!=c.expression()) detail="= "+formatCalculation(result);
         }
         const auto measure=ImGui::GetFont()->CalcTextSizeA(13*S,10000,0,detail.c_str());
         draw->PushClipRect({p.x+14*S,p.y+8*S},{p.x+width-14*S,p.y+29*S},true);

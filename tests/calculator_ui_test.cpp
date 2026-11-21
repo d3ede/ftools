@@ -19,11 +19,12 @@ int main() {
     auto checkInput=[&] {
         const auto& context=*ImGui::GetCurrentContext();
         if(context.ActiveId && context.ActiveId==context.InputTextState.ID) {
-            assert(std::string_view(context.InputTextState.TextA.Data)==state.calculator.expression());
+            assert(std::string_view(context.InputTextState.TextA.Data)==formatCalculation(state.calculator.expression()));
             if(state.calculator.expression().size()<25) assert(context.InputTextState.Scroll.x==0);
         }
     };
     auto key=[&](ImGuiKey key) {io.AddKeyEvent(key,true);frame();io.AddKeyEvent(key,false);frame();frame();checkInput();};
+    auto ctrl=[&](ImGuiKey shortcut) {io.AddKeyEvent(ImGuiMod_Ctrl,true);key(shortcut);io.AddKeyEvent(ImGuiMod_Ctrl,false);frame();};
     auto type=[&](const char* text) {io.AddInputCharactersUTF8(text);frame();frame();checkInput();};
     auto content=[&]() {
         auto* menu=ImGui::FindWindowByName("###ftools-menu");
@@ -72,6 +73,28 @@ int main() {
         button("clear");type("1,25+2,5");key(ImGuiKey_Enter);assert(state.calculator.expression()=="3.75");
         state.page=4;frame();state.page=7;frame();frame();assert(state.calculator.expression()=="3.75");
         state.menu=false;frame();state.menu=true;frame();frame();assert(state.calculator.expression()=="3.75");
+        button("clear");type("2222222");assert(state.calculator.expression()=="2222222");
+        assert(std::string_view(ImGui::GetInputTextState(ImGui::GetActiveID())->TextA.Data)=="2\u00a0222\u00a0222");
+        key(ImGuiKey_Home);key(ImGuiKey_RightArrow);assert(state.calculator.cursor==1);
+        key(ImGuiKey_RightArrow);assert(state.calculator.cursor==2);
+        key(ImGuiKey_LeftArrow);assert(state.calculator.cursor==1);
+        key(ImGuiKey_Delete);assert(state.calculator.expression()=="222222");
+        ctrl(ImGuiKey_Z);assert(state.calculator.expression()=="2222222");
+        ctrl(ImGuiKey_Y);assert(state.calculator.expression()=="222222");
+        key(ImGuiKey_Backspace);assert(state.calculator.expression()=="22222");
+        button("clear");type("1");type("000");
+        ctrl(ImGuiKey_Z);assert(state.calculator.expression()=="1");
+        ctrl(ImGuiKey_Y);assert(state.calculator.expression()=="1000");
+        ctrl(ImGuiKey_A);type("1\u202f234\u00a0567.890123+1000");
+        assert(state.calculator.expression()=="1234567.890123+1000");
+        key(ImGuiKey_Enter);assert(state.calculator.expression()=="1235567.890123");
+        type("5");assert(state.calculator.expression()=="5");
+        button("clear");
+        const std::string full(CalculationLimit,'1');
+        type(full.c_str());assert(state.calculator.expression()==full);
+        type("1");assert(state.calculator.expression()==full && state.calculator.error==CalculationError::Limit);
+        key(ImGuiKey_Backspace);assert(state.calculator.expression().size()==CalculationLimit-1);
+        button("clear");
         assert(!state.sessionCommand && !state.changed && state.farm.phase()==FarmPhase::Idle);
         for(auto size:{ImVec2{800,600},ImVec2{640,480},ImVec2{384,320}}) {
             io.DisplaySize=size;state.menuSize={size.x-20,size.y-20};state.menuWasOpen=false;frame();frame();
