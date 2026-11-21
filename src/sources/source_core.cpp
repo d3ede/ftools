@@ -144,6 +144,7 @@ bool readHudLayout(const Memory& memory,const ClientLayout& layout,HudLayout& ou
     return true;
 }
 OnlineGift readOnlineGift(const Memory& memory,const ClientLayout& layout) noexcept {
+    constexpr std::uint32_t worldAppletId=0x39f;
     std::uint32_t player=0,type=0,deleted=0,character=0,world=0,vtable=0,id=0;
     if(!layout.onlineGiftWorld || !layout.onlineGiftWorldVtable ||
        !read(memory,layout.player,player) || player<0x10000 || player>UINT32_MAX-0x324 ||
@@ -151,7 +152,7 @@ OnlineGift readOnlineGift(const Memory& memory,const ClientLayout& layout) noexc
        !read(memory,player+0x320,character) || !character ||
        !read(memory,layout.onlineGiftWorld,world) || world<0x10000 || world>UINT32_MAX-0x10b8 ||
        !read(memory,world,vtable) || vtable!=layout.onlineGiftWorldVtable ||
-       !read(memory,world+0x30,id) || id!=0x64) return {};
+       !read(memory,world+0x30,id) || id!=worldAppletId) return {};
 
     // The world HUD owns up to ten shortcut buttons. The gift has its own entry key.
     struct Shortcut { std::uint32_t window,key; };

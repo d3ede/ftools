@@ -56,7 +56,7 @@ An in-game Flyff toolkit for damage, experience, loot and farm sessions, with cu
 
 Use **Settings → Hide game loot popups** to hide new on-screen item and penya pickup messages in both floating-text and center-notice modes. They are visible by default and the preference is saved. Game chat, warnings, the FTools loot feed and statistics are preserved.
 
-Enable **Settings → Online gift notification** to hear a sound when the client reports that its online gift is ready. FTools outlines the gift icon while it is visible and ready to collect. The setting is off by default and is saved.
+Enable **Settings → Online gift notification** in-game. FTools plays one sound when the game confirms that the online gift is ready. The outline stays on the visible gift icon until the gift is collected. The setting is off by default and is saved.
 
 Item icons load from the game's `Item/` resources as loot entries and item rows come into view. The bounded texture cache replaces older images as needed, so new items can still display their icons during long sessions. Temporary loading failures retry at most once per second while the item is visible. Missing or unsupported files show a placeholder.
 

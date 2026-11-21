@@ -191,7 +191,7 @@ void onlineGift() {
     constexpr std::uint32_t world=0x350000,entries=0x360000,icon=0x370000;
     f.memory.put(layout.onlineGiftWorld,world);
     f.memory.put(world,layout.onlineGiftWorldVtable);
-    f.memory.put(world+0x30,std::uint32_t{0x64});
+    f.memory.put(world+0x30,std::uint32_t{0x39f});
     f.memory.put(world+0x34,std::uint8_t{1});
     f.memory.put(world+0x78,std::array<std::int32_t,4>{0,0,1024,768});
     f.memory.put(world+0x88,std::array<std::int32_t,2>{5,7});
@@ -210,6 +210,9 @@ void onlineGift() {
     assert(ready.state==State::Ready && ready.character==1234 && ready.item==4310 && ready.quantity==1);
     assert((ready.bounds==std::array<std::int32_t,4>{48,142,80,174}));
     assert(ready.width==1024 && ready.height==768 && notice.observe(ready) && !notice.observe(ready));
+    f.memory.put(world+0x30,std::uint32_t{0x64});
+    assert(readOnlineGift(f.memory,layout).state==State::Unknown);
+    f.memory.put(world+0x30,std::uint32_t{0x39f});
     f.memory.put(icon+0x34,std::uint8_t{0});
     const auto hidden=readOnlineGift(f.memory,layout);
     assert(hidden.state==State::Ready && hidden.width==0 && !notice.observe(hidden));
