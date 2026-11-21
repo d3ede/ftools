@@ -225,6 +225,10 @@ bool discoverClientLayout(const Memory& memory, std::uint32_t base, ClientLayout
            image.code(fontFunction,signatures::shopFontFrame) && image.code(flush,signatures::shopGlyphFlush) &&
            draw>=flush && draw-fontFunction<0x800) {
             result.shops={list,vtable,activePlayer,text+38,fontCall+42,{flush+22,draw+27}};
+            const auto handler=image.value(fontFunction+6);
+            if(image.code(fontFunction+0x1c,signatures::shopFontStack) &&
+               image.region(handler,1,IMAGE_SCN_MEM_READ|IMAGE_SCN_MEM_EXECUTE,IMAGE_SCN_MEM_WRITE))
+                result.shops.fontHandler=handler;
         }
     }
     output=result;

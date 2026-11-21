@@ -3,10 +3,11 @@
 #include <d3d9.h>
 
 namespace ftools {
+namespace source { struct ShopDrawOrigin; }
 // Internal native-host callbacks. The existing device draw hook changes only
 // fixed-function render state for the verified glyph draw.
 bool visitedShopTintWanted() noexcept;
-bool isVisitedShopDraw(std::uintptr_t returnAddress,std::uintptr_t fontFrame) noexcept;
+bool isVisitedShopDraw(const source::ShopDrawOrigin&) noexcept;
 
 class ShopNameTint {
 public:

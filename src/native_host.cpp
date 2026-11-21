@@ -380,10 +380,25 @@ HRESULT WINAPI worldPrimitive(IDirect3DDevice9* device,D3DPRIMITIVETYPE type,UIN
         const auto callerFrame=*static_cast<const std::uintptr_t*>(__builtin_frame_address(0));
         const auto returnAddress=reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
 #endif
-        tint=ftools::isVisitedShopDraw(returnAddress,callerFrame);
+        ftools::source::ShopDrawOrigin origin{returnAddress,callerFrame};
+        // The game's 2D font explicitly uses pretransformed, colored,
+        // textured vertices. Skip proxy-chain lookup for ordinary geometry.
+        DWORD fvf=0;
+        if(SUCCEEDED(device->GetFVF(&fvf)) && fvf==(D3DFVF_XYZRHW|D3DFVF_DIFFUSE|D3DFVF_TEX1)) {
+            const auto* stack=reinterpret_cast<const NT_TIB*>(NtCurrentTeb());
+            origin.exceptionHead=reinterpret_cast<std::uintptr_t>(stack->ExceptionList);
+            origin.stackLimit=reinterpret_cast<std::uintptr_t>(stack->StackLimit);
+            origin.stackBase=reinterpret_cast<std::uintptr_t>(stack->StackBase);
+            origin.primitiveCount=count;
+        }
+        tint=ftools::isVisitedShopDraw(origin);
     }
-    const ftools::ShopNameTint color(tint ? device : nullptr);
-    const auto result=reinterpret_cast<Call>(deviceTable.original(81))(device,type,start,count);
+    const auto draw=reinterpret_cast<Call>(deviceTable.original(81));
+    HRESULT result;
+    if(tint) {
+        const ftools::ShopNameTint color(device);
+        result=draw(device,type,start,count);
+    } else result=draw(device,type,start,count);
     if(SUCCEEDED(result) && trackWorld()) worldPass.drawn();
     return result;
 }

@@ -50,9 +50,9 @@ bool Reader::shopTrackingAvailable() const noexcept {
 ShopBrowse Reader::shopBrowse() const noexcept {
     return shopTrackingAvailable() ? readShopBrowse(*impl_,impl_->layout) : ShopBrowse{};
 }
-bool Reader::viewedShopDraw(const ShopVisits& visits,std::uintptr_t returnAddress,std::uintptr_t fontFrame) const noexcept {
+bool Reader::viewedShopDraw(const ShopVisits& visits,const ShopDrawOrigin& origin) const noexcept {
     if(!shopTrackingAvailable() || visits.empty()) return false;
-    const auto board=shopBoardForDraw(*impl_,impl_->layout.shops,returnAddress,fontFrame);
+    const auto board=shopBoardForDraw(*impl_,impl_->layout.shops,origin);
     return board && visits.hasAddress(board) && visits.contains(readShopBoard(*impl_,board));
 }
 bool Reader::pollLeash(LeashFrame& output,const LeashOptions& options,bool clear) {

@@ -134,11 +134,37 @@ void viewedShops() {
     f.memory.put(fontFrame,std::array{textFrame,layout.shops.fontReturn,0u,0u,vertexBuffer});
     f.memory.put(textFrame+4,layout.shops.textReturn);
     f.memory.put(textFrame-0x38,board);
-    assert(shopBoardForDraw(f.memory,layout.shops,layout.shops.drawReturns[0],fontFrame)==board);
-    assert(shopBoardForDraw(f.memory,layout.shops,layout.shops.drawReturns[1],fontFrame)==board);
-    assert(!shopBoardForDraw(f.memory,layout.shops,0x700000,fontFrame));
+    assert(shopBoardForDraw(f.memory,layout.shops,{layout.shops.drawReturns[0],fontFrame})==board);
+    assert(shopBoardForDraw(f.memory,layout.shops,{layout.shops.drawReturns[1],fontFrame})==board);
+    assert(!shopBoardForDraw(f.memory,layout.shops,{0x700000,fontFrame}));
+
+    constexpr std::uint32_t wrapperRecord=fontFrame-0x100,fontRecord=fontFrame-0xc;
+    constexpr std::uint32_t drawReturnSlot=fontFrame-0x70;
+    layout.shops.fontHandler=0x700005;
+    const ShopDrawOrigin forwarded{0x710000,0,wrapperRecord,fontFrame-0x200,textFrame+0x100,4};
+    f.memory.put(wrapperRecord,std::array{fontRecord,0x710001u});
+    f.memory.put(fontRecord,std::array{textFrame-0xc,layout.shops.fontHandler});
+    auto draw=std::array{layout.shops.drawReturns[0],0x720000u,4u,0u,forwarded.primitiveCount};
+    f.memory.put(drawReturnSlot,draw);
+    assert(shopBoardForDraw(f.memory,layout.shops,forwarded)==board);
+    draw[0]=layout.shops.drawReturns[1];
+    f.memory.put(drawReturnSlot,draw);
+    assert(shopBoardForDraw(f.memory,layout.shops,forwarded)==board);
+    draw[3]=1;
+    f.memory.put(drawReturnSlot,draw);
+    assert(!shopBoardForDraw(f.memory,layout.shops,forwarded));
+    draw[3]=0;
+    f.memory.put(drawReturnSlot,draw);
+    auto wrong=forwarded;wrong.primitiveCount=2;
+    assert(!shopBoardForDraw(f.memory,layout.shops,wrong));
+    wrong=forwarded;wrong.stackLimit=fontFrame-0x60;
+    assert(!shopBoardForDraw(f.memory,layout.shops,wrong));
+    f.memory.put(wrapperRecord,std::array{wrapperRecord,0x710001u});
+    assert(!shopBoardForDraw(f.memory,layout.shops,forwarded));
+    f.memory.put(wrapperRecord,std::array{fontRecord,0x710001u});
     f.memory.put(textFrame+4,0u);
-    assert(!shopBoardForDraw(f.memory,layout.shops,layout.shops.drawReturns[0],fontFrame));
+    assert(!shopBoardForDraw(f.memory,layout.shops,{layout.shops.drawReturns[0],fontFrame}));
+    assert(!shopBoardForDraw(f.memory,layout.shops,forwarded));
 }
 void movedGlobals() {
     Fixture f;f.farm();

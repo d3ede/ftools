@@ -23,7 +23,9 @@ bool visitedShop=false;
 namespace ftools {
 bool worldBoundaryWanted() noexcept{return armed;}
 bool visitedShopTintWanted() noexcept{return visitedShop;}
-bool isVisitedShopDraw(std::uintptr_t,std::uintptr_t) noexcept{return visitedShop;}
+bool isVisitedShopDraw(const source::ShopDrawOrigin& origin) noexcept {
+    return visitedShop && origin.primitiveCount==1 && origin.stackLimit<origin.stackBase;
+}
 bool renderNativeWorldBoundary(IDirect3DDevice9* device,const D3DMATRIX& projection) noexcept {
     ++callbacks;auto current=camera;if(!boundaryWorldContext(device,current,projection))return false;
     if(!drawWorldBoundary(device,mesh,current,boundaryStyle(margin,25,1,.85f,false,0)))return false;
@@ -32,6 +34,7 @@ bool renderNativeWorldBoundary(IDirect3DDevice9* device,const D3DMATRIX& project
 }
 struct Vertex {float x,y,z;DWORD color;};
 struct ScreenVertex {float x,y,z,w;DWORD color;};
+struct FontVertex {float x,y,z,w;DWORD color;float u,v;};
 void sceneState(IDirect3DDevice9* device) {
     device->SetVertexShader(nullptr);device->SetPixelShader(nullptr);device->SetTexture(0,nullptr);
     device->SetRenderState(D3DRS_LIGHTING,FALSE);device->SetRenderState(D3DRS_FOGENABLE,FALSE);device->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE);
@@ -60,16 +63,16 @@ void shopTint(IDirect3DDevice9* device) {
     sceneState(device);
     assert(SUCCEEDED(device->SetRenderState(D3DRS_ZENABLE,FALSE)));
     assert(SUCCEEDED(device->SetRenderState(D3DRS_TEXTUREFACTOR,0xff317429)));
-    assert(SUCCEEDED(device->SetFVF(D3DFVF_XYZRHW|D3DFVF_DIFFUSE)));
+    assert(SUCCEEDED(device->SetFVF(D3DFVF_XYZRHW|D3DFVF_DIFFUSE|D3DFVF_TEX1)));
     constexpr DWORD red=0xffe02020;
-    const ScreenVertex vertices[]{{16,16,0,1,red},{16,80,0,1,red},{80,16,0,1,red}};
+    const FontVertex vertices[]{{16,16,0,1,red,0,0},{16,80,0,1,red,0,1},{80,16,0,1,red,1,0}};
     IDirect3DVertexBuffer9* buffer=nullptr;
     assert(SUCCEEDED(device->CreateVertexBuffer(sizeof vertices,0,0,D3DPOOL_MANAGED,&buffer,nullptr)));
     void* surface=nullptr;
     assert(SUCCEEDED(buffer->Lock(0,0,&surface,0)));
     std::memcpy(surface,vertices,sizeof vertices);
     assert(SUCCEEDED(buffer->Unlock()));
-    assert(SUCCEEDED(device->SetStreamSource(0,buffer,0,sizeof(ScreenVertex))));
+    assert(SUCCEEDED(device->SetStreamSource(0,buffer,0,sizeof(FontVertex))));
     shopTintWanted=true;
     for(const bool viewed:{false,true,false}) {
         visitedShop=viewed;

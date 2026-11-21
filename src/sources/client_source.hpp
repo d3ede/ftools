@@ -65,6 +65,10 @@ struct Sample {
     bool changesComplete=false;
     HudLayout hud{};
 };
+struct ShopDrawOrigin {
+    std::uintptr_t returnAddress=0,fontFrame=0;
+    std::uint32_t exceptionHead=0,stackLimit=0,stackBase=0,primitiveCount=0;
+};
 class Reader {
 public:
     Reader();
@@ -80,7 +84,7 @@ public:
     OnlineGift onlineGift() const noexcept;
     bool shopTrackingAvailable() const noexcept;
     ShopBrowse shopBrowse() const noexcept;
-    bool viewedShopDraw(const ShopVisits&,std::uintptr_t returnAddress,std::uintptr_t fontFrame) const noexcept;
+    bool viewedShopDraw(const ShopVisits&,const ShopDrawOrigin&) const noexcept;
     bool pollLeash(LeashFrame& output,const LeashOptions& options,bool clear=false);
     bool leashProjection(LeashProjection& output) const;
 private:

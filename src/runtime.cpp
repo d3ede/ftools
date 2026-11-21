@@ -808,8 +808,8 @@ bool worldBoundaryWanted() noexcept {return runtime && runtime->onThread() && ru
 bool visitedShopTintWanted() noexcept {
     return runtime && runtime->onThread() && runtime->settings.markViewedShops && !runtime->shopVisits.empty();
 }
-bool isVisitedShopDraw(std::uintptr_t returnAddress,std::uintptr_t fontFrame) noexcept {
-    return runtime && runtime->live && runtime->live->viewedShopDraw(runtime->shopVisits,returnAddress,fontFrame);
+bool isVisitedShopDraw(const source::ShopDrawOrigin& origin) noexcept {
+    return runtime && runtime->live && runtime->live->viewedShopDraw(runtime->shopVisits,origin);
 }
 bool renderNativeWorldBoundary(IDirect3DDevice9* device,const D3DMATRIX& projection) noexcept {
     if(!runtime || !runtime->onThread())return false;

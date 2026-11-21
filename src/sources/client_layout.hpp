@@ -20,6 +20,7 @@ struct ClientLayout {
     struct Shops {
         std::uint32_t boards=0, vendorVtable=0, activePlayer=0, textReturn=0, fontReturn=0;
         std::array<std::uint32_t,2> drawReturns{};
+        std::uint32_t fontHandler=0;
         bool operator==(const Shops&) const = default;
     } shops{};
     bool operator==(const ClientLayout&) const = default;

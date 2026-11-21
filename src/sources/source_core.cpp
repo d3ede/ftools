@@ -246,18 +246,47 @@ ShopBrowse readShopBrowse(const Memory& memory,const ClientLayout& layout) noexc
     }
     return browse;
 }
-std::uint32_t shopBoardForDraw(const Memory& memory,const ClientLayout::Shops& shops,std::uintptr_t returnAddress,
-    std::uintptr_t fontFrame) noexcept {
-    if(!shops.textReturn || (returnAddress!=shops.drawReturns[0] && returnAddress!=shops.drawReturns[1]) ||
-       fontFrame<0x10000 || fontFrame>UINT32_MAX-0x14 || (fontFrame&3)) return 0;
-    // The font reuses its text argument slot for the vertex buffer. Read the
-    // original text object from the verified caller's saved local instead.
-    std::array<std::uint32_t,2> font{};
-    if(!read(memory,static_cast<std::uint32_t>(fontFrame),font) || font[1]!=shops.fontReturn ||
-       font[0]<=fontFrame || font[0]-fontFrame>4096 || font[0]>UINT32_MAX-8 || (font[0]&3)) return 0;
-    std::uint32_t textReturn=0,board=0;
-    return read(memory,font[0]+4,textReturn) && textReturn==shops.textReturn &&
-        read(memory,font[0]-0x38,board) ? board : 0;
+std::uint32_t shopBoardForDraw(const Memory& memory,const ClientLayout::Shops& shops,const ShopDrawOrigin& origin) noexcept {
+    if(!shops.textReturn) return 0;
+    auto isGlyphReturn=[&](std::uintptr_t address) {
+        return address && (address==shops.drawReturns[0] || address==shops.drawReturns[1]);
+    };
+    auto boardFromFont=[&](std::uintptr_t fontFrame) -> std::uint32_t {
+        if(fontFrame<0x10000 || fontFrame>UINT32_MAX-8 || (fontFrame&3)) return 0;
+        // The font reuses its text argument slot for the vertex buffer. Read
+        // the original object from the verified text caller's saved local.
+        std::array<std::uint32_t,2> font{};
+        if(!read(memory,static_cast<std::uint32_t>(fontFrame),font) || font[1]!=shops.fontReturn ||
+           font[0]<=fontFrame || font[0]-fontFrame>4096 || font[0]>UINT32_MAX-8 || (font[0]&3)) return 0;
+        std::uint32_t textReturn=0,board=0;
+        return read(memory,font[0]+4,textReturn) && textReturn==shops.textReturn &&
+            read(memory,font[0]-0x38,board) ? board : 0;
+    };
+    if(isGlyphReturn(origin.returnAddress)) return boardFromFont(origin.fontFrame);
+
+    // A graphics proxy can omit frame pointers. The game's x86 font routine
+    // registers an active SEH record at EBP-0xc, above its DrawPrimitive
+    // return slot at EBP-0x70. Validate the live call and its arguments there.
+    constexpr std::uint32_t recordToDraw=0x70-0xc,recordToFont=0xc;
+    constexpr std::uint32_t triangleList=4;
+    if(!shops.fontHandler || !origin.primitiveCount || origin.stackLimit<0x10000 ||
+       origin.stackBase<=origin.stackLimit) return 0;
+    auto record=origin.exceptionHead;
+    for(unsigned depth=0;depth<16;++depth) {
+        if(record<origin.stackLimit || record>=origin.stackBase || origin.stackBase-record<8 || (record&3)) break;
+        std::array<std::uint32_t,2> entry{};
+        if(!read(memory,record,entry)) break;
+        if(entry[1]==shops.fontHandler) {
+            std::array<std::uint32_t,5> draw{};
+            if(record-origin.stackLimit<recordToDraw || origin.stackBase-record<recordToFont+8 ||
+               !read(memory,record-recordToDraw,draw) || !isGlyphReturn(draw[0]) ||
+               draw[2]!=triangleList || draw[3]!=0 || draw[4]!=origin.primitiveCount) return 0;
+            return boardFromFont(record+recordToFont);
+        }
+        if(entry[0]<=record) break;
+        record=entry[0];
+    }
+    return 0;
 }
 bool decodeMainInventoryUpdate(std::span<const std::byte> packet,std::uint32_t& slot) noexcept {
     if(packet.size()<15) return false;

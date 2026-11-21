@@ -63,6 +63,8 @@ inline constexpr std::string_view shopFontCall =
     "6A 00 FF 73 1C 66 0F 6E D1 FF 73 18 8B 4E 24 52 66 0F 6E C8 57 83 EC 08 0F 5B D2 C7 04 24 00 00 80 3F 0F 5B C9 E8 ?? ?? ?? ??";
 inline constexpr std::string_view shopFontFrame =
     "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 40 53 56 57";
+inline constexpr std::string_view shopFontStack =
+    "33 C5 50 8D 45 F4 64 A3 00 00 00 00";
 inline constexpr std::string_view shopGlyphFlush =
     "FF B6 D8 00 00 00 8B 46 5C 6A 00 6A 04 50 8B 00 FF 90 44 01 00 00 8B 46 60";
 inline constexpr std::string_view shopGlyphDraw =

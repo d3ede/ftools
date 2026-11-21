@@ -123,9 +123,16 @@ void discovery() {
         f.memory.pattern(textFrame+0x46,signatures::shopTextArgument);
         f.memory.pattern(fontCall,signatures::shopFontCall);f.memory.call(fontCall+37,fontFrame);
         f.memory.pattern(fontFrame,signatures::shopFontFrame);
+        f.memory.pattern(fontFrame+0x1c,signatures::shopFontStack);
+        f.expected.shops.fontHandler=f.expected.handlers[0];
+        f.memory.put(fontFrame+6,f.expected.shops.fontHandler);
         f.memory.pattern(flush,signatures::shopGlyphFlush);
         f.memory.pattern(draw,signatures::shopGlyphDraw);
         f.accept();
+        f.memory.put(fontFrame+6,f.expected.player);
+        f.expected.shops.fontHandler=0;f.accept();
+        f.expected.shops.fontHandler=f.expected.handlers[0];
+        f.memory.put(fontFrame+6,f.expected.shops.fontHandler);
         f.memory.put(textFrame+0x51,std::uint8_t{0xc4});
         const auto shops=f.expected.shops;f.expected.shops={};f.accept();
         f.memory.pattern(textFrame+0x46,signatures::shopTextArgument);f.expected.shops=shops;
