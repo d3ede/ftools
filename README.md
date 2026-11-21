@@ -40,7 +40,7 @@ An in-game Flyff toolkit for damage, experience, loot and farm sessions, with cu
 | **Calculator** | Keyboard input, parentheses, decimals, percentages and normal arithmetic precedence. Expressions remain available while navigating within the same run. |
 | **Pack control (current source)** | Compact settings, a centered locator with character direction, an estimated distance margin and an optional shared world contour. Right-edge anchoring, hit-anchor mode, combat retention and appearance save independently. |
 | **Appearance & languages** | Compact mint panel, adjustable scale and backgrounds, English by default and Russian. Fonts and branding are embedded; settings save automatically. |
-| **Viewed shops (current source)** | Enable **Mark viewed shops** in Settings to turn a shop's sign green after opening its items. A seller's newly opened shop starts fresh, even with the same name. **Reset** clears all marks immediately. Auto-reset runs every 30 minutes by default and accepts 1–1,440 minutes. Marks are scoped to the current character and world. |
+| **Viewed shops (current source)** | Enable **Mark viewed shops** in Settings to turn a shop's sign green after opening its items. A seller's newly opened shop starts fresh, even with the same name. The circular arrow next to the checkbox clears all marks immediately. Auto-reset runs every 30 minutes by default and accepts 1–1,440 minutes. Marks are scoped to the current character and world. |
 | **Panel updates** | Check GitHub Releases, download and verify an update, then apply it after the game exits. The previous DLL pair is retained for rollback. Settings, language, history and checkpoints stay in place. |
 
 ## Installation

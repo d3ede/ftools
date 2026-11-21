@@ -1250,19 +1250,25 @@ void settingsPage(Settings& s, UiState& u) {
     u.changed |= toggle(s,"online-gift-notifications",Text::OnlineGiftNotifications,s.onlineGiftNotifications,Text::OnlineGiftNotificationsHint);
     ImGui::Spacing();
     const char* markShops=T(s,Text::MarkViewedShops);
-    const char* reset=T(s,Text::Reset);
     const auto& style=ImGui::GetStyle();
     const float available=ImGui::GetContentRegionAvail().x;
-    const float right=ImGui::GetCursorPosX()+available;
-    const float resetWidth=ImGui::CalcTextSize(reset).x+2*style.FramePadding.x;
-    const float toggleWidth=ImGui::GetFrameHeight()+style.ItemInnerSpacing.x+ImGui::CalcTextSize(markShops).x;
+    const float resetSize=ImGui::GetFrameHeight();
+    const float resetGap=4*S;
+    const float toggleWidth=resetSize+style.ItemInnerSpacing.x+ImGui::CalcTextSize(markShops).x;
     u.changed |= toggle(s,"mark-viewed-shops",Text::MarkViewedShops,s.markViewedShops,Text::MarkViewedShopsHint);
-    if(available>=toggleWidth+style.ItemSpacing.x+resetWidth) {
-        ImGui::SameLine();
-        ImGui::SetCursorPosX(right-resetWidth);
-    }
+    if(available>=toggleWidth+resetGap+resetSize) ImGui::SameLine(0,resetGap);
     ImGui::BeginDisabled(!s.markViewedShops);
-    if(button("reset-viewed-shops",reset,{resetWidth,0})) u.resetViewedShops=true;
+    if(button("reset-viewed-shops","",{resetSize,resetSize})) u.resetViewedShops=true;
+    if(ImGui::IsItemVisible()) {
+        const auto p=ImGui::GetItemRectMin();
+        const ImVec2 center{p.x+resetSize*.5f,p.y+resetSize*.5f};
+        const auto ink=ImGui::GetColorU32(ImGuiCol_Text);
+        auto* draw=ImGui::GetWindowDrawList();
+        draw->PathArcTo(center,5.75f*S,.15f,2*IM_PI-.39f,18);
+        draw->PathStroke(ink,1.5f*S);
+        const ImVec2 tip{center.x+6.1f*S,center.y-1.8f*S};
+        draw->AddTriangleFilled(tip,{tip.x-4.6f*S,tip.y-.8f*S},{tip.x-.3f*S,tip.y-4.5f*S},ink);
+    }
     hint(T(s,Text::ResetViewedShopsHint));
     if(s.markViewedShops) {
         const char* interval=T(s,Text::ShopResetInterval);
