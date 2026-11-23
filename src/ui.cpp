@@ -939,10 +939,14 @@ void farmHistory(const Settings& s,UiState& u) {
             const auto fields=record->capabilities;
             row(T(s,Text::Stopwatch),duration(record->activeSeconds).c_str());
             const bool saved=(fields&FarmDataAvailable)!=0;
-            row(T(s,Text::Received),retained(saved,fields,FarmExperience,record->experience,number(record->experience,true,s.language)).c_str());
-            row(T(s,Text::TotalDamage),retained(saved,fields,FarmDamage,record->damage,number(record->damage,true,s.language)).c_str(),DamageInk);
-            row(T(s,Text::TotalPenya),retained(saved,fields,FarmMoney|FarmMoneySpent,record->penya || record->penyaSpent,netPenya(record->penya,record->penyaSpent)).c_str());
+            row(T(s,Text::HistoryExperience),retained(saved,fields,FarmExperience,record->experience,number(record->experience)).c_str(),IM_COL32(166,203,235,255));
+            row(T(s,Text::HistoryExperiencePercent),retained(saved,fields,FarmXpPercent,record->experiencePercent,xpPercentage(record->experiencePercent)).c_str(),IM_COL32(166,203,235,255));
+            row(T(s,Text::HistoryPenya),retained(saved,fields,FarmMoney,record->penya,grouped(record->penya)).c_str(),Mint);
+            row(T(s,Text::HistoryPenyaSpent),retained(saved,fields,FarmMoneySpent,record->penyaSpent,grouped(record->penyaSpent)).c_str(),IncomingInk);
+            const bool netKnown=saved && (fields&(FarmMoney|FarmMoneySpent))==(FarmMoney|FarmMoneySpent);
+            row(T(s,Text::NetPenya),netKnown ? netPenya(record->penya,record->penyaSpent).c_str() : Dash,record->penyaSpent>record->penya ? IncomingInk : White);
             hint(T(s,Text::WalletDebitsHint));
+            row(T(s,Text::TotalDamage),retained(saved,fields,FarmDamage,record->damage,number(record->damage,true,s.language)).c_str(),DamageInk);
             row(T(s,Text::KilledMobs),retained(saved,fields,FarmKills,record->killedMobs,grouped(record->killedMobs)).c_str());
             row(T(s,Text::PeakHit),retained(saved,fields,FarmPeak,record->peakHit,number(record->peakHit)).c_str(),CriticalInk);
             section(T(s,Text::Incoming)); hint(T(s,Text::IncomingHint));

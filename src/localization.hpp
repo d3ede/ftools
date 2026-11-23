@@ -42,7 +42,8 @@ enum class Text {
     TouchShareHint, TouchStrength, TouchDexterity, TouchIntelligence, TouchStamina, TouchCriticalChance,
     TouchCriticalDamage, TouchSpeed, TouchAttackSpeed, TouchMonsterDamage, TouchAttack, TouchHealth,
     TouchMaxMana, TouchCastSpeed, TouchFocus, TouchMana, OnlineGiftNotifications, OnlineGiftNotificationsHint,
-    MarkViewedShops, MarkViewedShopsHint, ResetViewedShopsHint, ShopResetInterval, ShopResetIntervalHint, Count
+    MarkViewedShops, MarkViewedShopsHint, ResetViewedShopsHint, ShopResetInterval, ShopResetIntervalHint,
+    HistoryExperience, HistoryExperiencePercent, HistoryPenya, HistoryPenyaSpent, Count
 };
 struct Translation { const char* en; const char* ru; };
 inline constexpr auto Catalog = std::to_array<Translation>({
@@ -269,7 +270,11 @@ inline constexpr auto Catalog = std::to_array<Translation>({
      "Название лавки станет зелёным после открытия списка товаров. При новом открытии лавки продавцом вернётся обычный цвет."},
     {"Clear all viewed shop marks and restart the timer.", "Снять все отметки просмотренных лавок и запустить отсчёт заново."},
     {"Clear marks every (min)", "Сбрасывать каждые (мин)"},
-    {"The chosen interval clears all viewed shop marks at once.", "Через заданный интервал все отметки просмотренных лавок сбрасываются одновременно."}
+    {"The chosen interval clears all viewed shop marks at once.", "Через заданный интервал все отметки просмотренных лавок сбрасываются одновременно."},
+    {"XP received", "Получено опыта"},
+    {"XP received, %", "Получено опыта, %"},
+    {"Penya received", "Получено пенни"},
+    {"Wallet debits", "Списано пенни"}
 });
 static_assert(Catalog.size() == static_cast<size_t>(Text::Count));
 inline const char* tr(Language language, Text text) {
