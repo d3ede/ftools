@@ -61,6 +61,7 @@ struct UiState {
     ImTextureID penyaIcon=0, perinIcon=0, lootPenyaIcon=0, logo=0;
     struct ItemVisual { std::array<char,128> name{}; ImTextureID icon=0; };
     std::function<ItemVisual(uint64_t,std::string_view)> resolveItem;
+    std::function<ItemVisual(uint64_t)> describeItem;
     LootFeed lootFeed;
     struct LootMotion { uint64_t token=0; float offset=0; };
     std::array<LootMotion,LootFeed::Capacity> lootMotion{};

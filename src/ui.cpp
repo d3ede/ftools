@@ -710,14 +710,31 @@ void lootTable(const Settings& s,const UiState& u,uint32_t fields,const std::arr
         return;
     }
     if(ImGui::BeginTable("loot-items",2,ImGuiTableFlags_BordersInnerH|ImGuiTableFlags_SizingStretchProp|ImGuiTableFlags_NoSavedSettings)) {
+        struct Entry {uint32_t index;std::string name;std::wstring key;};
+        std::array<Entry,128> ordered{};
+        const auto size=std::min(count,static_cast<uint32_t>(items.size()));
+        for(uint32_t i=0;i<size;++i) {
+            const auto& item=items[i];auto& entry=ordered[i];entry.index=i;
+            const auto metadata=u.describeItem ? u.describeItem(item.itemId) : UiState::ItemVisual{};
+            entry.name=itemName(s,metadata,item.itemId,item.name);
+            const int length=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,entry.name.data(),static_cast<int>(entry.name.size()),nullptr,0);
+            if(length>0) {entry.key.resize(length);MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,entry.name.data(),static_cast<int>(entry.name.size()),entry.key.data(),length);}
+        }
+        std::sort(ordered.begin(),ordered.begin()+size,[&](const auto& a,const auto& b) {
+            const int result=CompareStringEx(s.language==Language::Russian?L"ru-RU":L"en-US",NORM_IGNORECASE|SORT_DIGITSASNUMBERS,a.key.c_str(),-1,b.key.c_str(),-1,nullptr,nullptr,0);
+            if(result && result!=CSTR_EQUAL)return result==CSTR_LESS_THAN;
+            if(!result && a.name!=b.name)return a.name<b.name;
+            if(items[a.index].itemId!=items[b.index].itemId)return items[a.index].itemId<items[b.index].itemId;
+            return a.index<b.index;
+        });
         ImGui::TableSetupColumn(T(s,Text::Item),ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn(T(s,Text::Quantity),ImGuiTableColumnFlags_WidthFixed,132*S);
         ImGui::TableHeadersRow();
-        for(uint32_t i=0;i<std::min({count,limit,static_cast<uint32_t>(items.size())});++i) {
-            const auto& item=items[i];
+        for(uint32_t i=0;i<std::min(size,limit);++i) {
+            const auto& item=items[ordered[i].index];
             ImGui::TableNextRow(0,29*S); ImGui::TableNextColumn();
             const auto visual=ImGui::IsRectVisible({24*S,24*S}) ? itemVisual(u,item.itemId,item.name) : UiState::ItemVisual{};
-            const auto name=itemName(s,visual,item.itemId,item.name);
+            const auto& name=ordered[i].name;
             itemIcon(ImGui::GetWindowDrawList(),ImGui::GetCursorScreenPos(),24*S,visual.icon);
             ImGui::Dummy({24*S,24*S}); ImGui::SameLine(0,7*S);
             ImGui::TextWrapped("%s",name.c_str());

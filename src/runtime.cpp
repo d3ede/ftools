@@ -169,7 +169,7 @@ public:
     };
     std::unordered_map<uint64_t,ItemDescription> itemDescriptions;
     std::uint64_t itemUse=0;
-    UiState::ItemVisual loadItemVisual(uint64_t id,std::string_view icon) {
+    UiState::ItemVisual loadItemVisual(uint64_t id,std::string_view icon,bool loadIcon=true) {
         UiState::ItemVisual visual;
         if(icon.empty() && live) {
             auto found=itemDescriptions.find(id);
@@ -194,7 +194,7 @@ public:
             visual.name=description.metadata.name;
             icon=description.metadata.icon.data();
         }
-        if(!icon.empty()) visual.icon=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.item(icon)));
+        if(loadIcon && !icon.empty()) visual.icon=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.item(icon)));
         return visual;
     }
     void feedChange(const LootChange& change) {
@@ -513,6 +513,7 @@ public:
             ui.perinIcon=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.perin));
             ui.logo=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.logo));
             ui.resolveItem=[this](uint64_t id,std::string_view icon) { return loadItemVisual(id,icon); };
+            ui.describeItem=[this](uint64_t id) { return loadItemVisual(id,{},false); };
         }
         subclassed=SetWindowSubclass(window,windowProc,reinterpret_cast<UINT_PTR>(this),reinterpret_cast<DWORD_PTR>(this))!=FALSE;
         return subclassed;
