@@ -19,6 +19,7 @@ struct RawSample {
     std::uint32_t characterId = 0;
 };
 Status readRaw(const Memory& memory, const ClientLayout& layout, RawSample& output) noexcept;
+bool readAppearanceItem(const Memory&,const ClientLayout&,std::uint32_t id,AppearanceItem&) noexcept;
 bool readItemMetadata(const Memory&,const ClientLayout& layout,std::uint64_t itemId,ItemMetadata&) noexcept;
 bool readHudLayout(const Memory&,const ClientLayout& layout,HudLayout&) noexcept;
 OnlineGift readOnlineGift(const Memory&,const ClientLayout&) noexcept;

@@ -216,6 +216,24 @@ void discovery() {
         f.expected.onlineGiftWorld=f.expected.onlineGiftWorldVtable=0;
         f.accept();
     }
+    for(auto base:{0x400000u,0x17000000u}) {
+        Fixture f{base};const auto update=base+0x4800,builder=base+0x4900,mapper=base+0x4d00;
+        f.memory.pattern(update,signatures::appearanceUpdate);f.memory.call(update+0x23,builder);
+        f.memory.pattern(builder,"53 8B DC 83 EC 08 83 E4 F8 83 C4 04 55");
+        f.memory.pattern(builder+0x1b1,"39 3D ?? ?? ?? ?? 74 29 80 7B 18 00");f.memory.put(builder+0x1b3,f.expected.player);f.memory.put(builder+0x33b,f.expected.player);
+        f.memory.pattern(builder+0x1e2,"8B 87 24 0A 00 00 85 C0");
+        f.memory.pattern(builder+0x37a,"8B 84 87 7C 12 00 00");f.memory.call(builder+0x370,mapper);
+        f.memory.pattern(mapper,"55 8B EC 8B 45 08 83 C0 F8 83 F8 17 77 65 0F B6 80 ?? ?? ?? ?? FF 24 85");
+        f.memory.put(mapper+17,mapper+0x200);f.memory.put(mapper+24,mapper+0x240);
+        constexpr std::array<std::uint32_t,7> slots={8,12,31,26,27,28,29},values={4,5,10,0,1,2,3};
+        for(unsigned i=0;i<7;++i) {
+            f.memory.put(mapper+0x200+slots[i]-8,static_cast<std::uint8_t>(i));f.memory.put(mapper+0x240+i*4,mapper+0x100+i*16);
+            if(values[i]) {f.memory.pattern(mapper+0x100+i*16,"B8 ?? ?? ?? ?? 5D C2 04 00");f.memory.put(mapper+0x101+i*16,values[i]);}
+            else f.memory.pattern(mapper+0x100+i*16,"33 C0 5D C2 04 00");
+        }
+        f.expected.appearanceBuild=builder;f.expected.appearanceActive=f.expected.player;f.accept();
+        f.memory.put(mapper+0x101,std::uint32_t{9});f.expected.appearanceBuild=f.expected.appearanceActive=0;f.accept();
+    }
     auto resources=Fixture{};resources.memory.image.resize(0x16000);
     resources.expected.size=0x16000;resources.memory.put(resources.memory.base+0x80+offsetof(IMAGE_NT_HEADERS32,OptionalHeader)+offsetof(IMAGE_OPTIONAL_HEADER32,SizeOfImage),std::uint32_t{0x16000});
     resources.memory.put(resources.memory.base+0x80+offsetof(IMAGE_NT_HEADERS32,FileHeader)+offsetof(IMAGE_FILE_HEADER,TimeDateStamp),std::uint32_t{123456});
@@ -273,6 +291,7 @@ void file(const char* path) {
     std::cout<<"Local client layout verified: handlers="<<layout.handlers.size()<<", player=0x"<<std::hex<<layout.player<<", XP=0x"<<layout.experience<<", windows=0x"<<layout.windows<<", world view=0x"<<layout.worldView<<", random option update=0x"<<layout.randomOptionUpdate<<std::dec<<"\n";
     std::cout<<"Optional online gift HUD: "<<(layout.onlineGiftWorld ? "bound" : "unavailable")<<"\n";
     std::cout<<"Optional viewed shop signs: "<<(layout.shops.boards ? "bound" : "unavailable")<<"\n";
+    std::cout<<"Optional appearance model builder: "<<(layout.appearanceBuild ? "bound" : "unavailable")<<"\n";
     std::cout<<"Optional trade search: "<<(layout.trade.vtable ? "bound" : "unavailable")<<"\n";
 }
 }

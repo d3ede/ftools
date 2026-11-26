@@ -1618,6 +1618,80 @@ void calculatorPage(const Settings& s,UiState& u) {
     draw->AddLine({eqx-6*S,eqy+2.5f*S},{eqx+6*S,eqy+2.5f*S},color(Mint),1.8f*S);
     ImGui::PopFont();hint(T(s,Text::CalculatorEquals));ImGui::PopStyleVar();
 }
+void appearancePage(Settings& s,UiState& u) {
+    auto& a=u.appearance;auto& options=s.appearance;
+    u.changed|=ImGui::Checkbox((std::string(T(s,Text::AppearanceEnable))+"###appearance-enable").c_str(),&options.enabled);
+    hint(T(s,Text::AppearanceHint));
+    ImGui::TextWrapped("%s",T(s,Text::AppearanceHint));
+    if(options.enabled) {
+        const auto state=a.applied;
+        const Text message=state==AppearanceApply::Off ? Text::AppearanceOriginal:state==AppearanceApply::Applied ? Text::AppearanceApplied:
+            state==AppearanceApply::Unsupported ? Text::AppearanceUnsupported:
+            state==AppearanceApply::Error ? Text::AppearanceApplyError:Text::AppearanceWaiting;
+        ImGui::TextWrapped("%s",T(s,message));
+    }
+    ImGui::Spacing();
+    constexpr Text parts[]={Text::AppearanceCape,Text::AppearanceMask,Text::AppearanceWings,Text::AppearanceHead,
+        Text::AppearanceBody,Text::AppearanceHands,Text::AppearanceFeet};
+    for(int i=0;i<7;++i) {
+        const float width=std::max(65*S,ImGui::CalcTextSize(T(s,parts[i])).x+20*S);
+        if(i && ImGui::GetItemRectMax().x+ImGui::GetStyle().ItemSpacing.x+width<=ImGui::GetCurrentWindow()->WorkRect.Max.x) ImGui::SameLine();
+        ImGui::PushID(i);
+        if(ImGui::Selectable((std::string(T(s,parts[i]))+"###appearance-slot").c_str(),a.slot==i,ImGuiSelectableFlags_None,{width,24*S})) {a.slot=i;a.dirty=true;}
+        ImGui::PopID();
+    }
+    ImGui::Separator();
+    const auto chosen=options.items[a.slot];std::string selected=T(s,Text::AppearanceOriginal);
+    if(chosen) {
+        selected="#"+std::to_string(chosen);
+        if(a.catalog) for(const auto& item:a.catalog->items) if(item.id==chosen) {selected=item.name;break;}
+    }
+    ImGui::PushTextWrapPos();ImGui::Text(T(s,Text::AppearanceSelected),selected.c_str());ImGui::PopTextWrapPos();
+    if(button("appearance-reset-part",T(s,Text::AppearanceResetPart),{0,26*S})) {options.items[a.slot]=0;u.changed=true;}
+    if(ImGui::GetContentRegionAvail().x>ImGui::CalcTextSize(T(s,Text::AppearanceResetAll)).x+190*S) ImGui::SameLine();
+    if(button("appearance-reset-all",T(s,Text::AppearanceResetAll),{0,26*S})) {options.items={};u.changed=true;}
+    ImGui::SetNextItemWidth(-1);
+    a.dirty|=ImGui::InputTextWithHint("###appearance-search",T(s,Text::AppearanceSearch),a.search.data(),a.search.size());
+    a.dirty|=ImGui::Checkbox((std::string(T(s,Text::AppearanceCompatible))+"###appearance-compatible").c_str(),&a.compatibleOnly);
+    if(button("appearance-reload",T(s,Text::AppearanceReload),{0,26*S})) a.reload=true;
+    hint(T(s,Text::AppearanceResources));
+    if(!a.catalog || a.catalog->status==AppearanceStatus::Unavailable) {ImGui::TextWrapped("%s",T(s,Text::AppearanceUnavailable));return;}
+    if(a.catalog->status==AppearanceStatus::Loading) ImGui::Text(T(s,Text::AppearanceLoading),a.catalog->scanned,a.catalog->total);
+    if(a.catalog->status==AppearanceStatus::Error) {ImGui::TextWrapped("%s",T(s,Text::AppearanceError));return;}
+    a.filter();ImGui::Text(T(s,Text::AppearanceCount),a.visible.size());
+    if(a.visible.empty()) {ImGui::TextWrapped("%s",T(s,Text::AppearanceEmpty));return;}
+    if(ImGui::BeginTable("appearance-items",2,ImGuiTableFlags_ScrollY|ImGuiTableFlags_RowBg|ImGuiTableFlags_SizingStretchProp,
+        {0,std::max(110*S,ImGui::GetContentRegionAvail().y)})) {
+        ImGui::TableSetupColumn(T(s,Text::Item));ImGui::TableSetupColumn(T(s,Text::AppearanceId),ImGuiTableColumnFlags_WidthFixed,65*S);
+        ImGui::TableSetupScrollFreeze(0,1);ImGui::TableHeadersRow();
+        ImGuiListClipper clipper;clipper.Begin(static_cast<int>(a.visible.size()),34*S);
+        while(clipper.Step()) for(int row=clipper.DisplayStart;row<clipper.DisplayEnd;++row) {
+            const auto& item=a.catalog->items[a.visible[row]];
+            ImGui::PushID(static_cast<int>(item.id));ImGui::TableNextRow(0,34*S);ImGui::TableSetColumnIndex(0);
+            ImTextureID image=0;
+            if(u.resolveItem) image=u.resolveItem(item.id,item.icon).icon;
+            if(image) ImGui::Image(image,{28*S,28*S});else ImGui::Dummy({28*S,28*S});
+            ImGui::SameLine();
+            const bool incompatible=a.gender>=0 && item.gender>=0 && item.gender!=a.gender;
+            ImGui::BeginDisabled(incompatible);
+            const auto namePosition=ImGui::GetCursorScreenPos();const float nameWidth=ImGui::GetContentRegionAvail().x;
+            if(ImGui::Selectable("###appearance-item",chosen==item.id,ImGuiSelectableFlags_SpanAllColumns,{0,28*S})) {
+                options.items[a.slot]=item.id;u.changed=true;
+            }
+            ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(),namePosition,
+                {namePosition.x+nameWidth,namePosition.y+28*S},namePosition.x+nameWidth,item.name.c_str(),nullptr,nullptr);
+            ImGui::EndDisabled();
+            if(ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                ImGui::BeginTooltip();ImGui::TextUnformatted(item.name.c_str());
+                ImGui::Text("%s: %u",T(s,Text::AppearanceId),item.id);
+                ImGui::TextUnformatted(T(s,item.gender==0 ? Text::TradeMale:item.gender==1 ? Text::TradeFemale:Text::TradeAny));
+                ImGui::EndTooltip();
+            }
+            ImGui::TableSetColumnIndex(1);ImGui::Text("%u",item.id);ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+}
 void tradePage(const Settings& s,UiState& u) {
     auto& t=u.trade;auto& f=t.filter;
     bool resetFilters=false;
@@ -1765,6 +1839,10 @@ void icon(ImDrawList* d, ImVec2 p, int index, ImU32 ink) {
         d->AddLine({x+3*S,y+8*S},{x+8*S,y+3*S},ink,1.5f*S);
         d->AddLine({x+8*S,y+3*S},{x+13*S,y+8*S},ink,1.5f*S);
         d->AddLine({x+8*S,y+3*S},{x+8*S,y+14*S},ink,1.5f*S);
+    } else if(index==13) {
+        d->AddPolyline(std::array<ImVec2,7>{{{x,y+5*S},{x+5*S,y},{x+12*S,y},{x+18*S,y+5*S},{x+14*S,y+9*S},{x+14*S,y+18*S},{x+4*S,y+18*S}}}.data(),7,ink,ImDrawFlags_None,1.5f*S);
+        d->AddLine({x+4*S,y+18*S},{x+4*S,y+9*S},ink,1.5f*S);
+        d->AddLine({x+4*S,y+9*S},{x,y+5*S},ink,1.5f*S);
     } else if(index==12) {
         d->AddCircle({x+7*S,y+7*S},6.5f*S,ink,24,1.6f*S);
         d->AddLine({x+12*S,y+12*S},{x+19*S,y+19*S},ink,1.8f*S);
@@ -1946,7 +2024,7 @@ void drawUi(Settings& s, UiState& u, float dt) {
         }
         struct MenuLink { int page; Text label; };
         constexpr MenuLink links[]={{0,Text::FarmShort},{12,Text::TradeNav},{9,Text::Touches},{11,Text::Awakenings},{8,Text::Leash},
-            {3,Text::Overlays},{7,Text::Calculator},{4,Text::Settings}};
+            {13,Text::AppearanceTab},{3,Text::Overlays},{7,Text::Calculator},{4,Text::Settings}};
         constexpr auto pageCount=static_cast<int>(std::size(links));
         if(std::ranges::none_of(links,[&](MenuLink link) { return link.page==u.page; })) u.page=0;
         const float navStep=std::min(36*S,(size.y-125*S)/pageCount);
@@ -1967,7 +2045,7 @@ void drawUi(Settings& s, UiState& u, float dt) {
             if(glow>.01f) d->AddRectFilled(q,{q.x+nav-16*S,q.y+navHeight},color(Mint,glow*.04f));
             if(selected) d->AddRectFilled({p.x,q.y+7*S},{p.x+2*S,q.y+23*S},color(Mint));
             if(narrow) icon(d,{q.x+6*S,q.y+6*S},i,color(selected ? Mint : Muted));
-            else if(i==12) {
+            else if(i==12 || i==13) {
                 icon(d,{q.x+4*S,q.y+6*S},i,color(selected ? Mint : Muted));
                 const float room=nav-43*S;
                 const float font=std::min(14*S,room/std::max(1.f,ImGui::CalcTextSize(T(s,label)).x)*ImGui::GetFontSize());
@@ -2047,6 +2125,7 @@ void drawUi(Settings& s, UiState& u, float dt) {
         case 9: touchPage(s,u); break;
         case 11: awakeningPage(s,u); break;
         case 12: tradePage(s,u); break;
+        case 13: appearancePage(s,u); break;
         }
         ImGui::EndChild();
         ImGui::PopID();

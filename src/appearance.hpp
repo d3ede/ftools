@@ -1,0 +1,49 @@
+#pragma once
+#include "trade.hpp"
+#include <memory>
+namespace ftools {
+inline constexpr std::array<std::uint32_t,7> AppearanceParts={8,12,31,26,27,28,29};
+inline constexpr std::size_t AppearanceLimit=32768;
+struct AppearanceOptions {
+    bool enabled=false;
+    std::array<std::uint32_t,7> items{}; // zero preserves the game's appearance
+    bool operator==(const AppearanceOptions&) const = default;
+};
+struct AppearanceItem {
+    std::uint32_t id=0;
+    int slot=-1,gender=-1;
+    std::string name,icon,folded;
+};
+inline int appearanceSlot(std::uint32_t part) {
+    auto it=std::ranges::find(AppearanceParts,part);
+    return it==AppearanceParts.end() ? -1 : static_cast<int>(it-AppearanceParts.begin());
+}
+enum class AppearanceStatus { Unavailable, Loading, Ready, Error };
+enum class AppearanceApply { Off, Waiting, Applied, Unsupported, Error };
+struct AppearanceCatalog {
+    AppearanceStatus status=AppearanceStatus::Unavailable;
+    std::uint32_t scanned=0,total=0;
+    std::uint64_t revision=0;
+    std::vector<AppearanceItem> items;
+};
+struct AppearanceState {
+    std::shared_ptr<const AppearanceCatalog> catalog;
+    AppearanceApply applied=AppearanceApply::Off;
+    int slot=0,gender=-1;
+    bool compatibleOnly=true,dirty=true,reload=false;
+    std::array<char,128> search{};
+    std::vector<std::size_t> visible;
+    std::uint64_t revision=UINT64_MAX;
+    void filter() {
+        if(!catalog) {visible.clear();return;}
+        if(!dirty && revision==catalog->revision) return;
+        dirty=false;revision=catalog->revision;visible.clear();
+        const auto query=tradeFold(search.data());
+        for(std::size_t i=0;i<catalog->items.size();++i) {
+            const auto& item=catalog->items[i];
+            if(item.slot==slot && (!compatibleOnly || item.gender<0 || gender<0 || item.gender==gender) &&
+               (tradeContains(item.folded,query) || std::to_string(item.id)==query)) visible.push_back(i);
+        }
+    }
+};
+}

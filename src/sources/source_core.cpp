@@ -118,6 +118,19 @@ bool readItemMetadata(const Memory& memory,const ClientLayout& layout,std::uint6
     }
     output=result; return true;
 }
+bool readAppearanceItem(const Memory& memory,const ClientLayout& layout,std::uint32_t id,AppearanceItem& output) noexcept {
+    std::uint32_t property=0,part=0,kind=0;int gender=-1;
+    if(!readItemProperty(memory,layout,id,property) || property>UINT32_MAX-0x2e4 ||
+       !read(memory,property+0xa8,part) || !read(memory,property+0x78,kind) ||
+       !read(memory,property+0x88,gender)) return false;
+    const int slot=appearanceSlot(part);
+    if(slot<0 || (slot==2 && kind!=156)) return false;
+    ItemMetadata metadata;
+    if(!readItemMetadata(memory,layout,id,metadata) || !metadata.name[0]) return false;
+    try {output={id,slot,gender==0 || gender==1 ? gender:-1,metadata.name.data(),metadata.icon.data(),tradeFold(metadata.name.data())};}
+    catch(...) {return false;}
+    return true;
+}
 std::uint32_t tradeWindow(const Memory& memory,const ClientLayout& layout) noexcept {
     if(!layout.trade.vtable) return 0;
     std::array<std::uint32_t,2> list{};

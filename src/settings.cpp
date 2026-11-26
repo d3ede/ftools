@@ -55,6 +55,12 @@ Settings loadSettings(const std::filesystem::path& path) {
             int minutes=0;
             if(input>>minutes) s.viewedShopResetMinutes=minutes;
         }
+        else if (key == "appearance.enabled") {if(value=="0" || value=="1") s.appearance.enabled=value=="1";}
+        else if (key.starts_with("appearance.item.")) {
+            for(std::size_t i=0;i<s.appearance.items.size();++i) if(key=="appearance.item."+std::to_string(i)) {
+                std::uint64_t id=0; if(input>>id && id<1000000) s.appearance.items[i]=static_cast<std::uint32_t>(id);
+            }
+        }
         else if (key == "convertCurrency") input >> s.convertCurrency;
         else if (key == "autoLeft") input >> s.autoLeft;
         else if (key == "leash.enabled") {if(value=="0" || value=="1") s.leash.enabled=value=="1";}
@@ -118,6 +124,8 @@ bool saveSettings(const std::filesystem::path& path, const Settings& settings) {
          << "\nonlineGiftNotifications=" << s.onlineGiftNotifications
          << "\nmarkViewedShops=" << s.markViewedShops
          << "\nviewedShopResetMinutes=" << s.viewedShopResetMinutes;
+    file << "\nappearance.enabled=" << s.appearance.enabled;
+    for(std::size_t i=0;i<s.appearance.items.size();++i) file << "\nappearance.item." << i << '=' << s.appearance.items[i];
     const auto& l=s.leash;
     file << "\nleash.enabled=" << l.enabled << "\nleash.indicator=" << l.indicator << "\nleash.map=" << l.map
          << "\nleash.warningOnly=" << l.warningOnly << "\nleash.highlight=" << l.highlight

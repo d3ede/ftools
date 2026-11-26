@@ -1,6 +1,7 @@
 #pragma once
 #include "../shop_visits.hpp"
 #include "../trade.hpp"
+#include "../appearance.hpp"
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -88,6 +89,8 @@ public:
     OnlineGift onlineGift() const noexcept;
     bool shopTrackingAvailable() const noexcept;
     TradeSnapshot tradeSnapshot() const;
+    std::shared_ptr<const AppearanceCatalog> appearanceCatalog(bool advance,bool reload=false);
+    AppearanceApply applyAppearance(const AppearanceOptions&,int& gender);
     bool openTrade(bool refresh);
     bool whisperTrade(const TradeOffer&);
     ShopBrowse shopBrowse() const noexcept;

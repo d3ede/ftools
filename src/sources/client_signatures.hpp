@@ -5,6 +5,8 @@
 
 // Instruction anchors for the supported x86 ABI. Only addresses/relative calls are masked.
 namespace ftools::source::signatures {
+inline constexpr std::string_view appearanceUpdate =
+    "55 8B EC 56 FF 75 08 8B F1 FF B6 78 01 00 00 0F B6 86 9C 06 00 00 FF B6 B0 06 00 00 FF B6 A8 06 00 00 50 E8 ?? ?? ?? ?? 8B 8E 78 01 00 00 8B 01 FF 50 5C";
 inline constexpr std::string_view tradeConstructor =
     "55 8B EC 51 56 8B F1 89 75 FC E8 ?? ?? ?? ?? C7 06 ?? ?? ?? ?? 8B C6 C7 86 98 10 00 00 00 00 00 00 C7 86 9C 10 00 00 00 00 00 00";
 inline constexpr std::string_view tradeResponse =

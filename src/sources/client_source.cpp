@@ -1,6 +1,9 @@
 #include "client_source.hpp"
 #include "source_core.hpp"
 #include "event_tap.hpp"
+#include "appearance_native.hpp"
+#include "appearance_inventory.hpp"
+#include <chrono>
 #include <windows.h>
 #include <tlhelp32.h>
 
@@ -27,6 +30,8 @@ struct Reader::Impl final : Memory {
     double leashScan=-1;
     double leashSourceMissing=-1;
     bool leashEnabled=false;
+    std::shared_ptr<AppearanceCatalog> appearance;
+    std::uint32_t appearanceTable=0;
     mutable TradeSnapshot tradeCache;
     mutable std::uint32_t tradeCacheWindow=0;
     mutable bool tradeCached=false;
@@ -36,7 +41,7 @@ struct Reader::Impl final : Memory {
         SIZE_T count = 0;
         return ReadProcessMemory(process.value, reinterpret_cast<void*>(address), output.data(), output.size(), &count) && count == output.size();
     }
-    ~Impl() override { if(tapping) stopEventTap(); }
+    ~Impl() override { if(tapping) {stopNativeAppearance();stopEventTap();} }
 };
 Reader::Reader() = default;
 Reader::~Reader() = default;
@@ -49,6 +54,47 @@ OnlineGift Reader::onlineGift() const noexcept {
 }
 bool Reader::shopTrackingAvailable() const noexcept {
     return impl_ && impl_->tapping && impl_->layout.shops.boards;
+}
+std::shared_ptr<const AppearanceCatalog> Reader::appearanceCatalog(bool advance,bool reload) {
+    if(!impl_) return {};
+    auto& s=*impl_;
+    if(reload || !s.appearance) {s.appearance=std::make_shared<AppearanceCatalog>();s.appearanceTable=0;}
+    auto& catalog=*s.appearance;
+    if(!advance || catalog.status==AppearanceStatus::Ready || catalog.status==AppearanceStatus::Error) return s.appearance;
+    auto read=[&]<class T>(std::uint32_t ptr,T& value){return s.read(ptr,std::as_writable_bytes(std::span(&value,1)));};
+    std::uint32_t table=0,count=0;
+    if(!read(s.layout.items,table) || !read(s.layout.itemCount,count) || table<0x10000 || !count || count>1000000 ||
+       std::uint64_t(table)+count*4ull>UINT32_MAX || (s.appearanceTable && (table!=s.appearanceTable || count!=catalog.total))) {
+        catalog.status=AppearanceStatus::Error;++catalog.revision;return s.appearance;
+    }
+    s.appearanceTable=table;catalog.total=count;catalog.status=AppearanceStatus::Loading;
+    const auto start=std::chrono::steady_clock::now();
+    for(unsigned n=0;n<256 && catalog.scanned<count;++n) {
+        const auto id=catalog.scanned++;std::uint32_t property=0;
+        if(!read(table+id*4,property)) {catalog.status=AppearanceStatus::Error;break;}
+        if(property) {
+            AppearanceItem item;
+            if(readAppearanceItem(s,s.layout,id,item)) {
+                if(catalog.items.size()==AppearanceLimit) {catalog.status=AppearanceStatus::Error;break;}
+                catalog.items.push_back(std::move(item));
+            }
+        }
+        if(std::chrono::steady_clock::now()-start>std::chrono::milliseconds(2)) break;
+    }
+    if(catalog.scanned==count && catalog.status!=AppearanceStatus::Error) {
+        std::ranges::sort(catalog.items,[](const auto& a,const auto& b){return a.folded==b.folded ? a.id<b.id:a.folded<b.folded;});
+        catalog.status=AppearanceStatus::Ready;
+    }
+    ++catalog.revision;return s.appearance;
+}
+AppearanceApply Reader::applyAppearance(const AppearanceOptions& options,int& gender) {
+    if(!impl_ || !impl_->tapping) {gender=-1;return options.enabled ? AppearanceApply::Unsupported:AppearanceApply::Off;}
+    auto status=updateNativeAppearance(*impl_,impl_->layout,options,gender);
+    if(gender<0) {std::uint32_t player=0;std::uint8_t sex=0;
+        if(AppearanceInventory::get(*impl_,impl_->layout.player,player) && player>=0x10000 && player<UINT32_MAX-0x69d &&
+           AppearanceInventory::get(*impl_,player+0x69c,sex)) gender=sex ? 1:0;
+    }
+    return status;
 }
 TradeSnapshot Reader::tradeSnapshot() const {
     if(!impl_ || !impl_->tapping) return {};

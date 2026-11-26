@@ -16,6 +16,7 @@ struct ClientLayout {
     std::uint32_t receiptNotificationReturn = 0, moneyNotificationReturn = 0;
     std::uint32_t worldView=0,worldProjection=0,worldViewport=0;
     std::uint32_t randomOptionUpdate=0;
+    std::uint32_t appearanceBuild=0,appearanceActive=0;
     std::uint32_t onlineGiftWorld=0, onlineGiftWorldVtable=0;
     struct Shops {
         std::uint32_t boards=0, vendorVtable=0, activePlayer=0, textReturn=0, fontReturn=0;

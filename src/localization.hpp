@@ -47,7 +47,7 @@ enum class Text {
     HistoryExperience, HistoryExperiencePercent, HistoryPenya, HistoryPenyaSpent,
     Awakenings, NoAwakenings, AwakeningsUnavailable, AwakeningStorageError, AwakeningShareHint,
     AwakeningDefense, AwakeningAttack, AwakeningMaxHealth, AwakeningMaxFocus,
-    TradeNav, TradeSearch, TradeName, TradeSeller, TradeShop, TradeLevel, TradeGender, TradeClass, TradeAny, TradeMale, TradeFemale, TradeMinLevel, TradeMaxLevel, TradeMinPrice, TradeMaxPrice, TradeMinQuantity, TradeFilters, TradeRefresh, TradeReset, TradeWhisper, TradeOriginal, TradeCopy, TradeFavorites, TradeFavorite, TradeUnitPrice, TradeTotalPrice, TradePriceMode, TradeEmpty, TradeUnavailable, TradeClosed, TradeReadError, TradeActionError, TradeLoading, TradeTimeout, TradeCount, TradeAge, TradeSortHint, TradeOriginalHint, TradeSessionHint, TradeNameHint, TradePendingHint, Count
+    TradeNav, TradeSearch, TradeName, TradeSeller, TradeShop, TradeLevel, TradeGender, TradeClass, TradeAny, TradeMale, TradeFemale, TradeMinLevel, TradeMaxLevel, TradeMinPrice, TradeMaxPrice, TradeMinQuantity, TradeFilters, TradeRefresh, TradeReset, TradeWhisper, TradeOriginal, TradeCopy, TradeFavorites, TradeFavorite, TradeUnitPrice, TradeTotalPrice, TradePriceMode, TradeEmpty, TradeUnavailable, TradeClosed, TradeReadError, TradeActionError, TradeLoading, TradeTimeout, TradeCount, TradeAge, TradeSortHint, TradeOriginalHint, TradeSessionHint, TradeNameHint, TradePendingHint, AppearanceTab, AppearanceEnable, AppearanceHint, AppearanceCape, AppearanceMask, AppearanceWings, AppearanceHead, AppearanceBody, AppearanceHands, AppearanceFeet, AppearanceOriginal, AppearanceResetPart, AppearanceResetAll, AppearanceSearch, AppearanceCompatible, AppearanceResources, AppearanceLoading, AppearanceUnavailable, AppearanceError, AppearanceReload, AppearanceEmpty, AppearanceApplied, AppearanceWaiting, AppearanceUnsupported, AppearanceApplyError, AppearanceCount, AppearanceSelected, AppearanceId, Count
 };
 struct Translation { const char* en; const char* ru; };
 inline constexpr auto Catalog = std::to_array<Translation>({
@@ -334,7 +334,35 @@ inline constexpr auto Catalog = std::to_array<Translation>({
     {"Open the original search for full game item tooltips and native item actions. It shares the same server list; its filters do not restrict FTools.", "Открыть штатный поиск с полными игровыми подсказками и действиями над предметами. Список сервера общий; фильтры игры не ограничивают FTools."},
     {"Filters, sorting and favorites stay while navigating in this run. Favorites clear when the character or world changes.", "Фильтры, сортировка и избранное сохраняются при переходах в этом запуске. Избранное очищается при смене персонажа или мира."},
     {"Search by words, in any order. English and Russian names ignore letter case.", "Поиск по словам в любом порядке, без учёта регистра английских и русских букв."},
-    {"These offers are from the previous game response. Wait for confirmation before using seller actions.", "Это предложения из предыдущего ответа игры. Дождитесь подтверждения обновления, чтобы обратиться к продавцу."}
+    {"These offers are from the previous game response. Wait for confirmation before using seller actions.", "Это предложения из предыдущего ответа игры. Дождитесь подтверждения обновления, чтобы обратиться к продавцу."},
+    {"Change appearance", "Изменение облика"},
+    {"Use local appearance", "Включить изменение облика"},
+    {"Only your character changes on this client. Equipment, stats and the server appearance stay the same.", "Меняется только ваш персонаж на этом клиенте. Экипировка, характеристики и облик на сервере сохраняются."},
+    {"Cape", "Плащ"},
+    {"Mask", "Маска"},
+    {"Wings", "Крылья"},
+    {"Head", "Голова"},
+    {"Body", "Тело"},
+    {"Hands", "Руки"},
+    {"Feet", "Ноги"},
+    {"Game appearance", "Игровой облик"},
+    {"Reset this part", "Сбросить эту часть"},
+    {"Reset all parts", "Сбросить все части"},
+    {"Search by name or ID", "Поиск по названию или ID"},
+    {"Match character gender", "Подходящие по полу персонажа"},
+    {"Names and models come from this client. Icons load only for visible rows. Items unavailable in the client cannot be shown.", "Названия и модели берутся из этого клиента. Иконки загружаются только для видимых строк. Отсутствующие в клиенте предметы показать нельзя."},
+    {"Reading game catalog: %u / %u", "Чтение каталога игры: %u / %u"},
+    {"Enter the game world to load the appearance catalog.", "Войдите в игровой мир, чтобы загрузить каталог обликов."},
+    {"Could not read the complete catalog. Reload to try again.", "Не удалось прочитать полный каталог. Обновите его, чтобы повторить."},
+    {"Reload catalog", "Обновить каталог"},
+    {"No matching items for this part.", "Для этой части подходящих предметов нет."},
+    {"Local appearance is enabled", "Локальный облик включён"},
+    {"Waiting for your character model", "Ожидаем модель вашего персонажа"},
+    {"Local model updates are unavailable in this client.", "Локальное обновление модели недоступно в этом клиенте."},
+    {"Appearance could not be applied. Check the selected items and character gender.", "Не удалось применить облик. Проверьте выбранные предметы и пол персонажа."},
+    {"Items: %zu", "Предметов: %zu"},
+    {"Selected: %s", "Выбрано: %s"},
+    {"ID", "ID"}
 });
 static_assert(Catalog.size() == static_cast<size_t>(Text::Count));
 inline const char* tr(Language language, Text text) {

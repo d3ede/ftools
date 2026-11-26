@@ -196,3 +196,26 @@ Publication is separate: push the source, tag the tested revision as `tN`, and
 attach all three assets to a GitHub release with that tag. Keep version numbers
 continuous and never replace a published version with different binaries. Test
 the live channel using the built `FTools-release-probe.exe` after publication.
+
+## Appearance verification
+
+`build.ps1 -Tests` and CTest include appearance catalog/slot validation, gender
+checks, English/Russian name and ID filtering, saved settings, temporary inventory
+view restoration (including an exception), native-hook isolation from other actors
+and preview models, disabling/resetting, and EN/RU UI tests with clipped icon loads.
+The optional model builder is discovered independently; an unsupported builder
+disables only appearance changes. `FTools-client-layout-tests <client-executable>`
+verifies its binding offline without loading or running the executable.
+
+The tab reads the client item property table in batches of at most 256 IDs and
+checks its two-millisecond budget between IDs. It pauses scanning when closed,
+loads no model library into FTools, and reuses the bounded visible-item icon cache.
+The metadata limit is 32,768 cosmetic entries; exceeding it reports a catalog error
+instead of silently presenting a complete list. The catalog covers items present
+in the client, independently of server shop availability.
+
+Before treating appearance support as verified, check all seven parts in the game,
+including initially empty slots, male/female items, real equipment changes, model
+recreation, world changes, reconnects, turning the feature off, and a second client
+observing the unchanged server appearance. Offline native fixtures and UI previews
+do not establish these results. Do not install test binaries over a real game.

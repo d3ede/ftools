@@ -35,6 +35,7 @@ struct UiState {
     int page = 0;
     Calculator calculator;
     TradeState trade;
+    AppearanceState appearance;
     LeashFrame leash;
     LeashProjection leashProjection;
     GroundContour leashGround;

@@ -640,6 +640,32 @@ public:
         }
         shopVisits.update(now,settings.viewedShopResetMinutes,reset,shopBrowse);
     }
+    AppearanceOptions lastAppearance;
+    double nextAppearancePoll=0;
+    void updateAppearance() {
+        auto& a=ui.appearance;const bool active=ui.menu && ui.page==13;
+        if(ui.preview) {
+            if(active && !a.catalog) {
+                auto sample=std::make_shared<AppearanceCatalog>();sample->status=AppearanceStatus::Ready;sample->revision=1;
+                const char* names[]={"Cape","Mask","Wings","Head","Body","Hands","Feet"};
+                for(int slot=0;slot<7;++slot) for(int i=0;i<80;++i) {
+                    const auto name=std::string(names[slot])+" "+std::to_string(i+1);
+                    sample->items.push_back({static_cast<std::uint32_t>(10000+slot*100+i),slot,i%3-1,name,"",tradeFold(name)});
+                }
+                a.catalog=sample;a.dirty=true;a.gender=0;
+            }
+            a.applied=settings.appearance.enabled ? AppearanceApply::Applied:AppearanceApply::Off;a.reload=false;return;
+        }
+        if(!live) {a.catalog.reset();a.applied=settings.appearance.enabled ? AppearanceApply::Waiting:AppearanceApply::Off;return;}
+        const double time=ImGui::GetTime();
+        if((active || settings.appearance.enabled || lastAppearance.enabled) && (time>=nextAppearancePoll || lastAppearance!=settings.appearance)) {
+            const auto gender=a.gender;
+            a.applied=live->applyAppearance(settings.appearance,a.gender);
+            if(gender!=a.gender) a.dirty=true;
+            lastAppearance=settings.appearance;nextAppearancePoll=time+.1;
+        }
+        if(active && ui.sourceAvailable) a.catalog=live->appearanceCatalog(true,std::exchange(a.reload,false));
+    }
     void updateTrade() {
         auto& t=ui.trade;
         const bool active=ui.menu && ui.page==12;
@@ -712,6 +738,7 @@ public:
         updateGiftNotification(ImGui::GetIO().DisplaySize);
         drawUi(settings,ui,dt);
         updateTrade();
+        updateAppearance();
         updateShopVisits();
         if(ui.checkUpdates) { ui.checkUpdates=false; updater.check(); }
         if(ui.installUpdate || ui.rollbackUpdate) {

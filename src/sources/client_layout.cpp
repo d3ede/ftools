@@ -255,6 +255,26 @@ bool discoverClientLayout(const Memory& memory, std::uint32_t base, ClientLayout
            image.code(createWhisper,"53 8B DC 83 EC 08 83 E4 F8"))
             result.trade={vtable,manager,open,tradeNotify,findWhisper,createWhisper,jobs,receive};
     }
+    const auto appearance=image.find(signatures::appearanceUpdate);
+    const auto builder=appearance ? image.call(appearance+0x23) : 0;
+    if(builder && image.code(builder,"53 8B DC 83 EC 08 83 E4 F8 83 C4 04 55") &&
+       image.code(builder+0x1b1,"39 3D ?? ?? ?? ?? 74 29 80 7B 18 00") &&
+       image.data(image.value(builder+0x1b3),4) &&
+       image.value(builder+0x1b3)==image.value(builder+0x33b) &&
+       image.code(builder+0x1e2,"8B 87 24 0A 00 00 85 C0") &&
+       image.code(builder+0x37a,"8B 84 87 7C 12 00 00")) {
+        const auto mapper=image.call(builder+0x370);
+        bool valid=mapper && image.code(mapper,"55 8B EC 8B 45 08 83 C0 F8 83 F8 17 77 65 0F B6 80 ?? ?? ?? ?? FF 24 85");
+        const auto indices=valid ? image.value(mapper+17):0,targets=valid ? image.value(mapper+24):0;
+        constexpr std::array<std::uint32_t,7> expected={4,5,10,0,1,2,3};
+        for(std::size_t slot=0;valid && slot<AppearanceParts.size();++slot) {
+            const auto index=image.value(indices+AppearanceParts[slot]-8)&0xff;
+            const auto branch=index<11 ? image.value(targets+index*4):0;
+            valid=expected[slot]==0 ? image.code(branch,"33 C0 5D C2 04 00"):
+                image.code(branch,"B8 ?? ?? ?? ?? 5D C2 04 00") && image.value(branch+1)==expected[slot];
+        }
+        if(valid) {result.appearanceBuild=builder;result.appearanceActive=image.value(builder+0x1b3);}
+    }
     output=result;
     return true;
 }
