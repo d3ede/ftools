@@ -238,11 +238,12 @@ std::string xpPercentage(double percent) {
     char value[64]; std::snprintf(value,sizeof value,percent>0 && percent<.01 ? "%.4f %%" : "%.3f %%",percent);
     return value;
 }
-std::string latestXp(const UiState& u) {
+std::string latestXp(const Settings& s,const UiState& u) {
     const auto& xp=u.lastExperience;
     if(!xp.available) return Dash;
     const auto sign=xp.gain ? "+" : "−";
-    if(xp.percentKnown && std::isfinite(xp.percent) && xp.percent>=.0001) {
+    if(xp.percentKnown && std::isfinite(xp.percent) && xp.percent>=0) {
+        if(xp.amount && xp.percent<.0001) return std::string(sign)+T(s,Text::XpBelowPrecision);
         return std::string(sign)+xpPercentage(xp.percent);
     }
     return std::string(sign)+grouped(xp.amount);
@@ -375,7 +376,7 @@ void overlay(Settings& s, UiState& u, OverlaySettings& o, bool damage, float dt)
         hudRow(Text::MissRate,percentage(recent.missPercent,recent.accuracyAvailable),4,IncomingInk);
         hudRow(Text::Critical,percentage(recent.criticalPercent,recent.criticalAvailable),5,CriticalInk);
     } else {
-        hudRow(Text::Xp,latestXp(u),0,u.lastExperience.gain ? IM_COL32(104,204,242,255) : IM_COL32(239,145,145,255));
+        hudRow(Text::Xp,latestXp(s,u),0,u.lastExperience.gain ? IM_COL32(104,204,242,255) : IM_COL32(239,145,145,255));
         ImGui::SetCursorPos({10*S,36*S}); ImGui::Dummy({width-20*S,24*S}); hint(T(s,Text::LatestXpHint));
         const bool percentTotal=known(u,FarmXpPercent) || u.snapshot.experiencePercent>0;
         auto total=percentTotal ?
