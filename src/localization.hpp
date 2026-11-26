@@ -47,7 +47,7 @@ enum class Text {
     HistoryExperience, HistoryExperiencePercent, HistoryPenya, HistoryPenyaSpent,
     Awakenings, NoAwakenings, AwakeningsUnavailable, AwakeningStorageError, AwakeningShareHint,
     AwakeningDefense, AwakeningAttack, AwakeningMaxHealth, AwakeningMaxFocus,
-    TradeNav, TradeSearch, TradeName, TradeSeller, TradeShop, TradeLevel, TradeGender, TradeClass, TradeAny, TradeMale, TradeFemale, TradeMinLevel, TradeMaxLevel, TradeMinPrice, TradeMaxPrice, TradeMinQuantity, TradeFilters, TradeRefresh, TradeReset, TradeWhisper, TradeOriginal, TradeCopy, TradeFavorites, TradeFavorite, TradeUnitPrice, TradeTotalPrice, TradePriceMode, TradeEmpty, TradeUnavailable, TradeClosed, TradeReadError, TradeActionError, TradeLoading, TradeTimeout, TradeCount, TradeAge, TradeSortHint, TradeOriginalHint, TradeSessionHint, TradeNameHint, TradePendingHint, AppearanceTab, AppearanceEnable, AppearanceHint, AppearanceCape, AppearanceMask, AppearanceWings, AppearanceHead, AppearanceBody, AppearanceHands, AppearanceFeet, AppearanceOriginal, AppearanceResetPart, AppearanceResetAll, AppearanceSearch, AppearanceCompatible, AppearanceResources, AppearanceLoading, AppearanceUnavailable, AppearanceError, AppearanceReload, AppearanceEmpty, AppearanceApplied, AppearanceWaiting, AppearanceUnsupported, AppearanceApplyError, AppearanceCount, AppearanceSelected, AppearanceId, Count
+    TradeNav, TradeSearch, TradeName, TradeSeller, TradeShop, TradeLevel, TradeGender, TradeClass, TradeAny, TradeMale, TradeFemale, TradeMinLevel, TradeMaxLevel, TradeMinPrice, TradeMaxPrice, TradeMinQuantity, TradeFilters, TradeRefresh, TradeReset, TradeWhisper, TradeOriginal, TradeCopy, TradeFavorites, TradeFavorite, TradeUnitPrice, TradeTotalPrice, TradePriceMode, TradeEmpty, TradeUnavailable, TradeClosed, TradeReadError, TradeActionError, TradeLoading, TradeTimeout, TradeCount, TradeAge, TradeSortHint, TradeOriginalHint, TradeSessionHint, TradeNameHint, TradePendingHint, AppearanceTab, AppearanceEnable, AppearanceHint, AppearanceCape, AppearanceMask, AppearanceWings, AppearanceHead, AppearanceBody, AppearanceHands, AppearanceFeet, AppearanceOriginal, AppearanceResetPart, AppearanceResetAll, AppearanceSearch, AppearanceCompatible, AppearanceResources, AppearanceLoading, AppearanceUnavailable, AppearanceError, AppearanceReload, AppearanceEmpty, AppearanceApplied, AppearanceWaiting, AppearanceUnsupported, AppearanceApplyError, AppearanceCount, AppearanceSelected, AppearanceId, AppearanceEnabled, AppearanceSlotHint, AppearanceSearchShort, AppearanceNoData, AppearanceNoMatches, Count
 };
 struct Translation { const char* en; const char* ru; };
 inline constexpr auto Catalog = std::to_array<Translation>({
@@ -362,7 +362,12 @@ inline constexpr auto Catalog = std::to_array<Translation>({
     {"Appearance could not be applied. Check the selected items and character gender.", "Не удалось применить облик. Проверьте выбранные предметы и пол персонажа."},
     {"Items: %zu", "Предметов: %zu"},
     {"Selected: %s", "Выбрано: %s"},
-    {"ID", "ID"}
+    {"ID", "ID"},
+    {"Enabled", "Включено"},
+    {"Right-click to restore this part", "ПКМ — вернуть игровой облик этой части"},
+    {"Search…", "Поиск…"},
+    {"No data", "Нет данных"},
+    {"No matches", "Ничего не найдено"}
 });
 static_assert(Catalog.size() == static_cast<size_t>(Text::Count));
 inline const char* tr(Language language, Text text) {

@@ -2,6 +2,7 @@
 #include <imgui_internal.h>
 #include <cassert>
 #include <cstring>
+#include <map>
 #include <iostream>
 using namespace ftools;
 int main() {
@@ -15,11 +16,16 @@ int main() {
         catalog->items.push_back({static_cast<std::uint32_t>(1000+slot*300+i),slot,-1,name,"",tradeFold(name)});
     }
     state.appearance.catalog=catalog;state.appearance.gender=0;
-    ImVec2 firstRow{};
-    unsigned icons=0;state.resolveItem=[&](std::uint64_t id,std::string_view){++icons;if(id==1000) firstRow=ImGui::GetCursorScreenPos();return UiState::ItemVisual{};};
+    std::map<std::uint64_t,ImVec2> tiles;std::array<ImVec2,7> slots{};
+    unsigned icons=0;state.resolveItem=[&](std::uint64_t id,std::string_view){
+        ++icons;
+        if(std::strstr(ImGui::GetCurrentWindow()->Name,"appearance-grid")) tiles[id]=ImGui::GetCursorScreenPos();
+        else slots[(id-1000)/300]=ImGui::GetItemRectMin();
+        return UiState::ItemVisual{};
+    };
     auto frame=[&] {
-        icons=0;ImGui::NewFrame();drawUi(settings,state,1.f/60);ImGui::Render();
-        assert(icons<60); // clipped rows, never the whole catalog
+        icons=0;tiles.clear();ImGui::NewFrame();drawUi(settings,state,1.f/60);ImGui::Render();
+        assert(icons<200); // clipped rows, never the whole catalog
         for(auto* t:ImGui::GetPlatformIO().Textures) if(t->Status==ImTextureStatus_WantCreate || t->Status==ImTextureStatus_WantUpdates) {
             t->SetTexID(1);t->SetStatus(ImTextureStatus_OK);
         }
@@ -29,24 +35,30 @@ int main() {
         for(auto* w:ImGui::GetCurrentContext()->Windows) if(w->Active && w->ParentWindow==menu) return w;
         return static_cast<ImGuiWindow*>(nullptr);
     };
+    auto seed=[&] {auto* w=content();assert(w);auto* table=ImGui::TableFindByID(w->GetID("appearance-layout"));return table ? table->ID:w->IDStack.back();};
     auto activate=[&](const char* id) {
-        auto* w=content();assert(w);ImGui::ClearActiveID();ImGui::ActivateItemByID(ImHashStr("###control",0,w->GetID(id)));frame();frame();
+        ImGui::ClearActiveID();ImGui::ActivateItemByID(ImHashStr("###control",0,ImHashStr(id,0,seed())));frame();frame();
     };
     for(auto language:{Language::English,Language::Russian}) {
         settings.language=language;state.menuSize={900,650};frame();frame();
+        auto click=[&](ImVec2 p,int mouse=0) {
+            io.AddMousePosEvent(p.x+23,p.y+23);frame();io.AddMouseButtonEvent(mouse,true);frame();io.AddMouseButtonEvent(mouse,false);frame();
+        };
+        for(int slot=0;slot<7;++slot) settings.appearance.items[slot]=1000+slot*300;
+        frame();frame();
         for(int slot=0;slot<7;++slot) {
-            state.appearance.slot=slot;state.appearance.dirty=true;frame();frame();assert(state.appearance.visible.size()==300);
-            settings.appearance.items[slot]=catalog->items[slot*300].id;state.changed=false;
-            activate("appearance-reset-part");assert(!settings.appearance.items[slot] && state.changed);
+            assert(slots[slot].x>0);click(slots[slot]);assert(state.appearance.slot==slot);assert(state.appearance.visible.size()==300);
+            state.changed=false;activate("appearance-reset-part");assert(!settings.appearance.items[slot] && state.changed);
+            settings.appearance.items[slot]=1000+slot*300;frame();frame();
         }
-        settings.appearance.items.fill(1000);activate("appearance-reset-all");
-        assert(std::ranges::all_of(settings.appearance.items,[](auto id){return id==0;}));
+        click(slots[0],1);assert(!settings.appearance.items[0]);
+        activate("appearance-reset-all");assert(std::ranges::all_of(settings.appearance.items,[](auto id){return id==0;}));
         state.appearance.slot=0;state.appearance.dirty=true;frame();frame();
-        assert(firstRow.x>0 && firstRow.y>0);ImGui::ClearActiveID();
-        io.AddMousePosEvent(firstRow.x+60,firstRow.y+14);frame();
-        io.AddMouseButtonEvent(0,true);frame();io.AddMouseButtonEvent(0,false);frame();
-        assert(settings.appearance.items[0]==1000);
-        auto* window=content();const auto checkbox=window->GetID("###appearance-enable");
+        assert(tiles.contains(1000));click(tiles.at(1000));assert(settings.appearance.items[0]==1000);
+        ImGuiWindow* grid=nullptr;for(auto* w:ImGui::GetCurrentContext()->Windows) if(w->Active && std::strstr(w->Name,"appearance-grid")) grid=w;
+        assert(grid && grid->ScrollMax.y>0);ImGui::SetScrollY(grid,grid->ScrollMax.y);frame();frame();assert(!tiles.contains(1000));
+        ImGui::SetScrollY(grid,0);frame();frame();io.AddMousePosEvent(-100,-100);
+        const auto checkbox=ImHashStr("###appearance-enable",0,seed());
         ImGui::ActivateItemByID(checkbox);frame();frame();assert(settings.appearance.enabled);
         for(auto applied:{AppearanceApply::Off,AppearanceApply::Waiting,AppearanceApply::Applied,AppearanceApply::Unsupported,AppearanceApply::Error}) {
             state.appearance.applied=applied;frame();frame();
@@ -62,5 +74,5 @@ int main() {
         }
         io.DisplaySize={1280,800};settings.appearance.enabled=false;
     }
-    ImGui::DestroyContext();std::cout<<"Appearance EN/RU slots, resets, status states, clipped icons and viewport bounds passed\n";
+    ImGui::DestroyContext();std::cout<<"Appearance EN/RU equipment slots, square tiles, mouse selection, right-click reset, scroll clipping and viewport bounds passed\n";
 }
