@@ -70,6 +70,8 @@ struct UiState {
     bool resetViewedShops=false;
     TouchStatistics touches;
     bool touchesAvailable=false,touchStorageError=false;
+    AwakeningStatistics awakenings;
+    bool awakeningsAvailable=false,awakeningStorageError=false;
     struct ExperienceDelta { uint64_t amount=0; double percent=0; bool gain=true,percentKnown=false,available=false; } lastExperience;
     struct PenyaDelta { uint64_t amount=0; bool available=false,gain=true; } lastPenya;
     bool farmDetails=false;

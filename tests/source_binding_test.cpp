@@ -221,6 +221,44 @@ int main(int argc, char** argv) {
     assert(disk.read(8,touches) && touches.total==1 && touches.rolls[pve][1]==1);
     assert(disk.read(7,touches) && touches.total==3 && touches.items[0].count==3);
     disk.record(7,costumeId,{TouchProperty::MonsterDamage,1}); // independent writer, same character
+
+    using ftools::AwakeningProperty;
+    const auto strength=static_cast<std::size_t>(AwakeningProperty::Strength);
+    const auto defense=static_cast<std::size_t>(AwakeningProperty::Defense);
+    const auto awakeningSpeed=static_cast<std::size_t>(AwakeningProperty::AttackSpeed);
+    ftools::AwakeningStatistics awakenings;
+    const auto readAwakenings=[&] { return readEventAwakenings(awakenings,storageError) && !storageError; };
+    assert(readAwakenings() && !awakenings.total);
+    constexpr std::uint64_t str10=((1<<10)|10)<<8, def5=((26<<10)|5)<<8, speed19=((24<<10)|380)<<8;
+    constexpr auto triple=str10|(str10<<18)|(def5<<36);
+    rollTouch(triple); // costumes cannot receive an equipment awakening
+    assert(readAwakenings() && !awakenings.total);
+    std::memcpy(property.data()+0xa8,&armorPart,4);
+    rollTouch(speed19);
+    rollTouch(str10|(def5<<18));
+    rollTouch(triple);
+    rollTouch(triple); // an identical confirmed update is another application
+    rollTouch(triple,20);
+    rollTouch(0);
+    rollTouch(str10|(def5<<36)); // gap in the slots
+    rollTouch(str10|((def5|(UINT64_C(0x200)<<8))<<18)); // reject the entire result
+    rollTouch(str10|(pve2<<18)); // a Touch-only property
+    rollTouch(triple|(UINT64_C(1)<<61));
+    assert(readAwakenings() && awakenings.total==4 && awakenings.bonusTotal==9);
+    assert(awakenings.itemCount==1 && awakenings.items[0].id==costumeId && awakenings.items[0].count==4);
+    assert(awakenings.rolls[strength][3]==5 && awakenings.rolls[defense][0]==3 && awakenings.rolls[awakeningSpeed][9]==1);
+    assert(readTouches() && touches.total==3); // awakenings do not modify the cached Touch totals
+    put(0x320,8);
+    assert(readAwakenings() && !awakenings.total);
+    const auto awakeningLockPath=directory/L"awakenings-8.tsv.lock";
+    const auto awakeningLock=CreateFileW(awakeningLockPath.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+    assert(awakeningLock!=INVALID_HANDLE_VALUE);
+    rollTouch(triple);
+    assert(readEventAwakenings(awakenings,storageError) && storageError && awakenings.total==1 && awakenings.bonusTotal==3);
+    assert(CloseHandle(awakeningLock));
+    put(0x320,7);
+    assert(readAwakenings() && awakenings.total==4 && awakenings.bonusTotal==9);
+    std::memcpy(property.data()+0xa8,&costumePart,4);
     SetLastError(4321);
     std::array<unsigned,1> destination{0};
     std::array<std::uintptr_t,4> receiptArchive{0,0,reinterpret_cast<std::uintptr_t>(destination.data()),reinterpret_cast<std::uintptr_t>(destination.data()+1)};
@@ -292,8 +330,10 @@ int main(int argc, char** argv) {
     assert(screenCalls==before+2 && floatingCalls==before+2); // detach resets filtering
     noPlayer=reinterpret_cast<std::uintptr_t>(player.data());
     assert(readTouches() && touches.total==5 && touches.items[0].count==5);
+    assert(readAwakenings() && awakenings.total==4 && awakenings.bonusTotal==9 && awakenings.rolls[strength][3]==5);
     put(0x320,8);
     assert(readTouches() && touches.total==1);
+    assert(readAwakenings() && awakenings.total==1 && awakenings.bonusTotal==3 && awakenings.rolls[strength][3]==2);
     put(0x320,9);
     const auto unreadable=directory/L"touches-9.tsv";
     std::ofstream(unreadable)<<"unsupported version\n";
@@ -302,5 +342,5 @@ int main(int argc, char** argv) {
     std::string header;
     assert(std::getline(std::ifstream(unreadable),header) && header=="unsupported version");
     stopEventTap();
-    std::cout<<"Event forwarding, persistent Touches with retry, pulling capture, notification filtering, last-error preservation, stop/restart and changed-binding rejection passed\n";
+    std::cout<<"Event forwarding, separate persistent Touch and awakening rolls, storage retry, pulling capture, notification filtering, last-error preservation and changed-binding rejection passed\n";
 }

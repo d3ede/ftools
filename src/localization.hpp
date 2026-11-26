@@ -44,7 +44,9 @@ enum class Text {
     TouchCriticalDamage, TouchSpeed, TouchAttackSpeed, TouchMonsterDamage, TouchAttack, TouchHealth,
     TouchMaxMana, TouchCastSpeed, TouchFocus, TouchMana, OnlineGiftNotifications, OnlineGiftNotificationsHint,
     MarkViewedShops, MarkViewedShopsHint, ResetViewedShopsHint, ShopResetInterval, ShopResetIntervalHint,
-    HistoryExperience, HistoryExperiencePercent, HistoryPenya, HistoryPenyaSpent, Count
+    HistoryExperience, HistoryExperiencePercent, HistoryPenya, HistoryPenyaSpent,
+    Awakenings, NoAwakenings, AwakeningsUnavailable, AwakeningStorageError, AwakeningShareHint,
+    AwakeningDefense, AwakeningAttack, AwakeningMaxHealth, AwakeningMaxFocus, Count
 };
 struct Translation { const char* en; const char* ru; };
 inline constexpr auto Catalog = std::to_array<Translation>({
@@ -285,7 +287,12 @@ inline constexpr auto Catalog = std::to_array<Translation>({
     {"XP received", "Получено опыта"},
     {"XP received, %", "Получено опыта, %"},
     {"Penya received", "Получено пенни"},
-    {"Wallet debits", "Списано пенни"}
+    {"Wallet debits", "Списано пенни"},
+    {"Awakenings", "Пробуждения"}, {"No awakenings yet", "Пробуждений пока нет"},
+    {"Awakening tracking unavailable", "Подсчёт пробуждений недоступен"},
+    {"Could not load or save awakening totals", "Не удалось загрузить или сохранить статистику пробуждений"},
+    {"Share of all rolled awakening properties", "Доля от всех выпавших свойств пробуждения"},
+    {"Defense", "Защита"}, {"Attack", "Атака"}, {"Max HP", "Запас ОЗ"}, {"Max FP", "Запас ОЭ"}
 });
 static_assert(Catalog.size() == static_cast<size_t>(Text::Count));
 inline const char* tr(Language language, Text text) {

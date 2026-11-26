@@ -7,7 +7,10 @@
 
 namespace ftools {
 namespace {
-constexpr auto Header = "FTools touches\t1";
+template<class Statistics> constexpr auto Header = "FTools awakenings\t1";
+template<> constexpr auto Header<TouchStatistics> = "FTools touches\t1";
+template<class Statistics> constexpr auto Prefix = "awakenings-";
+template<> constexpr auto Prefix<TouchStatistics> = "touches-";
 
 struct File {
     HANDLE handle;
@@ -29,29 +32,30 @@ bool subtract(std::uint64_t& remaining, std::uint64_t amount) {
     return true;
 }
 
-std::optional<TouchStatistics> load(const std::filesystem::path& path) {
+template<class Statistics> std::optional<Statistics> load(const std::filesystem::path& path) {
     std::error_code error;
     const bool exists = std::filesystem::exists(path, error);
     if(error) return std::nullopt;
-    if(!exists) return TouchStatistics{};
+    if(!exists) return Statistics{};
     if(std::filesystem::file_size(path, error) > 8192 || error) return std::nullopt;
 
     std::ifstream file(path);
     file.imbue(std::locale::classic());
     std::string header;
-    TouchStatistics result;
+    Statistics result;
     unsigned itemLimit = 0;
-    if(!std::getline(file, header) || header != Header || !number(file, result.total) ||
+    if(!std::getline(file, header) || header != Header<Statistics> || !number(file, result.total) ||
        !number(file, itemLimit) || itemLimit > 1 || !number(file, result.itemCount) ||
        result.itemCount > result.items.size()) return std::nullopt;
 
-    auto remaining = result.total;
     for(auto& property : result.rolls) for(auto& count : property) {
-        if(!number(file, count) || !subtract(remaining, count)) return std::nullopt;
+        if(!number(file, count) || UINT64_MAX-result.bonusTotal<count) return std::nullopt;
+        result.bonusTotal+=count;
     }
-    if(remaining) return std::nullopt;
+    if(result.bonusTotal<result.total ||
+       (result.bonusTotal && (result.bonusTotal-1)/Statistics::maxBonuses>=result.total)) return std::nullopt;
 
-    remaining = result.total;
+    auto remaining = result.total;
     for(std::size_t i = 0; i < result.itemCount; ++i) {
         auto& item = result.items[i];
         if(!number(file, item.id) || !item.id || !number(file, item.count) ||
@@ -68,11 +72,15 @@ std::optional<TouchStatistics> load(const std::filesystem::path& path) {
     return result;
 }
 
-bool replace(const std::filesystem::path& path, const TouchStatistics& statistics) {
+template<class Statistics> bool replace(const std::filesystem::path& path, const Statistics& statistics) {
     std::ostringstream output;
     output.imbue(std::locale::classic());
-    output << Header << '\n' << statistics.total << '\t' << statistics.itemLimitReached << '\t' << statistics.itemCount << '\n';
-    for(const auto& property : statistics.rolls) output << property[0] << '\t' << property[1] << '\t' << property[2] << '\n';
+    output << Header<Statistics> << '\n' << statistics.total << '\t' << statistics.itemLimitReached << '\t' << statistics.itemCount << '\n';
+    for(const auto& property : statistics.rolls) {
+        output << property.front();
+        for(std::size_t tier=1;tier<property.size();++tier) output << '\t' << property[tier];
+        output << '\n';
+    }
     for(std::size_t i = 0; i < statistics.itemCount; ++i)
         output << statistics.items[i].id << '\t' << statistics.items[i].count << '\n';
     const auto body = std::move(output).str();
@@ -88,17 +96,17 @@ bool replace(const std::filesystem::path& path, const TouchStatistics& statistic
 }
 }
 
-void TouchStore::setDirectory(const std::filesystem::path& directory) {
+template<class Statistics> void OptionStore<Statistics>::setDirectory(const std::filesystem::path& directory) {
     directory_ = std::filesystem::absolute(directory.empty() ? std::filesystem::path(L".") : directory).lexically_normal();
     cachedPath_.clear();
     loaded_ = false;
 }
 
-std::filesystem::path TouchStore::pathFor(std::uint32_t character) const {
-    return directory_ / ("touches-" + std::to_string(character) + ".tsv");
+template<class Statistics> std::filesystem::path OptionStore<Statistics>::pathFor(std::uint32_t character) const {
+    return directory_ / (Prefix<Statistics> + std::to_string(character) + ".tsv");
 }
 
-bool TouchStore::save(Pending::iterator entry) {
+template<class Statistics> bool OptionStore<Statistics>::save(typename Pending::iterator entry) {
     const auto& path = entry->first;
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
@@ -109,9 +117,9 @@ bool TouchStore::save(Pending::iterator entry) {
     if(!lock.valid()) return false;
 
     // Merge only unsaved rolls into the latest disk state while holding the writer lock.
-    auto statistics = load(path);
+    auto statistics = load<Statistics>(path);
     if(!statistics) return false;
-    for(const auto& roll : entry->second) statistics->record(roll.item, roll.roll);
+    for(const auto& roll : entry->second) statistics->record(roll.item, roll.bonuses());
     if(!replace(path, *statistics)) return false;
     if(cachedPath_ == path) {
         cached_ = *statistics;
@@ -120,20 +128,23 @@ bool TouchStore::save(Pending::iterator entry) {
     return true;
 }
 
-void TouchStore::record(std::uint32_t character, std::uint32_t item, TouchRoll roll) {
+template<class Statistics> void OptionStore<Statistics>::record(std::uint32_t character,std::uint32_t item,std::span<const Roll> rolls) {
+    if(rolls.empty() || rolls.size()>Statistics::maxBonuses) return;
+    Entry result{item,{},rolls.size()};
+    std::copy(rolls.begin(),rolls.end(),result.rolls.begin());
     const auto entry = pending_.try_emplace(pathFor(character)).first;
-    entry->second.push_back({item, roll});
+    entry->second.push_back(result);
     if(save(entry)) pending_.erase(entry);
 }
 
-void TouchStore::flush() {
+template<class Statistics> void OptionStore<Statistics>::flush() {
     for(auto entry = pending_.begin(); entry != pending_.end();) {
         if(save(entry)) entry = pending_.erase(entry);
         else ++entry;
     }
 }
 
-bool TouchStore::read(std::uint32_t character, TouchStatistics& statistics) {
+template<class Statistics> bool OptionStore<Statistics>::read(std::uint32_t character, Statistics& statistics) {
     auto path = pathFor(character);
     if(cachedPath_ != path) {
         cachedPath_ = std::move(path);
@@ -141,7 +152,7 @@ bool TouchStore::read(std::uint32_t character, TouchStatistics& statistics) {
         loaded_ = false;
     }
     if(!loaded_) {
-        if(const auto saved = load(cachedPath_)) {
+        if(const auto saved = load<Statistics>(cachedPath_)) {
             cached_ = *saved;
             loaded_ = true;
         }
@@ -149,7 +160,9 @@ bool TouchStore::read(std::uint32_t character, TouchStatistics& statistics) {
     statistics = cached_;
     const auto pending = pending_.find(cachedPath_);
     if(pending != pending_.end())
-        for(const auto& roll : pending->second) statistics.record(roll.item, roll.roll);
+        for(const auto& roll : pending->second) statistics.record(roll.item, roll.bonuses());
     return loaded_ && pending == pending_.end();
 }
+template class OptionStore<TouchStatistics>;
+template class OptionStore<AwakeningStatistics>;
 }

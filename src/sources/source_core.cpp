@@ -352,14 +352,24 @@ bool readTouchTarget(const Memory& memory,const ClientLayout& layout,std::uint32
     output=result;
     return true;
 }
-bool confirmedTouch(const Memory& memory,const ClientLayout& layout,const TouchTarget& target,std::uint64_t option,
-    TouchRoll& output) noexcept {
-    constexpr auto optionSlots=(UINT64_C(1)<<54)-1;
-    const auto packed=(option>>8)&optionSlots;
-    // The native option word has three 18-bit slots. Goddess Touch uses only the first.
-    if((option&(UINT64_C(1)<<61)) || packed>>18 || (packed&0x200)) return false;
-    constexpr std::array attributeIds{1u,2u,3u,4u,9u,77u,11u,24u,79u,66u,52u,36u,75u,54u,53u};
-    static_assert(attributeIds.size()==TouchPropertyCount);
+bool readAppliedOptionPart(const Memory& memory,const ClientLayout& layout,const TouchTarget& target,std::uint64_t option,
+    std::uint32_t& part) noexcept {
+    std::uint32_t property=0;
+    std::uint64_t applied=0;
+    return read(memory,target.record+0x80,applied) && applied==option &&
+        readItemProperty(memory,layout,target.itemId,property) && property<=UINT32_MAX-0xac &&
+        read(memory,property+0xa8,part);
+}
+namespace {
+constexpr unsigned OptionSlotBits=18;
+constexpr auto OptionSlotMask=(UINT64_C(1)<<OptionSlotBits)-1;
+constexpr auto OptionSlotsMask=(UINT64_C(1)<<(3*OptionSlotBits))-1;
+constexpr auto DisabledOption=UINT64_C(1)<<61;
+
+template<class Property,std::size_t Tiers,std::size_t Count>
+bool decodeOptionRoll(std::uint64_t packed,const std::array<unsigned,Count>& attributeIds,
+    const std::array<OptionBonus<Tiers>,Count>& bonuses,OptionRoll<Property>& output) noexcept {
+    if(packed&0x200) return false;
     const auto attribute=static_cast<unsigned>((packed>>10)&0x7f);
     const auto entry=std::find(attributeIds.begin(),attributeIds.end(),attribute);
     if(entry==attributeIds.end()) return false;
@@ -369,17 +379,33 @@ bool confirmedTouch(const Memory& memory,const ClientLayout& layout,const TouchT
         if(value%20) return false;
         value/=20;
     }
-    const auto& values=TouchBonuses[index].values;
+    const auto& values=bonuses[index].values;
     const auto tier=std::find(values.begin(),values.end(),value);
     if(tier==values.end()) return false;
-    std::uint32_t property=0,part=0;
-    std::uint64_t applied=0;
-    if(!read(memory,target.record+0x80,applied) || applied!=option ||
-       !readItemProperty(memory,layout,target.itemId,property) || property>UINT32_MAX-0xac ||
-       !read(memory,property+0xa8,part)) return false;
+    output={static_cast<Property>(index),static_cast<std::size_t>(tier-values.begin())};
+    return true;
+}
+}
+bool decodeTouch(std::uint32_t part,std::uint64_t option,TouchRoll& output) noexcept {
     // Match the supported client's blessing category (costume pieces, mask, cape and wings).
     if(part!=8 && part!=12 && part!=26 && part!=27 && part!=28 && part!=29 && part!=31) return false;
-    output={static_cast<TouchProperty>(index),static_cast<std::size_t>(tier-values.begin())};
+    const auto packed=(option>>8)&OptionSlotsMask;
+    if((option&DisabledOption) || packed>>OptionSlotBits) return false;
+    constexpr std::array attributeIds{1u,2u,3u,4u,9u,77u,11u,24u,79u,66u,52u,36u,75u,54u,53u};
+    return decodeOptionRoll(packed,attributeIds,TouchBonuses,output);
+}
+bool decodeAwakening(std::uint32_t part,std::uint64_t option,AwakeningResult& output) noexcept {
+    // Native equipment awakening category, separate from blessings and pets.
+    if(part!=2 && part!=4 && part!=5 && part!=6 && part!=10 && part!=11) return false;
+    if(option&DisabledOption) return false;
+    constexpr std::array attributeIds{1u,2u,3u,4u,9u,77u,11u,24u,26u,83u,35u,36u,37u,75u};
+    AwakeningResult result;
+    for(auto packed=(option>>8)&OptionSlotsMask;packed;packed>>=OptionSlotBits) {
+        if(!decodeOptionRoll(packed&OptionSlotMask,attributeIds,AwakeningBonuses,result.rolls[result.count])) return false;
+        ++result.count;
+    }
+    if(!result.count) return false;
+    output=result;
     return true;
 }
 bool experienceDifference(const Memory& memory,const ClientLayout& layout,std::uint32_t beforeLevel,std::uint64_t beforeXp,

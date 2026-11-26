@@ -824,16 +824,18 @@ void farmLoot(const Settings& s,const UiState& u) {
     const auto limit=farmListLimit(s,"farm-loot-limit",total.lootItems,5);
     lootTable(s,u,total.knownFields,total.loot,total.lootItems,static_cast<uint32_t>(limit));
 }
-void touchPage(const Settings& s,const UiState& u) {
-    const auto& stats=u.touches;
-    if(u.touchStorageError) {
+struct OptionPageText { Text empty,unavailable,storageError,shareHint; };
+template<class Statistics,std::size_t Count,std::size_t Tiers>
+void optionPage(const Settings& s,const UiState& u,const Statistics& stats,bool available,bool storageError,
+    const std::array<Text,Count>& propertyText,const std::array<OptionBonus<Tiers>,Count>& bonuses,OptionPageText labelsText) {
+    if(storageError) {
         ImGui::PushStyleColor(ImGuiCol_Text,ImGui::ColorConvertU32ToFloat4(CriticalInk));
-        ImGui::TextWrapped("%s",T(s,Text::TouchStorageError));
+        ImGui::TextWrapped("%s",T(s,labelsText.storageError));
         ImGui::PopStyleColor();
     }
     if(!stats.total) {
-        if(!u.touchStorageError)
-            ImGui::TextDisabled("%s",T(s,u.touchesAvailable ? Text::NoTouches : Text::TouchesUnavailable));
+        if(!storageError)
+            ImGui::TextDisabled("%s",T(s,available ? labelsText.empty : labelsText.unavailable));
         return;
     }
     constexpr float tileWidth=64, tileHeight=44;
@@ -844,7 +846,7 @@ void touchPage(const Settings& s,const UiState& u) {
     const auto columns=columnsFor(ImGui::GetContentRegionAvail().x);
     const auto rows=(stats.itemCount+columns-1)/columns;
     const float itemHeight=std::min<std::size_t>(rows,2)*(tileHeight*S+ImGui::GetStyle().ItemSpacing.y);
-    if(ImGui::BeginChild("touch-items",{0,itemHeight},ImGuiChildFlags_None)) {
+    if(ImGui::BeginChild("option-items",{0,itemHeight},ImGuiChildFlags_None)) {
         const auto visibleColumns=columnsFor(ImGui::GetContentRegionAvail().x);
         for(std::size_t i=0;i<stats.itemCount;++i) {
             if(i%visibleColumns) ImGui::SameLine();
@@ -863,7 +865,7 @@ void touchPage(const Settings& s,const UiState& u) {
             const float left=p.x+std::min(29*S,tileWidth*S-width);
             draw->AddRectFilled({left,p.y},{left+width,p.y+17*S},color(IM_COL32(38,66,53,255)),5*S);
             draw->AddText(font,size,{left+5*S,p.y+(17*S-size)*.5f},color(Mint),count.c_str());
-            ImGui::InvisibleButton("touch-item",{tileWidth*S,tileHeight*S});
+            ImGui::InvisibleButton("option-item",{tileWidth*S,tileHeight*S});
             const auto tooltip=itemName(s,visual,item.id,{})+" · "+count;
             hint(tooltip.c_str());
             ImGui::PopID();
@@ -877,18 +879,18 @@ void touchPage(const Settings& s,const UiState& u) {
     }
     ImGui::Separator();
 
-    std::array<std::size_t,TouchPropertyCount> properties{};
-    std::array<std::string_view,TouchPropertyCount> labels{};
+    std::array<std::size_t,Count> properties{};
+    std::array<std::string_view,Count> labels{};
     for(std::size_t i=0;i<properties.size();++i) {
         properties[i]=i;
-        labels[i]=T(s,static_cast<Text>(static_cast<std::size_t>(Text::TouchStrength)+i));
+        labels[i]=T(s,propertyText[i]);
     }
     const auto lower=[](unsigned char ch) { return ch>='A' && ch<='Z' ? ch+('a'-'A') : ch; };
     std::sort(properties.begin(),properties.end(),[&](auto a,auto b) {
         return std::lexicographical_compare(labels[a].begin(),labels[a].end(),labels[b].begin(),labels[b].end(),
             [&](char x,char y) { return lower(x)<lower(y); });
     });
-    if(ImGui::BeginTable("touch-rolls",3,ImGuiTableFlags_BordersInnerH|ImGuiTableFlags_NoSavedSettings)) {
+    if(ImGui::BeginTable("option-rolls",3,ImGuiTableFlags_BordersInnerH|ImGuiTableFlags_NoSavedSettings)) {
         ImGui::TableSetupColumn(T(s,Text::TouchProperty),ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn(T(s,Text::TouchCount),ImGuiTableColumnFlags_WidthFixed,73*S);
         ImGui::TableSetupColumn(T(s,Text::TouchShare),ImGuiTableColumnFlags_WidthFixed,76*S);
@@ -896,7 +898,7 @@ void touchPage(const Settings& s,const UiState& u) {
         for(int i=0;i<3;++i) {
             ImGui::TableSetColumnIndex(i);
             ImGui::TableHeader(ImGui::TableGetColumnName(i));
-            if(i==2) hint(T(s,Text::TouchShareHint));
+            if(i==2) hint(T(s,labelsText.shareHint));
         }
         for(const auto property:properties) {
             const auto& rolls=stats.rolls[property];
@@ -906,7 +908,7 @@ void touchPage(const Settings& s,const UiState& u) {
             ImGui::TableSetColumnIndex(0);
             if(ImGui::TreeNodeEx("bonus",ImGuiTreeNodeFlags_SpanAllColumns|ImGuiTreeNodeFlags_NoTreePushOnOpen,
                 "%s",labels[property].data())) {
-                const auto& bonus=TouchBonuses[property];
+                const auto& bonus=bonuses[property];
                 for(std::size_t tier=0;tier<rolls.size();++tier) {
                     const auto count=rolls[tier];
                     if(!count) continue;
@@ -918,7 +920,7 @@ void touchPage(const Settings& s,const UiState& u) {
                     ImGui::TableSetColumnIndex(1);
                     ImGui::TextUnformatted(grouped(count).c_str());
                     ImGui::TableSetColumnIndex(2);
-                    const double share=100.0*static_cast<double>(count)/static_cast<double>(stats.total);
+                    const double share=100.0*static_cast<double>(count)/static_cast<double>(stats.bonusTotal);
                     char percent[24];
                     std::snprintf(percent,sizeof percent,"%.2f",std::max(share,0.01));
                     auto* end=percent+std::strlen(percent);
@@ -933,6 +935,23 @@ void touchPage(const Settings& s,const UiState& u) {
         }
         ImGui::EndTable();
     }
+}
+void touchPage(const Settings& s,const UiState& u) {
+    constexpr auto labels=[] {
+        std::array<Text,TouchPropertyCount> result{};
+        for(std::size_t i=0;i<result.size();++i)
+            result[i]=static_cast<Text>(static_cast<std::size_t>(Text::TouchStrength)+i);
+        return result;
+    }();
+    optionPage(s,u,u.touches,u.touchesAvailable,u.touchStorageError,labels,TouchBonuses,
+        {Text::NoTouches,Text::TouchesUnavailable,Text::TouchStorageError,Text::TouchShareHint});
+}
+void awakeningPage(const Settings& s,const UiState& u) {
+    constexpr std::array labels{Text::TouchStrength,Text::TouchDexterity,Text::TouchIntelligence,Text::TouchStamina,
+        Text::TouchCriticalChance,Text::TouchCriticalDamage,Text::TouchSpeed,Text::TouchAttackSpeed,Text::AwakeningDefense,
+        Text::AwakeningAttack,Text::AwakeningMaxHealth,Text::TouchMaxMana,Text::AwakeningMaxFocus,Text::TouchCastSpeed};
+    optionPage(s,u,u.awakenings,u.awakeningsAvailable,u.awakeningStorageError,labels,AwakeningBonuses,
+        {Text::NoAwakenings,Text::AwakeningsUnavailable,Text::AwakeningStorageError,Text::AwakeningShareHint});
 }
 void farmHistory(const Settings& s,UiState& u) {
     if(u.historyError) {
@@ -1634,6 +1653,12 @@ void icon(ImDrawList* d, ImVec2 p, int index, ImU32 ink) {
             {x+11.5f*S,y+11.5f*S},{x+9*S,y+18*S},{x+6.5f*S,y+11.5f*S},
             {x,y+9*S},{x+6.5f*S,y+6.5f*S}};
         d->AddPolyline(points,8,ink,1.3f*S,ImDrawFlags_Closed);
+    } else if(index==11) {
+        d->AddLine({x+9*S,y+2*S},{x+9*S,y+17*S},ink,1.5f*S);
+        d->AddLine({x+9*S,y+2*S},{x+3*S,y+8*S},ink,1.5f*S);
+        d->AddLine({x+9*S,y+2*S},{x+15*S,y+8*S},ink,1.5f*S);
+        d->AddLine({x+3*S,y+14*S},{x+3*S,y+17*S},ink,1.5f*S);
+        d->AddLine({x+15*S,y+14*S},{x+15*S,y+17*S},ink,1.5f*S);
     } else if(index==7) {
         d->AddRect({x+2*S,y},{x+17*S,y+20*S},ink,2*S,0,1.4f*S);
         d->AddLine({x+5*S,y+6*S},{x+14*S,y+6*S},ink,1.3f*S);
@@ -1783,7 +1808,7 @@ void drawUi(Settings& s, UiState& u, float dt) {
             text(d,{p.x+17*S,p.y+20*S},"FTools",23,Mint);
         }
         struct MenuLink { int page; Text label; };
-        constexpr MenuLink links[]={{0,Text::FarmShort},{9,Text::Touches},{8,Text::Leash},
+        constexpr MenuLink links[]={{0,Text::FarmShort},{9,Text::Touches},{11,Text::Awakenings},{8,Text::Leash},
             {3,Text::Overlays},{7,Text::Calculator},{4,Text::Settings}};
         constexpr auto pageCount=static_cast<int>(std::size(links));
         if(std::ranges::none_of(links,[&](MenuLink link) { return link.page==u.page; })) u.page=0;
@@ -1878,6 +1903,7 @@ void drawUi(Settings& s, UiState& u, float dt) {
         case 7: calculatorPage(s,u); break;
         case 8: leashPage(s,u); break;
         case 9: touchPage(s,u); break;
+        case 11: awakeningPage(s,u); break;
         }
         ImGui::EndChild();
         ImGui::PopID();

@@ -271,6 +271,7 @@ public:
         if(!force && lastSourcePoll>=0 && time-lastSourcePoll<1) return liveStatus==source::Status::Ok;
         lastSourcePoll=time;
         ui.touchesAvailable=live->readTouches(ui.touches,ui.touchStorageError);
+        ui.awakeningsAvailable=live->readAwakenings(ui.awakenings,ui.awakeningStorageError);
         source::Sample sample;
         liveStatus=live->poll(sample);
         if(liveStatus!=source::Status::Ok) {
@@ -368,6 +369,7 @@ public:
         shopVisits={}; shopBrowse={}; nextShopPoll=0;
         itemDescriptions.clear();
         ui.touches={}; ui.touchesAvailable=false; ui.touchStorageError=false;
+        ui.awakenings={}; ui.awakeningsAvailable=false; ui.awakeningStorageError=false;
         auto next=std::make_unique<source::Reader>();
         liveStatus=next->connect(options.processId,(options.flags&FTOOLS_SOURCE_EVENTS) ? source::Mode::Events : source::Mode::ReadOnly,
             settingsPath.parent_path());
@@ -387,6 +389,7 @@ public:
         shopVisits={}; shopBrowse={}; nextShopPoll=0;
         itemDescriptions.clear();
         ui.touches={}; ui.touchesAvailable=false; ui.touchStorageError=false;
+        ui.awakenings={}; ui.awakeningsAvailable=false; ui.awakeningStorageError=false;
     }
     HRESULT control(uint32_t command) {
         if(live && !pollLive(true) && (command==FTOOLS_SESSION_START || command==FTOOLS_SESSION_RESUME)) return S_FALSE;

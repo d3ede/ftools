@@ -45,7 +45,9 @@ struct RandomOptionUpdate {
 };
 bool decodeRandomOptionUpdate(std::span<const std::byte>,RandomOptionUpdate&) noexcept;
 bool readTouchTarget(const Memory&,const ClientLayout&,std::uint32_t player,std::uint32_t character,std::uint8_t slot,TouchTarget&) noexcept;
-bool confirmedTouch(const Memory&,const ClientLayout&,const TouchTarget&,std::uint64_t option,TouchRoll&) noexcept;
+bool readAppliedOptionPart(const Memory&,const ClientLayout&,const TouchTarget&,std::uint64_t option,std::uint32_t& part) noexcept;
+bool decodeTouch(std::uint32_t part,std::uint64_t option,TouchRoll&) noexcept;
+bool decodeAwakening(std::uint32_t part,std::uint64_t option,AwakeningResult&) noexcept;
 class ProgressTracker {
 public:
     Status observe(const Memory& memory, const ClientLayout& layout, const RawSample& raw, Sample& output) noexcept;

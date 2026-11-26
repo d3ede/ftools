@@ -211,6 +211,11 @@ bool Reader::readTouches(TouchStatistics& output, bool& storageError) const noex
     output={}; storageError=false;
     return false;
 }
+bool Reader::readAwakenings(AwakeningStatistics& output, bool& storageError) const noexcept {
+    if(impl_ && impl_->tapping) return readEventAwakenings(output,storageError);
+    output={}; storageError=false;
+    return false;
+}
 Status Reader::poll(Sample& output) {
     if(!impl_) return Status::Waiting;
     DWORD exitCode = 0;

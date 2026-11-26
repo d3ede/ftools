@@ -36,6 +36,7 @@ An in-game Flyff toolkit for damage, experience, loot and farm sessions, with cu
 | **Loot & history** | Item totals sorted alphabetically by displayed name, including Russian names, in the current session and History. Client icons, a compact feed of confirmed gains/removals, and the latest 100 completed sessions; older records stay in the history file. |
 | **Session earnings in History** | Expand a session to see XP received as an exact amount and percentage, penya received, wallet debits and net penya before combat details. Missing fields in older or incomplete records show a dash. Existing history files remain compatible. |
 | **Touches** | Goddess Touch rolls are saved per character as they are confirmed while FTools is connected in-game, even with the panel closed or farming paused. Totals carry over across logins and game restarts. Item icons show uses by item type. Expand a property to see each rolled value, its count and its share of all recorded Touches. |
+| **Awakenings** | Confirmed equipment awakenings are saved per character across logins and game restarts. Item icons count each application once. Expand a property to see each value, its count and its share of all rolled awakening properties. |
 | **Currency** | Optional penya/perin conversion, compact k/kk/kkk values and exact amounts on hover. Farm Total penya is received income minus wallet debits, including transfers/conversions; it is not a change in total wealth. |
 | **Overlays** | Clock, damage, farm and loot widgets with separate visibility and opacity. Automatic left stacking, collapse/expand, Alt-drag and a placement mode with Save, Cancel and Reset. |
 | **Calculator** | Keyboard input, parentheses, decimals, percentages and normal arithmetic precedence. Spaces group thousands in expressions and results, such as `2 222 222`. Expressions remain available while navigating within the same run. |
@@ -102,7 +103,7 @@ FTools reads known client fields and temporarily hooks native event handlers. It
 
 Settings live in **`%LOCALAPPDATA%/FTools/settings.ini`**. Finished sessions use `history.tsv`; active native sessions use `active-<character-id>.tsv` checkpoints beside it. They save periodically and at manual boundaries. A crash resumes from the last successful snapshot; pace and ETA warm up again. Save failures appear with Retry, and unreadable existing data is preserved.
 
-Touch totals are stored beside the settings in `touches-<character-id>.tsv`. FTools retries failed writes while connected and reports storage errors in the Touches tab.
+Touch and awakening totals are stored beside the settings in `touches-<character-id>.tsv` and `awakenings-<character-id>.tsv`. FTools retries failed writes while connected and reports storage errors in the corresponding tab.
 
 Client images are read locally and are not distributed. Missing values show a dash. Retained totals after a source gap do not estimate missed events. **XP without bonuses** remains unavailable until the source supplies the necessary bonus information. See [source details](docs/SOURCES.md), [XP limits](docs/EXPERIENCE.md) and [session persistence](docs/SESSIONS.md).
 

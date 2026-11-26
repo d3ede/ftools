@@ -117,7 +117,9 @@ and v1–v3 history/v1 checkpoint migration; and loader forwarding/unsupported-h
 isolation. Touches checks cover the optional random-option binding, repeat rolls,
 removal, costume classification, attack-speed units, persistent totals across
 reconnects and character changes, shared writes, retry, unreadable files and
-collection when the farm event stream reports an error. A separate offscreen import-time host checks readiness retries without
+collection when the farm event stream reports an error. Awakening checks cover
+single and multi-property equipment results, duplicate properties and results,
+malformed updates, isolation from Touches, retry and restored totals. A separate offscreen import-time host checks readiness retries without
 detaching; synthetic samples reject login/character-only states before a world HUD
 exists. New native XP/quantity/wallet events require
 live verification beyond these synthetic checks. Item images are read from the

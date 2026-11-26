@@ -81,6 +81,7 @@ public:
     Status poll(Sample& output);
     bool describe(std::uint64_t itemId,ItemMetadata& output) const;
     bool readTouches(TouchStatistics& output, bool& storageError) const noexcept;
+    bool readAwakenings(AwakeningStatistics& output, bool& storageError) const noexcept;
     void disconnect();
     void hideLootNotifications(bool hidden) noexcept;
     OnlineGift onlineGift() const noexcept;

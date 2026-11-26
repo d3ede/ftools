@@ -6,6 +6,7 @@ bool startEventTap(const ClientLayout& layout, const std::filesystem::path& touc
 void stopEventTap() noexcept;
 void setLootNotificationsHidden(bool hidden) noexcept;
 bool readEventTouches(TouchStatistics& output, bool& storageError) noexcept;
+bool readEventAwakenings(AwakeningStatistics& output, bool& storageError) noexcept;
 struct LeashContact {
     std::uint32_t character=0,world=0,id=0,pointer=0;
     LeashPoint point{};

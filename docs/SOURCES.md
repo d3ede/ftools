@@ -91,8 +91,16 @@ the previous snapshot atomically. Failed writes remain pending for retry while
 the process is open. The tab reloads the character's totals after reconnecting
 or switching characters.
 All observed rolls still contribute to property counts and their denominator if
-the icon list reaches capacity. The [Homesickness equipment guide](https://hflyff.ru/guide/upgrade)
-describes the eligible items and property values.
+the icon list reaches capacity.
+
+Equipment awakenings use the same confirmed update and a separate per-character
+file. The equipment category follows the client's item classification. An update
+with one to three valid properties increments the item and application totals
+once. Each property occurrence, including a duplicate within one result, counts
+toward the property breakdown. Its share uses all rolled properties as the
+denominator. Removal, pet awakenings and blessings are outside this tracker.
+The [Homesickness equipment guide](https://hflyff.ru/guide/upgrade) describes
+eligible equipment and values.
 
 Optional native window rectangles identify the status panel, buffs, chat and
 taskbar within a validated viewport. Their available left-hand region is passed

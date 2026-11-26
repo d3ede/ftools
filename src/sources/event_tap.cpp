@@ -25,6 +25,7 @@ struct Record {
 SRWLOCK queueLock = SRWLOCK_INIT;
 SRWLOCK touchLock = SRWLOCK_INIT;
 TouchStore touchStore;
+AwakeningStore awakeningStore;
 struct TouchLock {
     TouchLock() { AcquireSRWLockExclusive(&touchLock); }
     ~TouchLock() { ReleaseSRWLockExclusive(&touchLock); }
@@ -298,15 +299,23 @@ void __fastcall randomOptionHook(void* self,void*,std::uint32_t receiver,void* a
     originalRandomOption(self,receiver,archive);
     const auto afterError=GetLastError();
     TouchTarget after;
+    std::uint32_t part=0;
     TouchRoll roll;
+    AwakeningResult awakening;
     if(capture && player(pointer,id,character) && id==receiver &&
        readTouchTarget(memory,clientLayout,pointer,character,update.slot,after) && before==after &&
-       confirmedTouch(memory,clientLayout,after,update.option,roll)) {
-        // Each accepted update is one roll, even if its result equals the previous roll.
-        const TouchLock lock;
-        if(enabled.load(std::memory_order_relaxed) && player(pointer,id,character) && id==receiver &&
-           pointer==after.player && character==after.character) {
-            try { touchStore.record(character,after.itemId,roll); } catch(...) {}
+       readAppliedOptionPart(memory,clientLayout,after,update.option,part)) {
+        const bool touch=decodeTouch(part,update.option,roll);
+        if(touch || decodeAwakening(part,update.option,awakening)) {
+            // Each accepted update counts once, including repeated results.
+            const TouchLock lock;
+            if(enabled.load(std::memory_order_relaxed) && player(pointer,id,character) && id==receiver &&
+               pointer==after.player && character==after.character) {
+                try {
+                    if(touch) touchStore.record(character,after.itemId,roll);
+                    else awakeningStore.record(character,after.itemId,awakening.bonuses());
+                } catch(...) {}
+            }
         }
     }
     SetLastError(afterError);
@@ -351,6 +360,7 @@ bool startEventTap(const ClientLayout& layout, const std::filesystem::path& touc
     if(layout.randomOptionUpdate) {
         const TouchLock lock;
         touchStore.setDirectory(touchDirectory);
+        awakeningStore.setDirectory(touchDirectory);
     }
     if(!initialized) {
         clientLayout = layout; // Immutable once native callbacks can read the binding.
@@ -385,7 +395,8 @@ bool startEventTap(const ClientLayout& layout, const std::filesystem::path& touc
     if(MH_ApplyQueued() != MH_OK) { cleanup(); return false; }
     return true;
 }
-bool readEventTouches(TouchStatistics& output, bool& storageError) noexcept {
+namespace {
+template<class Statistics> bool readOptions(OptionStore<Statistics>& store,Statistics& output,bool& storageError) noexcept {
     output={};
     storageError=false;
     if(!enabled.load(std::memory_order_acquire) || !clientLayout.randomOptionUpdate) return false;
@@ -393,12 +404,19 @@ bool readEventTouches(TouchStatistics& output, bool& storageError) noexcept {
     std::uint32_t pointer=0,id=0,character=0;
     const bool ready=player(pointer,id,character);
     try {
-        touchStore.flush();
-        if(ready) storageError=!touchStore.read(character,output);
+        store.flush();
+        if(ready) storageError=!store.read(character,output);
     } catch(...) {
         storageError=true;
     }
     return ready;
+}
+}
+bool readEventTouches(TouchStatistics& output, bool& storageError) noexcept {
+    return readOptions(touchStore,output,storageError);
+}
+bool readEventAwakenings(AwakeningStatistics& output, bool& storageError) noexcept {
+    return readOptions(awakeningStore,output,storageError);
 }
 void setLootNotificationsHidden(bool hidden) noexcept {hideLootNotifications.store(hidden,std::memory_order_relaxed);}
 void setLeashCapture(bool active) noexcept {
@@ -421,6 +439,7 @@ void stopEventTap() noexcept {
     if(clientLayout.randomOptionUpdate) {
         const TouchLock lock;
         try { touchStore.flush(); } catch(...) {}
+        try { awakeningStore.flush(); } catch(...) {}
     }
 }
 Status drainEventTap(std::uint32_t playerId, std::uint32_t characterId, EventTotals& totals) noexcept {
