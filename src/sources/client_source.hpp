@@ -17,7 +17,8 @@ enum Known : std::uint64_t {
     Peak = 1ull << 8, Progress = 1ull << 9, LevelTarget = 1ull << 10,
     XpPercent = 1ull << 11, Loot = 1ull << 12,
     IncomingHits = 1ull << 13, Dodges = 1ull << 14, Blocks = 1ull << 15,
-    IncomingAttempts = 1ull << 16, MoneySpent = 1ull << 17
+    IncomingAttempts = 1ull << 16, MoneySpent = 1ull << 17,
+    OutgoingOutcomes = 1ull << 18
 };
 enum class Status { Ok, Waiting, Unsupported, ProcessGone, AccessDenied, ReadError, Unstable, InvalidData, HookError, Overflow };
 enum class Mode { ReadOnly, Events }; // Events is valid only inside the current verified client.
@@ -53,6 +54,7 @@ struct Sample {
     std::uint32_t mobId = 0; // most recently attacked confirmed non-player combat actor
     bool mobDamageKnown = false;
     std::uint64_t hits = 0, missedHits = 0, criticalHits = 0;
+    std::uint64_t blockedHits = 0, unknownOutcomeHits = 0;
     std::uint64_t peakHit = 0; // max since the preceding successful poll, not a cumulative counter
     std::uint64_t incomingHits = 0, dodges = 0, blocks = 0, incomingAttempts = 0;
     std::uint32_t level = 0;

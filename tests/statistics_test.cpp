@@ -73,7 +73,7 @@ int main() {
     s.hits=10; s.criticalHits=5; weighted.observe(101,s);
     const auto early=weighted.update(101).hitPercent;
     const auto later=weighted.update(201).hitPercent;
-    assert(later>early && later<100); // old misses lose influence gradually
+    assert(early==50 && later==50); // actual frequencies stay stable until events expire
     assert(weighted.update(301).hitPercent==100);
     assert(!weighted.update(401).accuracyAvailable);
 
@@ -87,6 +87,51 @@ int main() {
     s=sample(); s.knowsCriticals=false;
     partial.observe(0,s); gain(s); partial.observe(10,s);
     assert(!partial.update(10).criticalAvailable); // absent capability is not 0% crits
+
+    RollingStatistics outcomes;
+    s=sample(); s.knowsOutcomes=true;
+    assert(outcomes.observe(0,s)); outcomes.update(0);
+    s.hits=10; s.misses=2; s.criticalHits=3; s.blockedHits=2;
+    assert(outcomes.observe(1,s)); const auto exact=outcomes.update(1,true);
+    assert(exact.hits==10 && exact.misses==2 && exact.criticalHits==3 && exact.blockedHits==2);
+    assert(exact.blockAvailable && exact.criticalAvailable && exact.criticalPercent==30 && exact.criticalMaxPercent==30);
+    assert(close(exact.blockPercent,100.*2/12) && exact.blockMaxPercent==exact.blockPercent);
+    // Missing finishing flags widen bounds, without clearing accuracy or the DPS window.
+    s.hits+=2; s.unknownOutcomeHits=2; s.knowsCriticals=false; s.damage=1200;
+    assert(outcomes.observe(2,s)); const auto uncertain=outcomes.update(2,true);
+    assert(uncertain.hits==12 && uncertain.unknownOutcomeHits==2 && uncertain.dps>0);
+    assert(uncertain.criticalAvailable && uncertain.blockAvailable && uncertain.accuracyAvailable);
+    assert(uncertain.criticalPercent==25 && close(uncertain.criticalMaxPercent,100.*5/12));
+    assert(close(uncertain.blockPercent,100.*2/14) && close(uncertain.blockMaxPercent,100.*4/14));
+    auto invalid=s; invalid.unknownOutcomeHits=13; assert(!outcomes.observe(3,invalid));
+    invalid=s; invalid.blockedHits=11; assert(!outcomes.observe(3,invalid));
+    invalid=s; ++invalid.criticalHits; assert(!outcomes.observe(3,invalid)); // delayed correction cannot fabricate an attack
+    assert(outcomes.view().hits==12);
+    // Fresh known hits after old unknown hits expire recover an exact percentage.
+    s.hits+=4; s.criticalHits+=2; s.blockedHits+=1; s.damage+=400;
+    assert(outcomes.observe(299,s)); const auto recovered=outcomes.update(303,true);
+    assert(recovered.hits==4 && recovered.misses==0 && recovered.unknownOutcomeHits==0);
+    assert(recovered.criticalPercent==50 && recovered.criticalMaxPercent==50 && recovered.blockPercent==25);
+    assert(!outcomes.update(599,true).blockAvailable && !outcomes.view().criticalAvailable);
+    assert(outcomes.view().hits==0 && outcomes.view().unknownOutcomeHits==0);
+    // All finishing hits are unknown: honest 0–100% bounds, never false zeroes.
+    RollingStatistics unknownOnly; s=sample(); s.knowsOutcomes=true;
+    assert(unknownOnly.observe(0,s)); s.hits=1;s.unknownOutcomeHits=1;s.knowsCriticals=false;
+    assert(unknownOnly.observe(1,s)); const auto unknownView=unknownOnly.update(1,true);
+    assert(unknownView.criticalAvailable && unknownView.criticalPercent==0 && unknownView.criticalMaxPercent==100);
+    assert(unknownView.blockAvailable && unknownView.blockPercent==0 && unknownView.blockMaxPercent==100);
+    RollingStatistics missesOnly; s=sample(); s.knowsOutcomes=true;
+    assert(missesOnly.observe(0,s)); s.misses=4;
+    assert(missesOnly.observe(1,s)); const auto missesView=missesOnly.update(1,true);
+    assert(missesView.missPercent==100 && !missesView.criticalAvailable);
+    assert(missesView.blockAvailable && missesView.blockPercent==0 && missesView.blockMaxPercent==0);
+    // Integer counts and percentages remain valid beyond the uint64 multiplication limit.
+    RollingStatistics large; s=sample(); s.knowsOutcomes=true; assert(large.observe(0,s));
+    s.hits=UINT64_MAX;s.criticalHits=UINT64_MAX/2;s.blockedHits=UINT64_MAX/4;
+    assert(large.observe(1,s)); const auto largeView=large.update(1,true);
+    assert(close(largeView.criticalPercent,50) && close(largeView.blockPercent,25));
+    s.misses=UINT64_MAX; assert(large.observe(2,s)); const auto bothLarge=large.update(2,true);
+    assert(close(bothLarge.hitPercent,50) && close(bothLarge.missPercent,50) && close(bothLarge.blockPercent,12.5));
 
     RollingStatistics sparse;
     s=sample(); sparse.observe(0,s); gain(s); sparse.observe(1,s);

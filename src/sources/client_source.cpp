@@ -235,6 +235,7 @@ Status Reader::poll(Sample& output) {
         result.killedMobs = captured.killedMobs;
         result.hits = captured.hits; result.missedHits = captured.missedHits;
         result.criticalHits = captured.criticalHits; result.peakHit = captured.peakHit;
+        result.blockedHits=captured.blockedHits; result.unknownOutcomeHits=captured.unknownOutcomeHits;
         result.incomingHits = captured.incomingHits; result.dodges = captured.dodges;
         result.blocks = captured.blocks; result.incomingAttempts = captured.incomingAttempts;
         result.loot = captured.loot; result.lootItems = captured.lootItems;

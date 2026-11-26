@@ -453,7 +453,7 @@ void EventTotals::reset(std::uint32_t playerId) noexcept {
     mobs_={}; mobCount_=mobCursor_=0;
     sample_.changesComplete=playerId!=0;
     if(playerId) sample_.known = Damage | IncomingDamage | Money | MoneySpent | Experience | XpPercent | Kills | Hits | Misses | Criticals | Peak | Loot |
-        IncomingHits | Dodges | Blocks | IncomingAttempts;
+        IncomingHits | Dodges | Blocks | IncomingAttempts | OutgoingOutcomes;
 }
 void EventTotals::switchObjectId(std::uint32_t id) noexcept {
     if(id!=playerId_) {
@@ -477,7 +477,12 @@ bool EventTotals::attack(const Attack& event) noexcept {
         if(missed) { if(!add(next.missedHits, 1)) return false; }
         else {
             if(!add(next.hits, 1)) return false;
-            if((event.flags & AttackCritical) && !add(next.criticalHits, 1)) return false;
+            if(!event.criticalKnown) {
+                if(!add(next.unknownOutcomeHits,1)) return false;
+            } else {
+                if((event.flags & AttackCritical) && !add(next.criticalHits, 1)) return false;
+                if(blocked && !add(next.blockedHits,1)) return false;
+            }
             next.peakHit = std::max(next.peakHit, std::uint64_t(event.damage));
         }
         if(event.killedMonster && !add(next.killedMobs, 1)) return false;

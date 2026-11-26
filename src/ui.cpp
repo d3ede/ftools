@@ -132,6 +132,19 @@ std::string percentage(double value,bool available) {
     char b[32]; std::snprintf(b,sizeof b,"%.1f %%",value);
     return b;
 }
+std::string outcomePercentage(double low,double high,bool available) {
+    if(!available) return Dash;
+    if(high<=low) return percentage(low,true);
+    char b[64];
+    std::snprintf(b,sizeof b,"%.1f–%.1f %%",std::floor(low*10)/10,std::ceil(high*10)/10);
+    return b;
+}
+std::string outcomeCount(uint64_t count,uint64_t unknown,double low,double high,bool available) {
+    if(!available) return Dash;
+    auto value=grouped(count);
+    if(unknown) value+="–"+grouped(count+unknown);
+    return value+"  ("+outcomePercentage(low,high,true)+")";
+}
 std::string netPenya(uint64_t received,uint64_t spent) {
     return std::string(received>=spent ? "" : "−")+grouped(received>=spent ? received-spent : spent-received);
 }
@@ -374,7 +387,7 @@ void overlay(Settings& s, UiState& u, OverlaySettings& o, bool damage, float dt)
         hudRow(Text::OverlayTotalDamage,retained(u,FarmDamage,u.snapshot.damage,number(u.snapshot.damage,true,s.language)),2,DamageInk);
         hudRow(Text::HitRate,percentage(recent.hitPercent,recent.accuracyAvailable),3,Mint);
         hudRow(Text::MissRate,percentage(recent.missPercent,recent.accuracyAvailable),4,IncomingInk);
-        hudRow(Text::Critical,percentage(recent.criticalPercent,recent.criticalAvailable),5,CriticalInk);
+        hudRow(Text::Critical,outcomePercentage(recent.criticalPercent,recent.criticalMaxPercent,recent.criticalAvailable),5,CriticalInk);
     } else {
         hudRow(Text::Xp,latestXp(s,u),0,u.lastExperience.gain ? IM_COL32(104,204,242,255) : IM_COL32(239,145,145,255));
         ImGui::SetCursorPos({10*S,36*S}); ImGui::Dummy({width-20*S,24*S}); hint(T(s,Text::LatestXpHint));
@@ -771,9 +784,13 @@ void farmDamage(const Settings& s,const UiState& u) {
         section(T(s,Text::RecentCombat)); hint(T(s,Text::RecentHint));
         row(T(s,Text::Dps),liveKnown(u,FarmDamage) ? number(dps(u),true,s.language).c_str() : Dash,DpsInk);
         const auto& recent=u.liveCombat.view();
-        row(T(s,Text::HitRate),percentage(recent.hitPercent,recent.accuracyAvailable).c_str(),Mint);
-        row(T(s,Text::MissRate),percentage(recent.missPercent,recent.accuracyAvailable).c_str(),IncomingInk);
-        row(T(s,Text::Critical),percentage(recent.criticalPercent,recent.criticalAvailable).c_str(),CriticalInk); hint(T(s,Text::CriticalHint));
+        row(T(s,Text::HitRate),outcomeCount(recent.hits,0,recent.hitPercent,recent.hitPercent,recent.accuracyAvailable).c_str(),Mint); hint(T(s,Text::AccuracyHint));
+        row(T(s,Text::MissRate),outcomeCount(recent.misses,0,recent.missPercent,recent.missPercent,recent.accuracyAvailable).c_str(),IncomingInk); hint(T(s,Text::AccuracyHint));
+        row(T(s,Text::Critical),outcomeCount(recent.criticalHits,recent.unknownOutcomeHits,recent.criticalPercent,recent.criticalMaxPercent,recent.criticalAvailable).c_str(),CriticalInk); hint(T(s,Text::CriticalHint));
+        row(T(s,Text::OutgoingBlocks),outcomeCount(recent.blockedHits,recent.unknownOutcomeHits,recent.blockPercent,recent.blockMaxPercent,recent.blockAvailable).c_str(),CriticalInk); hint(T(s,Text::OutgoingBlockHint));
+        if(recent.unknownOutcomeHits) {
+            row(T(s,Text::UnclassifiedHits),grouped(recent.unknownOutcomeHits).c_str()); hint(T(s,Text::OutcomeRangeHint));
+        }
     },[&] {
         section(T(s,Text::Incoming)); hint(T(s,Text::IncomingHint));
         const auto& total=u.farm.totals();

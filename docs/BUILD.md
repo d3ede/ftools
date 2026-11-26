@@ -124,7 +124,8 @@ live verification beyond these synthetic checks. Item images are read from the
 explicit client asset root with a bounded cache, never embedded or distributed.
 The statistics test injects time and cumulative samples without sleeping: steady
 XP pace/ETA, level crossings, sparse samples, hit/miss/crit denominators,
-five-second publication, gradual AFK decay, 300-second expiration, counter resets,
+five-second publication, gradual AFK decay, exact 300-second outcome counts,
+critical/block bounds for unclassified finishing hits, outgoing/incoming isolation, counter resets,
 invalid/out-of-order samples and legacy sources with unknown fields.
 They also check live combat before Start, during Pause and after Finish while
 session damage remains bounded by Running intervals.

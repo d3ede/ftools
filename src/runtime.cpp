@@ -216,7 +216,7 @@ public:
         }
         ui.statistics.update(ui.farm.seconds());
     }
-    bool submit(const FToolsTelemetry& data,const FToolsGameplayTelemetry* details=nullptr,bool notify=true,const uint64_t* spent=nullptr) {
+    bool submit(const FToolsTelemetry& data,const FToolsGameplayTelemetry* details=nullptr,bool notify=true,const uint64_t* spent=nullptr,const source::Sample* outcomes=nullptr) {
         const auto fields=data.capabilities|(spent ? uint32_t(FarmMoneySpent) : 0u);
         const auto& s=data.snapshot;
         FarmSample input;
@@ -248,6 +248,11 @@ public:
         auto combat=input.stats;
         combat.experience=0;combat.penya=0;combat.remainingExperience=-1;
         if(hits) combat.criticalHits=s.criticalHits; // unavailable crit classification must not reset DPS
+        if(hits && outcomes && (outcomes->known&source::OutgoingOutcomes)) {
+            combat.knowsOutcomes=true;
+            combat.blockedHits=outcomes->blockedHits;
+            combat.unknownOutcomeHits=outcomes->unknownOutcomeHits;
+        }
         ui.liveCombat.observe(now(),combat); ui.liveCombat.update(now());
         if(notify) {
             receiptFeed.observe(input,[&](const LootChange& change) { feedChange(change); });
@@ -318,7 +323,7 @@ public:
             data.loot[i].itemId=sample.loot[i].itemId; data.loot[i].quantity=sample.loot[i].quantity;
             if(validLootName(sample.loot[i].name)) std::memcpy(data.loot[i].name,sample.loot[i].name.data(),128);
         }
-        if(!validGameplay(&data) || !submit(base,&data,!sample.changesComplete,(sample.known&source::MoneySpent) ? &sample.penyaSpent : nullptr)) {
+        if(!validGameplay(&data) || !submit(base,&data,!sample.changesComplete,(sample.known&source::MoneySpent) ? &sample.penyaSpent : nullptr,&sample)) {
             FarmSample unknown; unknown.stats.remainingExperience=-1;
             ui.farm.advance(time); ui.farm.observe(unknown); syncFarm();
             liveStatus=source::Status::InvalidData; ui.sourceAvailable=false; ui.sourceState=SourceState::Error;

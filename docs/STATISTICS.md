@@ -5,12 +5,25 @@ injected monotonic clock. The first sample establishes a baseline. Confirmed
 misses, critical hits and an absolute next-level XP target have explicit known
 states; unavailable values are not treated as zero.
 
-The model uses 301 bounded one-second buckets. Contributions lose weight linearly
-over 300 seconds, with matching weighted time exposure for rates. Hit percentage
-is hits/(hits+misses); critical percentage is critical/landed hits. Idle lowers
-the pace but does not invent worsening accuracy. Ratios become unavailable when
+The model uses 301 bounded one-second buckets. Damage, XP and money contributions
+lose weight linearly over 300 seconds, with matching weighted time exposure for
+rates. Combat counts use unweighted integer totals within that same window.
+Hit percentage is hits/(hits+misses); critical percentage is critical/landed hits;
+outgoing block percentage is blocked hits/(hits+misses). Blocks are included in
+landed hits and may overlap criticals. Idle lowers the pace but does not invent
+worsening accuracy. Ratios become unavailable when
 the last combat samples expire. A new farming segment after 300 idle seconds
 starts a fresh recent window.
+
+The native source supplies confirmed criticals, outgoing blocks and unclassified
+finishing hits separately. Missing final-hit flags do not erase prior data or
+make those hits ordinary. Critical/block lower bounds use confirmed outcomes;
+upper bounds additionally include all unclassified hits. The panel shows count
+and percentage ranges plus the unclassified count; percentage range endpoints
+round outward to one decimal place. After unknown hits expire, the recent result
+can become exact again. Losing the complete critical capability does not reset
+the recent window when these outcome counters remain available. Legacy sources
+retain their existing capability semantics and cannot invent outgoing blocks.
 
 Periodic results publish at most once per five seconds. An explicit control
 boundary can force publication before freezing a paused/finished view.
@@ -21,7 +34,7 @@ Counter resets and source capability changes establish a new baseline. The
 caller controls whether its injected clock includes deliberate pauses.
 
 Incoming combat displayed beside outgoing statistics uses the manual session's
-totals, not the recent weighted window. Dodge and block rates divide confirmed
+totals, not the recent combat window. Dodge and block rates divide confirmed
 counts by confirmed enemy attempts. Blocks are included in landed hits. The UI
 keeps this distinction in the incoming section tooltip. Loot and peak damage
 also belong to the session; see [session storage](SESSIONS.md).
@@ -35,4 +48,5 @@ Standalone verification from the repository root with the documented x86 compile
 
 Tests cover stable pace, smoothing, ETA and level changes, exact denominator
 semantics, refresh cadence, sparse observations, AFK fading/expiration, resuming,
-counter resets, invalid clocks/samples and unknown source capabilities.
+counter resets, invalid clocks/samples, missing finishing flags, recovered exact
+bounds, directional isolation, large counters and unknown source capabilities.

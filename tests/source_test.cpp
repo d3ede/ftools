@@ -271,6 +271,7 @@ void nativeEvents() {
     assert(totals.attack({2, 77, 30, 0, true, false}));
     assert(sample.damage == 390 && sample.hits == 3 && sample.missedHits == 1 && sample.criticalHits == 1 && sample.peakHit == 240);
     assert(sample.killedMobs == 1 && !(sample.known & Criticals)); // final packet lacks critical metadata
+    assert((sample.known&OutgoingOutcomes) && sample.unknownOutcomeHits==1 && sample.blockedHits==0);
     assert(totals.attack({22, 33, 1000, 0}) && totals.attack({77, 77, 1000, 0}));
     assert(sample.damage == 390 && sample.incomingDamage == 30);
     assert(!totals.attack({77, 2, 1, AttackMiss}) && sample.incomingDamage == 30);
@@ -292,6 +293,28 @@ void nativeEvents() {
     assert(totals.attack({88,2,0,AttackBlock|AttackMiss}) && sample.blocks==2 && sample.incomingHits==4);
     totals.reset(88);
     assert(sample.damage == 0 && sample.incomingDamage == 0 && sample.lootItems == 0 && sample.penyaSpent==0 && (sample.known&MoneySpent));
+}
+void outgoingOutcomes() {
+    EventTotals totals; totals.reset(77);
+    const auto& s=totals.sample();
+    assert(totals.attack({2,77,100,AttackCritical}));
+    assert(totals.attack({2,77,20,AttackBlock|AttackMiss})); // block wins over miss
+    assert(totals.attack({2,77,0,AttackMiss}));
+    assert(totals.attack({2,77,0,AttackBlock|AttackCritical})); // outcomes can overlap
+    assert(totals.attack({2,77,10,0,true,false})); // unclassified finishing hit
+    assert(s.hits==4 && s.missedHits==1 && s.criticalHits==2 && s.blockedHits==2 && s.unknownOutcomeHits==1);
+    assert((s.known&OutgoingOutcomes) && !(s.known&Criticals));
+    assert(totals.attack({77,2,10,AttackBlock|AttackCritical}));
+    assert(totals.attack({77,2,0,AttackMiss}));
+    assert(s.incomingHits==1 && s.blocks==1 && s.dodges==1 && s.blockedHits==2 && s.missedHits==1);
+    assert(totals.attack({2,77,0,0x400}) && s.missedHits==2);
+    assert(totals.attack({2,77,1,0x400|AttackMiss}) && s.hits==5);
+    assert(!totals.attack({2,77,1,AttackMiss})); // reject contradictory data atomically
+    assert(s.hits==5 && s.criticalHits==2 && s.unknownOutcomeHits==1);
+    totals.switchObjectId(88);
+    assert(totals.attack({2,88,10,AttackBlock}) && s.blockedHits==3);
+    totals.reset(88);
+    assert(s.blockedHits==0 && s.unknownOutcomeHits==0 && (s.known&OutgoingOutcomes));
 }
 void metadata() {
     MemoryImage memory;
@@ -439,6 +462,6 @@ void inventoryUpdates() {
 }
 }
 int main() {
-    rawReads(); movedGlobals(); onlineGift(); viewedShops(); progression(); nativeEvents(); metadata(); experienceEvents(); hudLayout(); inventoryUpdates(); mobDamage();
+    rawReads(); movedGlobals(); onlineGift(); viewedShops(); progression(); nativeEvents(); outgoingOutcomes(); metadata(); experienceEvents(); hudLayout(); inventoryUpdates(); mobDamage();
     std::cout << "Source decoding, raw counters, XP transitions, incoming outcomes, receipts and bounds passed\n";
 }

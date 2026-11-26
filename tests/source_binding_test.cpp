@@ -269,8 +269,11 @@ int main(int argc, char** argv) {
     for(unsigned i=0;i<257;++i) hitMethod(&context,20,archive.data());
     assert(!drainLeashContacts(contacts,contactCount) && contactCount==256);
     assert(drainEventTap(19,7,totals)==Status::Ok);
+    assert((totals.sample().known&OutgoingOutcomes) && totals.sample().blockedHits==1 && totals.sample().unknownOutcomeHits==0);
     Method volatile deathMethod=&death;archive[3]=archive[2]+sizeof(unsigned);deathMethod(&context,20,archive.data());
     assert(drainLeashContacts(contacts,contactCount) && contactCount==1 && contacts[0].dead);
+    assert(drainEventTap(19,7,totals)==Status::Ok && totals.sample().unknownOutcomeHits==1);
+    assert(!(totals.sample().known&Criticals) && (totals.sample().known&OutgoingOutcomes));
     hitMethod(&context,20,nullptr);
     assert(drainEventTap(19,7,totals)==Status::InvalidData);
     rollTouch(pve2);
