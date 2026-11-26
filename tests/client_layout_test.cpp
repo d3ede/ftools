@@ -111,10 +111,12 @@ void discovery() {
         const auto boards=base+0x4800,time=base+0x4850,vendor=base+0x48a0,opened=base+0x4900;
         const auto text=base+0x4950,textFrame=base+0x49a0,fontCall=textFrame+0xce,fontFrame=base+0x4b00;
         const auto flush=fontFrame+0x4b8,draw=fontFrame+0x5a2;
+        const auto title=base+0x5300,close=base+0x5400;
         f.expected.shops={base+0xa300,base+0x6200,base+0xa400,text+38,fontCall+42,{flush+22,draw+27}};
         f.memory.pattern(boards,signatures::shopBoards);f.memory.put(boards+1,f.expected.shops.boards+4);
         f.memory.put(boards+32,f.expected.shops.boards);
         f.memory.pattern(time,signatures::shopBoardTime);
+        f.memory.pattern(title,signatures::shopTitle);
         f.memory.pattern(vendor,signatures::shopWindow);f.memory.put(vendor+25,f.expected.shops.vendorVtable);
         f.memory.put(f.expected.shops.vendorVtable,f.expected.handlers[0]);
         f.memory.pattern(opened,signatures::shopOpen);f.memory.put(opened+1,f.expected.shops.activePlayer);
@@ -128,7 +130,15 @@ void discovery() {
         f.memory.put(fontFrame+6,f.expected.shops.fontHandler);
         f.memory.pattern(flush,signatures::shopGlyphFlush);
         f.memory.pattern(draw,signatures::shopGlyphDraw);
+        f.memory.pattern(close,signatures::shopCloseHandler);
+        f.memory.pattern(close+0x17b,signatures::shopCloseBoard);
+        f.memory.pattern(close+0x2b2,"C2 08 00");
+        f.expected.shops.closeHandler=close;
         f.accept();
+        f.memory.put(close+0x17b,std::uint8_t{0x90});
+        f.expected.shops.closeHandler=0;f.accept();
+        f.memory.pattern(close+0x17b,signatures::shopCloseBoard);
+        f.expected.shops.closeHandler=close;
         f.memory.put(fontFrame+6,f.expected.player);
         f.expected.shops.fontHandler=0;f.accept();
         f.expected.shops.fontHandler=f.expected.handlers[0];

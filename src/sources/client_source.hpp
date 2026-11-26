@@ -87,6 +87,8 @@ public:
     OnlineGift onlineGift() const noexcept;
     bool shopTrackingAvailable() const noexcept;
     ShopBrowse shopBrowse() const noexcept;
+    void captureShopClosures(bool active) noexcept;
+    void applyShopClosures(ShopVisits&) noexcept;
     bool viewedShopDraw(const ShopVisits&,const ShopDrawOrigin&) const noexcept;
     bool pollLeash(LeashFrame& output,const LeashOptions& options,bool clear=false);
     bool leashProjection(LeashProjection& output) const;

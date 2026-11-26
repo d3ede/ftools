@@ -35,6 +35,10 @@ std::size_t queued = 0;
 Status queueStatus = Status::Ok;
 std::atomic<bool> enabled{false}, hideLootNotifications{false};
 std::atomic<bool> leashCapture{false};
+std::atomic<bool> shopClosureCapture{false};
+struct ShopClosure { std::uint32_t character,world,seller,actor; };
+std::array<ShopClosure,256> shopClosures{};
+std::size_t shopClosureCount=0;
 std::array<LeashContact,256> leashContacts{};
 std::size_t leashCount=0;
 bool leashOverflow=false;
@@ -48,7 +52,7 @@ using Deserialize = void (__thiscall*)(void*, void*);
 Handler originalHit = nullptr, originalDeath = nullptr, originalReceipt = nullptr;
 Handler originalStat = nullptr;
 Handler originalQuantity=nullptr,originalExperience=nullptr,originalItemUpdate=nullptr;
-Handler originalRandomOption=nullptr;
+Handler originalRandomOption=nullptr,originalShopClose=nullptr;
 Deserialize originalDeserialize = nullptr;
 using Notification = void (__thiscall*)(void*,const char*,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t);
 using FloatingText = void (__stdcall*)(const char*,std::uint32_t,std::uint32_t);
@@ -57,7 +61,7 @@ Notification originalNotification=nullptr;
 CenterText originalCenterText=nullptr;
 FloatingText originalFloatingText=nullptr;
 constexpr std::size_t RequiredTargets=ClientHandlerCount+3;
-std::array<void*,RequiredTargets+1> targets{};
+std::array<void*,RequiredTargets+2> targets{};
 struct ScopedFlag {
     bool& flag; bool previous;
     ScopedFlag(bool& target,bool value) : flag(target),previous(target) {flag=value;}
@@ -338,9 +342,34 @@ void __fastcall experienceHook(void* self,void*,std::uint32_t receiver,void* arc
     }
     SetLastError(afterError);
 }
+void __fastcall shopCloseHook(void* self,void*,std::uint32_t actor,void* archive) {
+    const auto beforeError=GetLastError();
+    const LocalMemory memory;
+    std::uint32_t selfPointer=0,selfActor=0,character=0,world=0,sellerPointer=0;
+    std::uint8_t closing=0;
+    ShopSign sign;
+    if(shopClosureCapture.load(std::memory_order_relaxed) && payload(archive,&closing,sizeof closing) && closing &&
+       player(selfPointer,selfActor,character) && actor!=selfActor && read(selfPointer+0x16c,world)) {
+        sellerPointer=object(actor);
+        sign=readShopSign(memory,sellerPointer);
+    }
+    SetLastError(beforeError);
+    originalShopClose(self,actor,archive);
+    const auto afterError=GetLastError();
+    std::uint32_t titleLength=0,seller=0;
+    if(sign && sign.world==world && read(sellerPointer+0x320,seller) && seller==sign.seller &&
+       read(sellerPointer+0xc48,titleLength) && !titleLength) {
+        AcquireSRWLockExclusive(&queueLock);
+        if(shopClosureCapture.load(std::memory_order_relaxed) && shopClosureCount<shopClosures.size())
+            shopClosures[shopClosureCount++]={character,world,seller,actor};
+        ReleaseSRWLockExclusive(&queueLock);
+    }
+    SetLastError(afterError);
+}
 bool cleanup() noexcept {
     enabled.store(false, std::memory_order_release);
     setLeashCapture(false);
+    setShopClosureCapture(false);
     hideLootNotifications.store(false,std::memory_order_relaxed);
     bool ok = true;
     for(std::size_t i = 0; i < created; ++i) {
@@ -355,7 +384,7 @@ bool cleanup() noexcept {
 }
 }
 bool startEventTap(const ClientLayout& layout, const std::filesystem::path& touchDirectory) {
-    const auto targetCount=RequiredTargets+(layout.randomOptionUpdate!=0);
+    const auto targetCount=RequiredTargets+(layout.randomOptionUpdate!=0)+(layout.shops.closeHandler!=0);
     if(enabled.load() || parked || (initialized && (clientLayout != layout || created != targetCount))) return false;
     if(layout.randomOptionUpdate) {
         const TouchLock lock;
@@ -373,17 +402,25 @@ bool startEventTap(const ClientLayout& layout, const std::filesystem::path& touc
         targets[ClientHandlerCount]=reinterpret_cast<void*>(clientLayout.notification);
         targets[ClientHandlerCount+1]=reinterpret_cast<void*>(clientLayout.centerText);
         targets[ClientHandlerCount+2]=reinterpret_cast<void*>(clientLayout.floatingText);
-        targets[RequiredTargets]=reinterpret_cast<void*>(clientLayout.randomOptionUpdate);
-        const std::array<void*,RequiredTargets+1> detours{reinterpret_cast<void*>(&hitHook), reinterpret_cast<void*>(&deathHook),
+        std::array<void*,RequiredTargets+2> detours{reinterpret_cast<void*>(&hitHook), reinterpret_cast<void*>(&deathHook),
             reinterpret_cast<void*>(&receiptHook), reinterpret_cast<void*>(&deserializeHook), reinterpret_cast<void*>(&statHook),
             reinterpret_cast<void*>(&quantityHook),reinterpret_cast<void*>(&experienceHook),reinterpret_cast<void*>(&itemUpdateHook),
-            reinterpret_cast<void*>(&notificationHook),reinterpret_cast<void*>(&centerTextHook),reinterpret_cast<void*>(&floatingTextHook),
-            reinterpret_cast<void*>(&randomOptionHook)};
-        const std::array<void**,RequiredTargets+1> originals{reinterpret_cast<void**>(&originalHit), reinterpret_cast<void**>(&originalDeath),
+            reinterpret_cast<void*>(&notificationHook),reinterpret_cast<void*>(&centerTextHook),reinterpret_cast<void*>(&floatingTextHook)};
+        std::array<void**,RequiredTargets+2> originals{reinterpret_cast<void**>(&originalHit), reinterpret_cast<void**>(&originalDeath),
             reinterpret_cast<void**>(&originalReceipt), reinterpret_cast<void**>(&originalDeserialize), reinterpret_cast<void**>(&originalStat),
             reinterpret_cast<void**>(&originalQuantity),reinterpret_cast<void**>(&originalExperience),reinterpret_cast<void**>(&originalItemUpdate),
-            reinterpret_cast<void**>(&originalNotification),reinterpret_cast<void**>(&originalCenterText),reinterpret_cast<void**>(&originalFloatingText),
-            reinterpret_cast<void**>(&originalRandomOption)};
+            reinterpret_cast<void**>(&originalNotification),reinterpret_cast<void**>(&originalCenterText),reinterpret_cast<void**>(&originalFloatingText)};
+        auto optionalTarget=RequiredTargets;
+        if(layout.randomOptionUpdate) {
+            targets[optionalTarget]=reinterpret_cast<void*>(layout.randomOptionUpdate);
+            detours[optionalTarget]=reinterpret_cast<void*>(&randomOptionHook);
+            originals[optionalTarget++]=reinterpret_cast<void**>(&originalRandomOption);
+        }
+        if(layout.shops.closeHandler) {
+            targets[optionalTarget]=reinterpret_cast<void*>(layout.shops.closeHandler);
+            detours[optionalTarget]=reinterpret_cast<void*>(&shopCloseHook);
+            originals[optionalTarget]=reinterpret_cast<void**>(&originalShopClose);
+        }
         for(std::size_t i = 0; i < targetCount; ++i) {
             if(MH_CreateHook(targets[i], detours[i], originals[i]) != MH_OK) { cleanup(); return false; }
             ++created;
@@ -419,6 +456,21 @@ bool readEventAwakenings(AwakeningStatistics& output, bool& storageError) noexce
     return readOptions(awakeningStore,output,storageError);
 }
 void setLootNotificationsHidden(bool hidden) noexcept {hideLootNotifications.store(hidden,std::memory_order_relaxed);}
+void setShopClosureCapture(bool active) noexcept {
+    AcquireSRWLockExclusive(&queueLock);
+    shopClosureCapture.store(active,std::memory_order_relaxed);
+    if(!active) shopClosureCount=0;
+    ReleaseSRWLockExclusive(&queueLock);
+}
+void drainShopClosures(ShopVisits& visits) noexcept {
+    AcquireSRWLockExclusive(&queueLock);
+    for(std::size_t i=0;i<shopClosureCount;++i) {
+        const auto& event=shopClosures[i];
+        visits.close(event.character,event.world,event.seller,event.actor);
+    }
+    shopClosureCount=0;
+    ReleaseSRWLockExclusive(&queueLock);
+}
 void setLeashCapture(bool active) noexcept {
     AcquireSRWLockExclusive(&queueLock);
     if(leashCapture.load(std::memory_order_relaxed)!=active || !active) {leashCount=0;leashOverflow=false;}

@@ -46,6 +46,13 @@ inline constexpr std::string_view shopBoards =
 inline constexpr std::string_view shopBoardTime =
     "8B 45 08 89 47 78 C7 87 A8 00 00 00 00 40 9C 45 FF 15 ?? ?? ?? ?? 56 66 0F 6E C0 "
     "F3 0F E6 C0 C1 E8 1F F2 0F 58 04 C5 ?? ?? ?? ?? F2 0F 11 87 98 00 00 00";
+inline constexpr std::string_view shopTitle =
+    "83 BE 4C 0C 00 00 0F 76 0A 8B 85 ?? ?? ?? ?? 8B 00 EB 06 8D 86 38 0C 00 00";
+inline constexpr std::string_view shopCloseHandler =
+    "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 08 56 57 A1 ?? ?? ?? ?? 33 C5 50 "
+    "8D 45 F4 64 A3 00 00 00 00 8B 4D 0C 8B 71 08 8B 51 0C 8D 46 01";
+inline constexpr std::string_view shopCloseBoard =
+    "0F B6 45 0F 8D 8F B0 0B 00 00 50 E8 ?? ?? ?? ?? 80 7D 0F 00";
 inline constexpr std::string_view shopWindow =
     "8B F1 89 75 F0 E8 ?? ?? ?? ?? C7 45 FC 00 00 00 00 8D 8E 70 10 00 00 "
     "C7 06 ?? ?? ?? ?? E8 ?? ?? ?? ?? C7 86 C0 02 00 00 00 00 00 00 8B C6 C7 86 A4 11 00 00 00 00 00 00 "

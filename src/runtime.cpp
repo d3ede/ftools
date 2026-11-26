@@ -625,11 +625,16 @@ public:
     void updateShopVisits() noexcept {
         const bool reset=std::exchange(ui.resetViewedShops,false);
         if(!live || !settings.markViewedShops || !live->shopTrackingAvailable()) {
-            if(nextShopPoll) { shopVisits={}; shopBrowse={}; nextShopPoll=0; }
+            if(nextShopPoll) {
+                if(live) live->captureShopClosures(false);
+                shopVisits={}; shopBrowse={}; nextShopPoll=0;
+            }
             return;
         }
+        if(!nextShopPoll) live->captureShopClosures(true);
         const auto now=GetTickCount64();
         if(reset || now>=nextShopPoll) {
+            live->applyShopClosures(shopVisits);
             shopBrowse=live->shopBrowse();
             nextShopPoll=now+75;
         }
@@ -815,7 +820,7 @@ std::unique_ptr<Runtime> runtime;
 }
 bool worldBoundaryWanted() noexcept {return runtime && runtime->onThread() && runtime->wantsBoundary();}
 bool visitedShopTintWanted() noexcept {
-    return runtime && runtime->onThread() && runtime->settings.markViewedShops && !runtime->shopVisits.empty();
+    return runtime && runtime->onThread() && runtime->settings.markViewedShops && runtime->shopVisits.tintWanted();
 }
 bool isVisitedShopDraw(const source::ShopDrawOrigin& origin) noexcept {
     return runtime && runtime->live && runtime->live->viewedShopDraw(runtime->shopVisits,origin);

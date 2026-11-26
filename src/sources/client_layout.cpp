@@ -212,7 +212,7 @@ bool discoverClientLayout(const Memory& memory, std::uint32_t base, ClientLayout
     const auto vendor=image.find(signatures::shopWindow),opened=image.find(signatures::shopOpen);
     const auto text=image.find(signatures::shopText),fontCall=image.find(signatures::shopFontCall);
     const auto draw=image.find(signatures::shopGlyphDraw);
-    if(boards && time && vendor && opened && text && fontCall && draw) {
+    if(boards && time && vendor && opened && text && fontCall && draw && image.find(signatures::shopTitle)) {
         const auto list=image.value(boards+32),vtable=image.value(vendor+25),activePlayer=image.value(opened+1);
         const auto textFunction=image.call(text+33),fontFunction=image.call(fontCall+37);
         const auto flush=fontFunction+0x4b8;
@@ -229,6 +229,9 @@ bool discoverClientLayout(const Memory& memory, std::uint32_t base, ClientLayout
             if(image.code(fontFunction+0x1c,signatures::shopFontStack) &&
                image.region(handler,1,IMAGE_SCN_MEM_READ|IMAGE_SCN_MEM_EXECUTE,IMAGE_SCN_MEM_WRITE))
                 result.shops.fontHandler=handler;
+            if(const auto close=image.find(signatures::shopCloseHandler);
+               close && image.code(close+0x17b,signatures::shopCloseBoard) && image.code(close+0x2b2,"C2 08 00"))
+                result.shops.closeHandler=close;
         }
     }
     output=result;

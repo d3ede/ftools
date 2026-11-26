@@ -93,6 +93,16 @@ NOINLINE void __thiscall randomOption(void* p,unsigned value,void* archive) {
     }
     SetLastError(9876);
 }
+NOINLINE void __thiscall closeShop(void* p,unsigned actor,void* archive) {
+    assert(GetLastError()==4321);
+    record(p,actor,archive,9);
+    const auto* range=static_cast<const std::uintptr_t*>(archive);
+    if(actor==20 && lookupMob && range && range[3]>range[2] && *reinterpret_cast<const std::uint8_t*>(range[2])) {
+        const std::uint32_t empty=0;
+        std::memcpy(static_cast<std::byte*>(lookupMob)+0xc48,&empty,sizeof empty);
+    }
+    SetLastError(9876);
+}
 }
 int main(int argc, char** argv) {
     using namespace ftools::source;
@@ -118,6 +128,7 @@ int main(int argc, char** argv) {
     layout.centerText=reinterpret_cast<std::uintptr_t>(&center);
     layout.floatingText=reinterpret_cast<std::uintptr_t>(&floating);
     layout.randomOptionUpdate=reinterpret_cast<std::uintptr_t>(&randomOption);
+    layout.shops.closeHandler=reinterpret_cast<std::uintptr_t>(&closeShop);
     std::array<std::byte,0xac> property{};
     const unsigned costumeId=42, costumePart=26;
     std::memcpy(touchedItem.data()+8,&costumeId,4);
@@ -341,6 +352,34 @@ int main(int argc, char** argv) {
     assert(readEventTouches(touches,storageError) && storageError && touches.total==1);
     std::string header;
     assert(std::getline(std::ifstream(unreadable),header) && header=="unsupported version");
+
+    constexpr unsigned shopWorld=123,shopSeller=85;
+    put(0x16c,shopWorld);
+    mobPut(0x320,shopSeller);
+    mobPut(0xc38,std::array<char,16>{"Shop"});
+    mobPut(0xc48,std::array{4u,15u});
+    ftools::ShopVisits shops;
+    const ftools::ShopSign sign{shopSeller,shopWorld,{"Shop"}};
+    shops.update(100,1,false,{9,shopWorld,1,20,sign});
+    setShopClosureCapture(true);
+    std::uint8_t closing=0;
+    const auto closePayload=reinterpret_cast<std::uintptr_t>(&closing);
+    std::array closeArchive{std::uintptr_t{0},std::uintptr_t{0},closePayload,closePayload+1};
+    Method volatile close=&closeShop;
+    const auto closeVendor=[&] {
+        const auto calls=context.calls;
+        SetLastError(4321);
+        close(&context,20,closeArchive.data());
+        assert(context.calls==calls+1 && context.archive==closeArchive.data() && GetLastError()==9876);
+        drainShopClosures(shops);
+    };
+    closeVendor();
+    assert(shops.contains(sign)); // Closing a browsing window does not close the seller's shop.
+    closing=1;
+    closeVendor();
+    assert(!shops.contains(sign));
+    shops.update(101,1,false,{9,shopWorld,1,20,sign});
+    assert(shops.contains(sign));
     stopEventTap();
     std::cout<<"Event forwarding, separate persistent Touch and awakening rolls, storage retry, pulling capture, notification filtering, last-error preservation and changed-binding rejection passed\n";
 }

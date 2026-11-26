@@ -50,10 +50,16 @@ bool Reader::shopTrackingAvailable() const noexcept {
 ShopBrowse Reader::shopBrowse() const noexcept {
     return shopTrackingAvailable() ? readShopBrowse(*impl_,impl_->layout) : ShopBrowse{};
 }
+void Reader::captureShopClosures(bool active) noexcept {
+    if(impl_ && impl_->tapping && impl_->layout.shops.closeHandler) setShopClosureCapture(active);
+}
+void Reader::applyShopClosures(ShopVisits& visits) noexcept {
+    if(impl_ && impl_->tapping && impl_->layout.shops.closeHandler) drainShopClosures(visits);
+}
 bool Reader::viewedShopDraw(const ShopVisits& visits,const ShopDrawOrigin& origin) const noexcept {
-    if(!shopTrackingAvailable() || visits.empty()) return false;
+    if(!shopTrackingAvailable() || !visits.tintWanted()) return false;
     const auto board=shopBoardForDraw(*impl_,impl_->layout.shops,origin);
-    return board && visits.hasAddress(board) && visits.contains(readShopBoard(*impl_,board));
+    return board && visits.contains(readShopBoard(*impl_,board,&visits));
 }
 bool Reader::pollLeash(LeashFrame& output,const LeashOptions& options,bool clear) {
     output={};

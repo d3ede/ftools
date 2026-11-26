@@ -77,7 +77,7 @@ void viewedShops() {
     Fixture f;
     auto layout=TestLayout;
     constexpr std::uint32_t vendor=0x210000,owner=0x110000,world=0x120000,board=0x220000;
-    constexpr std::uint32_t boards=0x230000,active=0x240000,vtable=0xbb0000,actor=83;
+    constexpr std::uint32_t boards=0x230000,active=0x240000,vtable=0xbb0000,actor=83,seller=84;
     layout.shops={boards,vtable,active,0x700001,0x700002,{0x700003,0x700004}};
     f.memory.put(active,Fixture::Player);
     f.memory.put(Fixture::Player+0x16c,world);
@@ -91,42 +91,83 @@ void viewedShops() {
     f.memory.put(owner+0x16c,world);
     f.memory.put(owner+0x170,5u);
     f.memory.put(owner+0x2d4,actor);
-    f.memory.put(boards,std::array{boards+8,1u});
-    f.memory.put(boards+8,board);
+    f.memory.put(owner+0x320,seller);
+    std::array<char,16> title{"Shop"};
+    f.memory.put(owner+0xc38,title);
+    f.memory.put(owner+0xc48,std::array{4u,15u});
     f.memory.put(board+0x78,owner);
-    f.memory.put(board+0x98,23.);
 
     ShopVisits visits;
     visits.update(1000,1,false,readShopBrowse(f.memory,layout));
     assert(visits.empty()); // The vendor window alone does not confirm an opening.
     f.memory.put(Fixture::Player+0xc2c,actor);
-    const ShopBoard original{board,owner,23},reopened{board,owner,24};
+    const ShopSign original{seller,world,ShopTitle{"Shop"}};
     const auto browsing=readShopBrowse(f.memory,layout);
-    assert(browsing.character==1234 && browsing.world==world && browsing.window==vendor && browsing.board==original);
+    assert(browsing.character==1234 && browsing.world==world && browsing.window==vendor && browsing.sign==original);
     visits.update(1001,1,false,browsing);
-    assert(visits.contains(original) && visits.hasAddress(board));
-    f.memory.put(board+0x98,24.);
-    visits.update(1002,1,false,readShopBrowse(f.memory,layout));
-    assert(!visits.contains(reopened)); // Same address, owner and title, new open time.
+    assert(visits.contains(readShopBoard(f.memory,board,&visits)));
     f.memory.put(vendor+0x34,std::uint8_t{0});
+    f.memory.put(Fixture::Player+0x320,UINT32_MAX);
+    visits.update(1002,1,false,readShopBrowse(f.memory,layout));
+    assert(!visits.empty() && !visits.tintWanted() && !visits.contains(original));
+    f.memory.put(Fixture::Player+0x320,1234u);
+    constexpr std::uint32_t recreatedBoard=board+0x100,recreatedOwner=owner+0x4000;
+    f.memory.put(recreatedBoard+0x78,recreatedOwner);
+    f.memory.put(recreatedOwner+4,0u);
+    f.memory.put(recreatedOwner+0x170,5u);
+    f.memory.put(recreatedOwner+0x16c,world);
+    f.memory.put(recreatedOwner+0x320,seller);
+    f.memory.put(recreatedOwner+0xc38,title);
+    f.memory.put(recreatedOwner+0xc48,std::array{4u,15u});
     visits.update(1003,1,false,readShopBrowse(f.memory,layout));
+    assert(visits.contains(readShopBoard(f.memory,recreatedBoard,&visits)));
+    f.memory.put(recreatedOwner+0x320,seller+1);
+    assert(!readShopBoard(f.memory,recreatedBoard,&visits)); // Reused address and same title, different seller.
+    f.memory.put(recreatedOwner+0x320,seller);
+    f.memory.put(recreatedOwner+0xc38,std::array<char,16>{"Sale"});
+    assert(!visits.contains(readShopBoard(f.memory,recreatedBoard,&visits)));
+    constexpr std::uint32_t heapTitle=board+0x300;
+    f.memory.put(recreatedOwner+0xc38,heapTitle);
+    f.memory.put(recreatedOwner+0xc48,std::array{17u,31u});
+    f.memory.put(heapTitle,std::array<char,18>{"A much longer tag"});
+    const auto longSign=readShopBoard(f.memory,recreatedBoard);
+    assert(longSign && longSign.title==ShopTitle{"A much longer tag"});
+    f.memory.put(recreatedOwner+0xc48,std::array{128u,255u});
+    assert(!readShopBoard(f.memory,recreatedBoard));
+    f.memory.put(recreatedOwner+0xc48,std::array{17u,31u});
+    f.memory.put(heapTitle+17,'x'); // no terminator in the declared range
+    assert(!readShopBoard(f.memory,recreatedBoard));
+
+    visits.close(1234,world,seller,actor);
+    assert(!visits.contains(original)); // A confirmed close clears even an identical re-opened title.
     f.memory.put(vendor+0x34,std::uint8_t{1});
     visits.update(1004,1,false,readShopBrowse(f.memory,layout));
-    assert(visits.contains(reopened));
+    assert(visits.contains(original));
     visits.update(1005,1,true,readShopBrowse(f.memory,layout));
     assert(visits.empty());
     visits.update(1006,1,false,readShopBrowse(f.memory,layout));
     assert(visits.empty()); // Manual reset does not re-mark a shop left open.
     visits.update(1007,1,false,{1234,world});
     visits.update(1008,1,false,readShopBrowse(f.memory,layout));
-    assert(visits.contains(reopened));
+    assert(visits.contains(original));
     visits.update(61004,1,false,readShopBrowse(f.memory,layout));
-    assert(visits.contains(reopened));
+    assert(visits.contains(original));
     visits.update(61005,1,false,readShopBrowse(f.memory,layout));
     assert(visits.empty());
     visits.update(61006,1,false,{1234,world});
     visits.update(61007,1,false,readShopBrowse(f.memory,layout));
     visits.update(61008,1,false,{1234,world+8});
+    assert(visits.empty());
+
+    visits.update(62000,1,false,browsing);
+    for(std::uint32_t i=0;i<1024;++i) {
+        auto other=browsing;
+        other.actor=1000+i;
+        other.sign.seller=1000+i;
+        visits.update(62001+i,1,false,other);
+    }
+    assert(visits.contains(original));
+    visits.update(63025,1,false,{1235,world});
     assert(visits.empty());
 
     constexpr std::uint32_t fontFrame=0x310000,textFrame=fontFrame+0x100;

@@ -102,6 +102,15 @@ denominator. Removal, pet awakenings and blessings are outside this tracker.
 The [Homesickness equipment guide](https://hflyff.ru/guide/upgrade) describes
 eligible equipment and values.
 
+Viewed shop marks use the seller's character ID and the exact native shop name.
+A successful inventory response and its visible vendor window confirm a visit.
+Glyph rendering resolves the live seller from the sign in the verified draw call.
+The client creates a fresh board timestamp when rebuilding a sign, so the mark
+survives gaps in visibility and replaced board and actor addresses. A confirmed
+seller closure clears that seller's mark even for a subsequent identical name.
+If the client never receives a closure and the same seller returns with the same
+name, the existing mark remains until reset.
+
 Optional native window rectangles identify the status panel, buffs, chat and
 taskbar within a validated viewport. Their available left-hand region is passed
 to the overlay layout separately from gameplay counters. Missing or invalid HUD

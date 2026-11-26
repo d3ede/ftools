@@ -196,21 +196,37 @@ OnlineGift readOnlineGift(const Memory& memory,const ClientLayout& layout) noexc
     }
     return result;
 }
-ShopBoard readShopBoard(const Memory& memory,std::uint32_t address) noexcept {
-    if(address<0x10000 || address>UINT32_MAX-0xa0) return {};
+ShopSign readShopSign(const Memory& memory,std::uint32_t owner,const ShopVisits* visited) noexcept {
+    ShopSign shop;
+    std::uint32_t flags=0,type=0;
+    // The actor's native shop name uses a 16-byte inline buffer or a heap pointer.
+    struct Title { std::array<char,16> storage; std::uint32_t length,capacity; } name{};
+    if(owner<0x10000 || owner>UINT32_MAX-0xc50 ||
+       !read(memory,owner+0x320,shop.seller) || !shop.seller || shop.seller==UINT32_MAX ||
+       (visited && !visited->hasSeller(shop.seller)) || !read(memory,owner+4,flags) || (flags&1) ||
+       !read(memory,owner+0x170,type) || type!=5 || !read(memory,owner+0x16c,shop.world) || !shop.world ||
+       !read(memory,owner+0xc38,name) || !name.length || name.length>=shop.title.size() || name.length>name.capacity) return {};
+    auto text=std::span(shop.title).first(name.length+1);
+    if(name.capacity<=15) std::copy_n(name.storage.begin(),text.size(),text.begin());
+    else {
+        std::uint32_t pointer=0;
+        std::memcpy(&pointer,name.storage.data(),sizeof pointer);
+        if(pointer<0x10000 || pointer>UINT32_MAX-text.size() || !memory.read(pointer,std::as_writable_bytes(text))) return {};
+    }
+    if(text.back() || std::find(text.begin(),text.end()-1,'\0')!=text.end()-1) return {};
+    return shop;
+}
+ShopSign readShopBoard(const Memory& memory,std::uint32_t address,const ShopVisits* visited) noexcept {
     std::uint32_t owner=0;
-    double opened=0;
-    if(!read(memory,address+0x78,owner) || owner<0x10000 ||
-       !read(memory,address+0x98,opened) || !std::isfinite(opened) || opened<0 ||
-       opened>UINT32_MAX || opened!=std::floor(opened)) return {};
-    return {address,owner,static_cast<std::uint32_t>(opened)};
+    if(address<0x10000 || address>UINT32_MAX-0x7c || !read(memory,address+0x78,owner)) return {};
+    return readShopSign(memory,owner,visited);
 }
 ShopBrowse readShopBrowse(const Memory& memory,const ClientLayout& layout) noexcept {
     ShopBrowse browse;
     std::uint32_t player=0,type=0,flags=0,seller=0,active=0;
     if(!layout.shops.boards || !read(memory,layout.player,player) || player<0x10000 || player>UINT32_MAX-0xc30 ||
        !read(memory,player+4,flags) || (flags&1) || !read(memory,player+0x170,type) || type!=5 ||
-       !read(memory,player+0x320,browse.character) || !browse.character ||
+       !read(memory,player+0x320,browse.character) || !browse.character || browse.character==UINT32_MAX ||
        !read(memory,player+0x16c,browse.world) || !browse.world) return {};
     // The server's successful inventory response sets this seller ID. The
     // window owner alone can still refer to a pending request or your own shop.
@@ -231,19 +247,9 @@ ShopBrowse readShopBrowse(const Memory& memory,const ClientLayout& layout) noexc
         if(!read(memory,owner+4,flags) || (flags&1) || !read(memory,owner+0x170,type) || type!=5 ||
            !read(memory,owner+0x2d4,actor) || actor!=seller || !read(memory,owner+0x16c,world) || world!=browse.world) continue;
         browse.window=window;
-        break;
-    }
-    if(!browse.window) return browse;
-    std::array<std::uint32_t,2> boards{};
-    std::array<std::uint32_t,2048> addresses{};
-    if(!read(memory,layout.shops.boards,boards) || boards[1]>addresses.size() || !boards[1] ||
-       !memory.read(boards[0],std::as_writable_bytes(std::span(addresses).first(boards[1])))) return browse;
-    for(const auto address:std::span(addresses).first(boards[1])) {
-        std::uint32_t candidate=0;
-        if(address>=0x10000 && address<=UINT32_MAX-0xa0 && read(memory,address+0x78,candidate) && candidate==owner) {
-            browse.board=readShopBoard(memory,address);
-            break;
-        }
+        browse.actor=seller;
+        browse.sign=readShopSign(memory,owner);
+        return browse;
     }
     return browse;
 }

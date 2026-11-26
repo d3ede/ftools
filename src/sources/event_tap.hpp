@@ -7,6 +7,8 @@ void stopEventTap() noexcept;
 void setLootNotificationsHidden(bool hidden) noexcept;
 bool readEventTouches(TouchStatistics& output, bool& storageError) noexcept;
 bool readEventAwakenings(AwakeningStatistics& output, bool& storageError) noexcept;
+void setShopClosureCapture(bool active) noexcept;
+void drainShopClosures(ShopVisits& visits) noexcept;
 struct LeashContact {
     std::uint32_t character=0,world=0,id=0,pointer=0;
     LeashPoint point{};
