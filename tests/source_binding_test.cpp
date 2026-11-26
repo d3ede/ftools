@@ -70,6 +70,9 @@ void record(void* pointer,unsigned value,void* archive,unsigned role) {
 NOINLINE void __thiscall hit(void* p,unsigned value,void* archive) {record(p,value,archive,0);}
 NOINLINE void __thiscall death(void* p,unsigned value,void* archive) {record(p,value,archive,1);}
 NOINLINE void __thiscall deserialize(void* p,void* archive) {if(!captureReceipt) record(p,0,archive,3);}
+NOINLINE void __thiscall tradeResponse(void* p,void* archive) {
+    assert(GetLastError()==4321);record(p,0,archive,3);SetLastError(9876);
+}
 NOINLINE void __thiscall receipt(void* p,unsigned value,void* archive) {
     record(p,value,archive,2);
     if(captureReceipt) {
@@ -129,6 +132,7 @@ int main(int argc, char** argv) {
     layout.floatingText=reinterpret_cast<std::uintptr_t>(&floating);
     layout.randomOptionUpdate=reinterpret_cast<std::uintptr_t>(&randomOption);
     layout.shops.closeHandler=reinterpret_cast<std::uintptr_t>(&closeShop);
+    layout.trade.receive=reinterpret_cast<std::uintptr_t>(&tradeResponse);
     std::array<std::byte,0xac> property{};
     const unsigned costumeId=42, costumePart=26;
     std::memcpy(touchedItem.data()+8,&costumeId,4);
@@ -142,6 +146,11 @@ int main(int argc, char** argv) {
     layout.itemCount=reinterpret_cast<std::uintptr_t>(&propertyCount);
     put(0xa28,1);put(0xa2c,reinterpret_cast<std::uintptr_t>(touchedItem.data()));
     assert(startEventTap(layout,directory));
+    {
+        Context c;using Response=void (__thiscall*)(void*,void*);Response volatile response=&tradeResponse;
+        const auto before=tradeGeneration();SetLastError(4321);response(&c,&c);
+        assert(c.calls==1 && c.archive==&c && tradeGeneration()==before+1 && GetLastError()==9876);
+    }
     auto invoke=[&]() {
         for(unsigned i=0;i<layout.handlers.size();++i) {
             Context context;

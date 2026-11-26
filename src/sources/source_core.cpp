@@ -118,6 +118,97 @@ bool readItemMetadata(const Memory& memory,const ClientLayout& layout,std::uint6
     }
     output=result; return true;
 }
+std::uint32_t tradeWindow(const Memory& memory,const ClientLayout& layout) noexcept {
+    if(!layout.trade.vtable) return 0;
+    std::array<std::uint32_t,2> list{};
+    std::array<std::uint32_t,256> windows{};
+    if(!read(memory,layout.windows,list) || list[1]>windows.size() ||
+       (list[1] && !memory.read(list[0],std::as_writable_bytes(std::span(windows).first(list[1]))))) return 0;
+    for(const auto window:std::span(windows).first(list[1])) {
+        std::uint32_t vtable=0,id=0;
+        if(window>=0x10000 && window<=UINT32_MAX-0x10b0 && read(memory,window,vtable) &&
+           vtable==layout.trade.vtable && read(memory,window+0x30,id) && id==0x3bd) return window;
+    }
+    return 0;
+}
+TradeSnapshot readTrade(const Memory& memory,const ClientLayout& layout) {
+    TradeSnapshot result;
+    auto error=[&] {result.offers.clear();result.status=TradeStatus::Error;return result;};
+    std::uint32_t player=0,flags=0,type=0;
+    if(!layout.trade.vtable || !read(memory,layout.player,player) || player<0x10000 || player>UINT32_MAX-0x324 ||
+       !read(memory,player+4,flags) || (flags&1) || !read(memory,player+0x170,type) || type!=5 ||
+       !read(memory,player+0x320,result.character) || !result.character || result.character==UINT32_MAX ||
+       !read(memory,player+0x16c,result.world) || !result.world) return result;
+    const auto window=tradeWindow(memory,layout);
+    if(!window) {result.status=TradeStatus::Closed;return result;}
+    std::array<std::uint32_t,3> vector{};
+    if(!read(memory,window+0x1098,vector) || vector[1]<vector[0] || vector[2]<vector[1] ||
+       (vector[1]-vector[0])%16 || (vector[2]-vector[0])%16 ||
+       (vector[1]-vector[0])/16>TradeLimit || (vector[0] && vector[0]<0x10000)) return error();
+    using Row=std::array<std::uint32_t,4>;
+    std::vector<Row> rows((vector[1]-vector[0])/16);
+    auto readRows=[&](auto& output) {
+        auto bytes=std::as_writable_bytes(std::span(output));
+        for(std::size_t offset=0;offset<bytes.size();offset+=65536)
+            if(!memory.read(vector[0]+static_cast<std::uint32_t>(offset),bytes.subspan(offset,std::min<std::size_t>(65536,bytes.size()-offset)))) return false;
+        return true;
+    };
+    if(!readRows(rows)) return error();
+    auto nativeText=[](std::string_view bytes,std::string& out) {
+        if(bytes.find('\0')!=std::string_view::npos) return false;
+        std::array<wchar_t,128> wide{};
+        auto n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,bytes.data(),static_cast<int>(bytes.size()),wide.data(),128);
+        if(!n && !bytes.empty()) n=MultiByteToWideChar(1251,0,bytes.data(),static_cast<int>(bytes.size()),wide.data(),128);
+        if(!n && !bytes.empty()) return false;
+        for(int i=0;i<n;++i) if(wide[i]<32 || (wide[i]>=127 && wide[i]<160)) return false;
+        std::array<char,512> utf8{};
+        auto count=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,wide.data(),n,utf8.data(),static_cast<int>(utf8.size()),nullptr,nullptr);
+        out.assign(utf8.data(),count);return count>0 || bytes.empty();
+    };
+    auto string=[&](std::uint32_t pointer,std::string& out) {
+        std::int32_t length=0,again=0;
+        std::array<char,128> bytes{};
+        return pointer>=0x10010 && pointer<UINT32_MAX-128 && read(memory,pointer-12,length) && length>=0 && length<128 &&
+            memory.read(pointer,std::as_writable_bytes(std::span(bytes).first(length+1))) && !bytes[length] &&
+            read(memory,pointer-12,again) && again==length && nativeText({bytes.data(),static_cast<std::size_t>(length)},out);
+    };
+    for(const auto& row:rows) {
+        TradeOffer offer;offer.sellerId=row[1];
+        std::uint32_t price=0,property=0;std::uint16_t quantity=0;
+        ItemMetadata metadata;
+        if(row[0]<0x10000 || row[0]>UINT32_MAX-0xc8 || !offer.sellerId || offer.sellerId==UINT32_MAX ||
+           !read(memory,row[0]+8,offer.item) || !offer.item || !read(memory,row[0]+12,price) || price>INT32_MAX ||
+           !read(memory,row[0]+0x70,quantity) || !quantity || quantity>INT16_MAX ||
+           !readItemProperty(memory,layout,offer.item,property) || property>UINT32_MAX-0x254 ||
+           !readItemMetadata(memory,layout,offer.item,metadata) ||
+           !read(memory,property+0x250,offer.level) || !read(memory,property+0x88,offer.gender) ||
+           !read(memory,property+0x7c,offer.job) || !string(row[2],offer.seller) || offer.seller.empty() ||
+           !string(row[3],offer.shop)) return error();
+        offer.price=price;offer.quantity=quantity;offer.name=metadata.name.data();
+        if(offer.level<=0 || offer.level==INT32_MAX) offer.level=1;
+        if(offer.level>200) return error();
+        if(offer.gender<0 || offer.gender>1) offer.gender=-1;
+        if(offer.job<0 || offer.job>=40) offer.job=-1;
+        std::array<std::uint32_t,2> itemAfter{};std::uint16_t quantityAfter=0;
+        if(!read(memory,row[0]+8,itemAfter) || itemAfter[0]!=offer.item || itemAfter[1]!=price ||
+           !read(memory,row[0]+0x70,quantityAfter) || quantityAfter!=quantity) return error();
+        result.offers.push_back(std::move(offer));
+    }
+    for(std::size_t i=0;i<result.jobs.size();++i) {
+        std::array<char,64> bytes{};
+        if(!read(memory,layout.trade.jobs+static_cast<std::uint32_t>(i)*72,bytes)) return error();
+        const auto end=std::find(bytes.begin(),bytes.end(),'\0');
+        if(end==bytes.end() || !nativeText({bytes.data(),static_cast<std::size_t>(end-bytes.begin())},result.jobs[i])) return error();
+    }
+    std::array<std::uint32_t,3> after{};
+    std::uint32_t playerAfter=0,character=0,world=0;
+    std::vector<Row> rowsAfter(rows.size());
+    if(!read(memory,window+0x1098,after) || after!=vector || !readRows(rowsAfter) || rowsAfter!=rows ||
+       tradeWindow(memory,layout)!=window || !read(memory,layout.player,playerAfter) || playerAfter!=player ||
+       !read(memory,player+0x320,character) || character!=result.character ||
+       !read(memory,player+0x16c,world) || world!=result.world) return error();
+    result.status=TradeStatus::Ready;return result;
+}
 bool readHudLayout(const Memory& memory,const ClientLayout& layout,HudLayout& output) noexcept {
     output={};
     std::array<std::uint32_t,2> windows{};

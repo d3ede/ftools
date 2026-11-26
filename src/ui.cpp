@@ -1618,6 +1618,140 @@ void calculatorPage(const Settings& s,UiState& u) {
     draw->AddLine({eqx-6*S,eqy+2.5f*S},{eqx+6*S,eqy+2.5f*S},color(Mint),1.8f*S);
     ImGui::PopFont();hint(T(s,Text::CalculatorEquals));ImGui::PopStyleVar();
 }
+void tradePage(const Settings& s,UiState& u) {
+    auto& t=u.trade;auto& f=t.filter;
+    bool resetFilters=false;
+    ImGui::BeginDisabled(t.loading || (!u.preview && t.snapshot.status==TradeStatus::Unavailable));
+    if(button("trade-refresh",T(s,Text::TradeRefresh),{0,29*S},true)) t.refresh=true;
+    ImGui::EndDisabled();
+    if(ImGui::GetCurrentWindow()->WorkRect.Max.x-ImGui::GetItemRectMax().x>ImGui::CalcTextSize(T(s,Text::TradeReset)).x+30*S) ImGui::SameLine();
+    if(button("trade-reset",T(s,Text::TradeReset),{0,29*S})) resetFilters=true;
+    if(ImGui::GetCurrentWindow()->WorkRect.Max.x-ImGui::GetItemRectMax().x>ImGui::CalcTextSize(T(s,Text::TradeOriginal)).x+30*S) ImGui::SameLine();
+    ImGui::BeginDisabled(u.preview || t.snapshot.status==TradeStatus::Unavailable);
+    if(button("trade-original",T(s,Text::TradeOriginal),{0,29*S})) t.openNative=true;
+    hint(T(s,Text::TradeOriginalHint));
+    ImGui::EndDisabled();
+    ImGui::SetNextItemWidth(-1);
+    t.dirty|=ImGui::InputTextWithHint("###trade-name",T(s,Text::TradeName),f.name.data(),f.name.size());
+    hint(T(s,Text::TradeNameHint));
+    if(ImGui::CollapsingHeader((std::string(T(s,Text::TradeFilters))+"###trade-filters").c_str())) {
+        const int columns=ImGui::GetContentRegionAvail().x<370*S ? 1:3;
+        if(ImGui::BeginTable("trade-filter-grid",columns,ImGuiTableFlags_SizingStretchSame)) {
+            auto field=[&](Text label) {ImGui::TableNextColumn();ImGui::TextUnformatted(T(s,label));ImGui::SetNextItemWidth(-1);};
+            field(Text::TradeSeller);t.dirty|=ImGui::InputText("###trade-seller",f.seller.data(),f.seller.size());
+            field(Text::TradeShop);t.dirty|=ImGui::InputText("###trade-shop",f.shop.data(),f.shop.size());
+            field(Text::TradeMinQuantity);t.dirty|=ImGui::InputInt("###trade-quantity",&f.minQuantity,0);
+            field(Text::TradeMinLevel);t.dirty|=ImGui::InputInt("###trade-min-level",&f.minLevel,0);
+            field(Text::TradeMaxLevel);t.dirty|=ImGui::InputInt("###trade-max-level",&f.maxLevel,0);
+            field(Text::TradeGender);
+            const Text genders[]={Text::TradeAny,Text::TradeMale,Text::TradeFemale};
+            if(ImGui::BeginCombo("###trade-gender",T(s,genders[f.gender+1]))) {
+                for(int i=-1;i<2;++i) if(ImGui::Selectable(T(s,genders[i+1]),f.gender==i)) {f.gender=i;t.dirty=true;}
+                ImGui::EndCombo();
+            }
+            field(Text::TradeMinPrice);t.dirty|=ImGui::InputScalar("###trade-min-price",ImGuiDataType_U64,&f.minPrice);
+            field(Text::TradeMaxPrice);t.dirty|=ImGui::InputScalar("###trade-max-price",ImGuiDataType_U64,&f.maxPrice);
+            field(Text::TradeClass);
+            const auto job=f.job>=0 ? t.snapshot.jobs[f.job].c_str():T(s,Text::TradeAny);
+            if(ImGui::BeginCombo("###trade-job",job)) {
+                if(ImGui::Selectable(T(s,Text::TradeAny),f.job==-1)) {f.job=-1;t.dirty=true;}
+                for(int i=0;i<40;++i) if(!t.snapshot.jobs[i].empty()) {
+                    ImGui::PushID(i);
+                    if(ImGui::Selectable(t.snapshot.jobs[i].c_str(),f.job==i)) {f.job=i;t.dirty=true;}
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::EndTable();
+        }
+        f.minLevel=std::clamp(f.minLevel,1,200);f.maxLevel=std::clamp(f.maxLevel,1,200);
+        f.minQuantity=std::clamp(f.minQuantity,1,32767);
+        t.dirty|=ImGui::Checkbox((std::string(T(s,Text::TradePriceMode))+"###trade-price-mode").c_str(),&f.totalPrice);
+    }
+    t.dirty|=ImGui::Checkbox((std::string(T(s,Text::TradeFavorites))+"###trade-favorites").c_str(),&f.favoritesOnly);
+    hint(T(s,Text::TradeSessionHint));
+    // InputText commits its deactivated edit buffer during this frame. Apply a
+    // reset after every filter field so that commit cannot restore the old text.
+    if(resetFilters) {f={};t.dirty=true;}
+    if(t.loading) ImGui::TextWrapped("%s",T(s,Text::TradeLoading));
+    else if(t.actionError) ImGui::TextWrapped("%s",T(s,Text::TradeActionError));
+    else if(t.requestedAt>0 && t.updatedAt<t.requestedAt) ImGui::TextWrapped("%s",T(s,Text::TradeTimeout));
+    if(t.snapshot.status!=TradeStatus::Ready) {
+        const auto message=t.snapshot.status==TradeStatus::Closed ? Text::TradeClosed:
+            t.snapshot.status==TradeStatus::Error ? Text::TradeReadError:Text::TradeUnavailable;
+        ImGui::TextWrapped("%s",T(s,message));return;
+    }
+    t.rebuild();
+    ImGui::Text(T(s,Text::TradeCount),t.visible.size(),t.snapshot.offers.size());
+    hint(T(s,Text::TradeSortHint));
+    if(t.updatedAt>=0) ImGui::TextDisabled(T(s,Text::TradeAge),std::max(0.,ImGui::GetTime()-t.updatedAt));
+    const bool pending=t.loading || (t.requestedAt>0 && t.updatedAt<t.requestedAt);
+    ImGui::BeginDisabled(!t.hasSelection || pending || u.preview);
+    if(button("trade-whisper",T(s,Text::TradeWhisper),{0,27*S})) t.whisper=true;
+    ImGui::EndDisabled();
+    if(ImGui::GetCurrentWindow()->WorkRect.Max.x-ImGui::GetItemRectMax().x>ImGui::CalcTextSize(T(s,Text::TradeCopy)).x+30*S) ImGui::SameLine();
+    ImGui::BeginDisabled(!t.hasSelection);
+    if(button("trade-copy",T(s,Text::TradeCopy),{0,27*S})) {
+        const auto& o=t.selected;
+        const auto value=o.name+" | "+o.seller+" | "+o.shop+" | "+T(s,Text::Quantity)+": "+std::to_string(o.quantity)+
+            " | "+T(s,Text::TradeUnitPrice)+": "+grouped(o.price)+" | "+T(s,Text::TradeTotalPrice)+": "+grouped(o.total());
+        ImGui::SetClipboardText(value.c_str());
+    }
+    ImGui::EndDisabled();
+    if(pending && !t.snapshot.offers.empty()) ImGui::TextWrapped("%s",T(s,Text::TradePendingHint));
+    if(t.visible.empty()) {ImGui::TextWrapped("%s",T(s,Text::TradeEmpty));return;}
+    constexpr Text headers[]={Text::TradeFavorite,Text::Item,Text::TradeUnitPrice,Text::Quantity,
+        Text::TradeLevel,Text::TradeSeller,Text::TradeShop,Text::TradeTotalPrice};
+    constexpr float widths[]={48,200,135,85,75,130,185,140};
+    constexpr int columnIds[]={0,1,6,3,2,4,5,7};
+    const auto flags=ImGuiTableFlags_Sortable|ImGuiTableFlags_SortMulti|ImGuiTableFlags_Resizable|
+        ImGuiTableFlags_Reorderable|ImGuiTableFlags_Hideable|ImGuiTableFlags_RowBg|ImGuiTableFlags_ScrollX|
+        ImGuiTableFlags_ScrollY|ImGuiTableFlags_BordersInnerH|ImGuiTableFlags_SizingFixedFit;
+    if(ImGui::BeginTable("trade-results",8,flags,{0,std::max(140*S,ImGui::GetContentRegionAvail().y)})) {
+        ImGui::TableSetupScrollFreeze(ImGui::GetContentRegionAvail().x>520*S ? 2:0,1);
+        for(int i=0;i<8;++i) ImGui::TableSetupColumn((std::string(T(s,headers[i]))+"###trade-col-"+std::to_string(i)).c_str(),
+            i==2 ? ImGuiTableColumnFlags_DefaultSort:ImGuiTableColumnFlags_None,widths[i]*S,static_cast<ImGuiID>(columnIds[i]));
+        ImGui::TableHeadersRow();
+        if(auto* specs=ImGui::TableGetSortSpecs();specs && specs->SpecsDirty) {
+            t.sorting.clear();
+            for(int i=0;i<specs->SpecsCount;++i) t.sorting.push_back({static_cast<TradeColumn>(specs->Specs[i].ColumnUserID),specs->Specs[i].SortDirection==ImGuiSortDirection_Descending});
+            specs->SpecsDirty=false;t.dirty=true;t.rebuild();
+        }
+        ImGuiListClipper clipper;clipper.Begin(static_cast<int>(t.visible.size()),36*S);
+        while(clipper.Step()) for(int row=clipper.DisplayStart;row<clipper.DisplayEnd;++row) {
+            const auto index=t.visible[row];const auto& o=t.snapshot.offers[index];
+            ImGui::PushID(static_cast<int>(index));
+            ImGui::TableNextRow(ImGuiTableRowFlags_None,36*S);
+            if(ImGui::TableSetColumnIndex(0)) {
+                const bool favorite=t.favorite(o);const auto p=ImGui::GetCursorScreenPos();
+                if(ImGui::InvisibleButton("trade-favorite",{25*S,27*S})) t.toggleFavorite(o);
+                hint(T(s,Text::TradeFavorite));
+                ImVec2 points[10];
+                for(int i=0;i<10;++i) {const float a=i*3.14159265f/5-3.14159265f/2,r=(i%2 ? 4.f:9.f)*S;
+                    points[i]={p.x+12*S+std::cos(a)*r,p.y+13*S+std::sin(a)*r};}
+                ImGui::GetWindowDrawList()->AddPolyline(points,10,color(favorite ? Mint:Muted),ImDrawFlags_Closed,1.3f*S);
+            }
+            if(ImGui::TableSetColumnIndex(1)) {
+                const auto visual=itemVisual(u,o.item,{});
+                itemIcon(ImGui::GetWindowDrawList(),ImGui::GetCursorScreenPos(),27*S,visual.icon);
+                ImGui::Dummy({30*S,27*S});ImGui::SameLine();
+                if(ImGui::Selectable((o.name+"###trade-select").c_str(),t.hasSelection && t.selected==o,ImGuiSelectableFlags_AllowDoubleClick,{0,27*S})) {
+                    t.selected=o;t.hasSelection=true;
+                    if(ImGui::IsMouseDoubleClicked(0) && !pending && !u.preview) t.whisper=true;
+                }
+                hint(o.name.c_str());
+            }
+            if(ImGui::TableSetColumnIndex(4)) ImGui::Text("%d",o.level);
+            if(ImGui::TableSetColumnIndex(3)) ImGui::Text("%d",o.quantity);
+            if(ImGui::TableSetColumnIndex(5)) {ImGui::TextUnformatted(o.seller.c_str());hint(o.seller.c_str());}
+            if(ImGui::TableSetColumnIndex(6)) {ImGui::TextUnformatted(o.shop.c_str());hint(o.shop.c_str());}
+            if(ImGui::TableSetColumnIndex(2)) ImGui::TextUnformatted(grouped(o.price).c_str());
+            if(ImGui::TableSetColumnIndex(7)) ImGui::TextUnformatted(grouped(o.total()).c_str());
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+}
 void icon(ImDrawList* d, ImVec2 p, int index, ImU32 ink) {
     const float x=p.x,y=p.y;
     if(index==0) {
@@ -1631,6 +1765,9 @@ void icon(ImDrawList* d, ImVec2 p, int index, ImU32 ink) {
         d->AddLine({x+3*S,y+8*S},{x+8*S,y+3*S},ink,1.5f*S);
         d->AddLine({x+8*S,y+3*S},{x+13*S,y+8*S},ink,1.5f*S);
         d->AddLine({x+8*S,y+3*S},{x+8*S,y+14*S},ink,1.5f*S);
+    } else if(index==12) {
+        d->AddCircle({x+7*S,y+7*S},6.5f*S,ink,24,1.6f*S);
+        d->AddLine({x+12*S,y+12*S},{x+19*S,y+19*S},ink,1.8f*S);
     } else if(index==3) {
         d->AddRect({x,y},{x+17*S,y+13*S},ink,2*S,0,1.5f*S);
         d->AddRect({x+7*S,y+6*S},{x+21*S,y+18*S},ink,2*S,0,1.5f*S);
@@ -1808,7 +1945,7 @@ void drawUi(Settings& s, UiState& u, float dt) {
             text(d,{p.x+17*S,p.y+20*S},"FTools",23,Mint);
         }
         struct MenuLink { int page; Text label; };
-        constexpr MenuLink links[]={{0,Text::FarmShort},{9,Text::Touches},{11,Text::Awakenings},{8,Text::Leash},
+        constexpr MenuLink links[]={{0,Text::FarmShort},{12,Text::TradeNav},{9,Text::Touches},{11,Text::Awakenings},{8,Text::Leash},
             {3,Text::Overlays},{7,Text::Calculator},{4,Text::Settings}};
         constexpr auto pageCount=static_cast<int>(std::size(links));
         if(std::ranges::none_of(links,[&](MenuLink link) { return link.page==u.page; })) u.page=0;
@@ -1830,10 +1967,15 @@ void drawUi(Settings& s, UiState& u, float dt) {
             if(glow>.01f) d->AddRectFilled(q,{q.x+nav-16*S,q.y+navHeight},color(Mint,glow*.04f));
             if(selected) d->AddRectFilled({p.x,q.y+7*S},{p.x+2*S,q.y+23*S},color(Mint));
             if(narrow) icon(d,{q.x+6*S,q.y+6*S},i,color(selected ? Mint : Muted));
-            else text(d,{q.x+10*S,q.y+5*S},T(s,label),16,selected ? Mint : Muted);
+            else if(i==12) {
+                icon(d,{q.x+4*S,q.y+6*S},i,color(selected ? Mint : Muted));
+                const float room=nav-43*S;
+                const float font=std::min(14*S,room/std::max(1.f,ImGui::CalcTextSize(T(s,label)).x)*ImGui::GetFontSize());
+                d->AddText(ImGui::GetFont(),font,{q.x+29*S,q.y+(navHeight-font)*.5f},color(selected ? Mint:Muted),T(s,label));
+            } else text(d,{q.x+10*S,q.y+5*S},T(s,label),16,selected ? Mint : Muted);
             if(narrow) hint(T(s,label));
             if(clicked) u.page=i;
-            if(u.page==i) pageTitle=label;
+            if(u.page==i) pageTitle=i==12 ? Text::TradeSearch:label;
             ImGui::PopID();
         }
         const char* versionLabel=T(s,Text::VersionLabel);
@@ -1904,6 +2046,7 @@ void drawUi(Settings& s, UiState& u, float dt) {
         case 8: leashPage(s,u); break;
         case 9: touchPage(s,u); break;
         case 11: awakeningPage(s,u); break;
+        case 12: tradePage(s,u); break;
         }
         ImGui::EndChild();
         ImGui::PopID();

@@ -54,6 +54,14 @@ Handler originalStat = nullptr;
 Handler originalQuantity=nullptr,originalExperience=nullptr,originalItemUpdate=nullptr;
 Handler originalRandomOption=nullptr,originalShopClose=nullptr;
 Deserialize originalDeserialize = nullptr;
+Deserialize originalTrade=nullptr;
+std::atomic<std::uint64_t> tradeRevision{0};
+void __fastcall tradeHook(void* self,void*,void* archive) {
+    originalTrade(self,archive);
+    const auto error=GetLastError();
+    if(enabled.load(std::memory_order_acquire)) tradeRevision.fetch_add(1,std::memory_order_release);
+    SetLastError(error);
+}
 using Notification = void (__thiscall*)(void*,const char*,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t);
 using FloatingText = void (__stdcall*)(const char*,std::uint32_t,std::uint32_t);
 using CenterText = void (__stdcall*)(const char*,std::uint32_t,std::uint32_t,std::uint32_t);
@@ -61,7 +69,7 @@ Notification originalNotification=nullptr;
 CenterText originalCenterText=nullptr;
 FloatingText originalFloatingText=nullptr;
 constexpr std::size_t RequiredTargets=ClientHandlerCount+3;
-std::array<void*,RequiredTargets+2> targets{};
+std::array<void*,RequiredTargets+3> targets{};
 struct ScopedFlag {
     bool& flag; bool previous;
     ScopedFlag(bool& target,bool value) : flag(target),previous(target) {flag=value;}
@@ -383,8 +391,9 @@ bool cleanup() noexcept {
     return ok;
 }
 }
+std::uint64_t tradeGeneration() noexcept {return tradeRevision.load(std::memory_order_acquire);}
 bool startEventTap(const ClientLayout& layout, const std::filesystem::path& touchDirectory) {
-    const auto targetCount=RequiredTargets+(layout.randomOptionUpdate!=0)+(layout.shops.closeHandler!=0);
+    const auto targetCount=RequiredTargets+(layout.randomOptionUpdate!=0)+(layout.shops.closeHandler!=0)+(layout.trade.receive!=0);
     if(enabled.load() || parked || (initialized && (clientLayout != layout || created != targetCount))) return false;
     if(layout.randomOptionUpdate) {
         const TouchLock lock;
@@ -402,11 +411,11 @@ bool startEventTap(const ClientLayout& layout, const std::filesystem::path& touc
         targets[ClientHandlerCount]=reinterpret_cast<void*>(clientLayout.notification);
         targets[ClientHandlerCount+1]=reinterpret_cast<void*>(clientLayout.centerText);
         targets[ClientHandlerCount+2]=reinterpret_cast<void*>(clientLayout.floatingText);
-        std::array<void*,RequiredTargets+2> detours{reinterpret_cast<void*>(&hitHook), reinterpret_cast<void*>(&deathHook),
+        std::array<void*,RequiredTargets+3> detours{reinterpret_cast<void*>(&hitHook), reinterpret_cast<void*>(&deathHook),
             reinterpret_cast<void*>(&receiptHook), reinterpret_cast<void*>(&deserializeHook), reinterpret_cast<void*>(&statHook),
             reinterpret_cast<void*>(&quantityHook),reinterpret_cast<void*>(&experienceHook),reinterpret_cast<void*>(&itemUpdateHook),
             reinterpret_cast<void*>(&notificationHook),reinterpret_cast<void*>(&centerTextHook),reinterpret_cast<void*>(&floatingTextHook)};
-        std::array<void**,RequiredTargets+2> originals{reinterpret_cast<void**>(&originalHit), reinterpret_cast<void**>(&originalDeath),
+        std::array<void**,RequiredTargets+3> originals{reinterpret_cast<void**>(&originalHit), reinterpret_cast<void**>(&originalDeath),
             reinterpret_cast<void**>(&originalReceipt), reinterpret_cast<void**>(&originalDeserialize), reinterpret_cast<void**>(&originalStat),
             reinterpret_cast<void**>(&originalQuantity),reinterpret_cast<void**>(&originalExperience),reinterpret_cast<void**>(&originalItemUpdate),
             reinterpret_cast<void**>(&originalNotification),reinterpret_cast<void**>(&originalCenterText),reinterpret_cast<void**>(&originalFloatingText)};
@@ -419,7 +428,12 @@ bool startEventTap(const ClientLayout& layout, const std::filesystem::path& touc
         if(layout.shops.closeHandler) {
             targets[optionalTarget]=reinterpret_cast<void*>(layout.shops.closeHandler);
             detours[optionalTarget]=reinterpret_cast<void*>(&shopCloseHook);
-            originals[optionalTarget]=reinterpret_cast<void**>(&originalShopClose);
+            originals[optionalTarget++]=reinterpret_cast<void**>(&originalShopClose);
+        }
+        if(layout.trade.receive) {
+            targets[optionalTarget]=reinterpret_cast<void*>(layout.trade.receive);
+            detours[optionalTarget]=reinterpret_cast<void*>(&tradeHook);
+            originals[optionalTarget]=reinterpret_cast<void**>(&originalTrade);
         }
         for(std::size_t i = 0; i < targetCount; ++i) {
             if(MH_CreateHook(targets[i], detours[i], originals[i]) != MH_OK) { cleanup(); return false; }

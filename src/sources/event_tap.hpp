@@ -5,6 +5,7 @@ namespace ftools::source {
 bool startEventTap(const ClientLayout& layout, const std::filesystem::path& touchDirectory);
 void stopEventTap() noexcept;
 void setLootNotificationsHidden(bool hidden) noexcept;
+std::uint64_t tradeGeneration() noexcept;
 bool readEventTouches(TouchStatistics& output, bool& storageError) noexcept;
 bool readEventAwakenings(AwakeningStatistics& output, bool& storageError) noexcept;
 void setShopClosureCapture(bool active) noexcept;

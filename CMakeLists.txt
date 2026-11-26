@@ -49,6 +49,13 @@ add_custom_command(TARGET FTools POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/OFL.txt" "$<TARGET_FILE_DIR:FTools>/licenses/Manrope-OFL.txt")
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(FTools-trade-tests tests/trade_test.cpp src/sources/source_core.cpp)
+    target_include_directories(FTools-trade-tests PRIVATE src)
+    add_test(NAME trade COMMAND FTools-trade-tests)
+    add_executable(FTools-trade-ui-tests tests/trade_ui_test.cpp src/ui.cpp
+        "${IMGUI}/imgui.cpp" "${IMGUI}/imgui_draw.cpp" "${IMGUI}/imgui_tables.cpp" "${IMGUI}/imgui_widgets.cpp")
+    target_include_directories(FTools-trade-ui-tests PRIVATE include src "${IMGUI}")
+    add_test(NAME trade-ui COMMAND FTools-trade-ui-tests)
     add_executable(FTools-world-boundary-tests tests/world_boundary_test.cpp src/world_boundary.cpp)
     target_compile_definitions(FTools-world-boundary-tests PRIVATE FTOOLS_BUILD_DLL)
     target_include_directories(FTools-world-boundary-tests PRIVATE src include "${MINHOOK}/include")

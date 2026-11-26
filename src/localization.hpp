@@ -46,7 +46,8 @@ enum class Text {
     MarkViewedShops, MarkViewedShopsHint, ResetViewedShopsHint, ShopResetInterval, ShopResetIntervalHint,
     HistoryExperience, HistoryExperiencePercent, HistoryPenya, HistoryPenyaSpent,
     Awakenings, NoAwakenings, AwakeningsUnavailable, AwakeningStorageError, AwakeningShareHint,
-    AwakeningDefense, AwakeningAttack, AwakeningMaxHealth, AwakeningMaxFocus, Count
+    AwakeningDefense, AwakeningAttack, AwakeningMaxHealth, AwakeningMaxFocus,
+    TradeNav, TradeSearch, TradeName, TradeSeller, TradeShop, TradeLevel, TradeGender, TradeClass, TradeAny, TradeMale, TradeFemale, TradeMinLevel, TradeMaxLevel, TradeMinPrice, TradeMaxPrice, TradeMinQuantity, TradeFilters, TradeRefresh, TradeReset, TradeWhisper, TradeOriginal, TradeCopy, TradeFavorites, TradeFavorite, TradeUnitPrice, TradeTotalPrice, TradePriceMode, TradeEmpty, TradeUnavailable, TradeClosed, TradeReadError, TradeActionError, TradeLoading, TradeTimeout, TradeCount, TradeAge, TradeSortHint, TradeOriginalHint, TradeSessionHint, TradeNameHint, TradePendingHint, Count
 };
 struct Translation { const char* en; const char* ru; };
 inline constexpr auto Catalog = std::to_array<Translation>({
@@ -292,7 +293,48 @@ inline constexpr auto Catalog = std::to_array<Translation>({
     {"Awakening tracking unavailable", "Подсчёт пробуждений недоступен"},
     {"Could not load or save awakening totals", "Не удалось загрузить или сохранить статистику пробуждений"},
     {"Share of all rolled awakening properties", "Доля от всех выпавших свойств пробуждения"},
-    {"Defense", "Защита"}, {"Attack", "Атака"}, {"Max HP", "Запас ОЗ"}, {"Max FP", "Запас ОЭ"}
+    {"Defense", "Защита"}, {"Attack", "Атака"}, {"Max HP", "Запас ОЗ"}, {"Max FP", "Запас ОЭ"} ,
+    {"Market", "Торговля"},
+    {"Trade search", "Торговый поиск"},
+    {"Item name", "Название предмета"},
+    {"Seller", "Продавец"},
+    {"Shop name", "Название лавки"},
+    {"Level", "Уровень"},
+    {"Gender", "Пол"},
+    {"Class", "Класс"},
+    {"Any", "Все"},
+    {"Male", "Мужской"},
+    {"Female", "Женский"},
+    {"Level from", "Уровень от"},
+    {"Level to", "Уровень до"},
+    {"Price from", "Цена от"},
+    {"Price to (0 = any)", "Цена до (0 = любая)"},
+    {"Quantity from", "Количество от"},
+    {"More filters", "Дополнительные фильтры"},
+    {"Refresh", "Обновить"},
+    {"Reset filters", "Сбросить фильтры"},
+    {"Message seller", "Написать продавцу"},
+    {"Game search", "Поиск игры"},
+    {"Copy offer", "Копировать предложение"},
+    {"Favorites only", "Только избранное"},
+    {"Fav.", "Избр."},
+    {"Price / item", "Цена / шт."},
+    {"Stack price", "Цена за всё"},
+    {"Filter by stack price", "Фильтр по цене за всё"},
+    {"No matching offers", "Подходящих предложений нет"},
+    {"Trade search is unavailable for this source.", "Торговый поиск недоступен для этого источника."},
+    {"Press Refresh to request the game trade list.", "Нажмите «Обновить», чтобы запросить список товаров игры."},
+    {"Could not read the trade list. Refresh and try again.", "Не удалось прочитать торговый список. Обновите и повторите попытку."},
+    {"The action failed. Refresh the list and select an offer again.", "Действие не выполнено. Обновите список и выберите предложение заново."},
+    {"Waiting for the game trade list…", "Ждём торговый список от игры…"},
+    {"The game has not confirmed a new list. Try Refresh again.", "Игра не подтвердила новый список. Повторите обновление."},
+    {"Offers: %zu / %zu", "Предложений: %zu / %zu"},
+    {"Last game response: %.0f s ago", "Последний ответ игры: %.0f с назад"},
+    {"Click a column to sort; Shift-click adds another column. Prices are exact penya amounts.", "Нажмите заголовок для сортировки; Shift + щелчок добавит столбец. Цены указаны точно в пенни."},
+    {"Open the original search for full game item tooltips and native item actions. It shares the same server list; its filters do not restrict FTools.", "Открыть штатный поиск с полными игровыми подсказками и действиями над предметами. Список сервера общий; фильтры игры не ограничивают FTools."},
+    {"Filters, sorting and favorites stay while navigating in this run. Favorites clear when the character or world changes.", "Фильтры, сортировка и избранное сохраняются при переходах в этом запуске. Избранное очищается при смене персонажа или мира."},
+    {"Search by words, in any order. English and Russian names ignore letter case.", "Поиск по словам в любом порядке, без учёта регистра английских и русских букв."},
+    {"These offers are from the previous game response. Wait for confirmation before using seller actions.", "Это предложения из предыдущего ответа игры. Дождитесь подтверждения обновления, чтобы обратиться к продавцу."}
 });
 static_assert(Catalog.size() == static_cast<size_t>(Text::Count));
 inline const char* tr(Language language, Text text) {

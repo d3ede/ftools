@@ -1,5 +1,6 @@
 #pragma once
 #include "../shop_visits.hpp"
+#include "../trade.hpp"
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -86,6 +87,9 @@ public:
     void hideLootNotifications(bool hidden) noexcept;
     OnlineGift onlineGift() const noexcept;
     bool shopTrackingAvailable() const noexcept;
+    TradeSnapshot tradeSnapshot() const;
+    bool openTrade(bool refresh);
+    bool whisperTrade(const TradeOffer&);
     ShopBrowse shopBrowse() const noexcept;
     void captureShopClosures(bool active) noexcept;
     void applyShopClosures(ShopVisits&) noexcept;

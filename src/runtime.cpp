@@ -640,6 +640,51 @@ public:
         }
         shopVisits.update(now,settings.viewedShopResetMinutes,reset,shopBrowse);
     }
+    void updateTrade() {
+        auto& t=ui.trade;
+        const bool active=ui.menu && ui.page==12;
+        if(ui.preview) {
+            if(active && t.snapshot.status!=TradeStatus::Ready) {
+                TradeSnapshot sample;sample.status=TradeStatus::Ready;sample.character=1;sample.world=1;sample.generation=1;
+                sample.jobs[0]="Vagrant";sample.jobs[1]="Mercenary";sample.jobs[2]="Acrobat";sample.jobs[3]="Assist";sample.jobs[4]="Magician";
+                const char* names[]={"Свиток воскрешения","Аркан вулкана (7%)","Билет в Азрию (7 дней)","Свиток ОПТ","Погребальный ларец","Resurrection Scroll"};
+                const std::uint32_t ids[]={22000,22001,22002,22003,22004,22005};
+                for(int i=0;i<48;++i) sample.offers.push_back({ids[i%6],static_cast<std::uint32_t>(100+i%5),names[i%6],
+                    i%2 ? "Фехто":"Merchant",i%2 ? "предлы в чат":"Scrolls & tickets",static_cast<std::uint64_t>(4000000+(i%11)*3000000),
+                    1+i%37,1+i%4,i%3-1,i%5});
+                t.replace(std::move(sample));t.updatedAt=ImGui::GetTime();
+            }
+            if(t.refresh) {t.refresh=false;t.updatedAt=ImGui::GetTime();t.actionError=false;}
+            t.openNative=t.whisper=false;t.wasOpen=active;return;
+        }
+        if(!live || !ui.sourceAvailable) {
+            t.replace({});t.loading=t.wasOpen=t.refresh=t.openNative=t.whisper=false;t.updatedAt=-1;t.requestedAt=0;return;
+        }
+        if(!active) {t.wasOpen=false;return;}
+        const double time=ImGui::GetTime();
+        if(!t.wasOpen) t.refresh=true;
+        t.wasOpen=true;
+        if(time>=t.nextPoll || t.refresh || t.openNative || t.whisper) {
+            try {
+                t.observe(live->tradeSnapshot(),time);
+            } catch(...) {TradeSnapshot failed;failed.status=TradeStatus::Error;t.replace(std::move(failed));}
+            t.nextPoll=time+.75;
+        }
+        if(t.loading && time-t.requestedAt>=10) t.loading=false;
+        if(std::exchange(t.refresh,false) && !t.loading && (t.requestedAt<=0 || time-t.requestedAt>=2)) {
+            t.actionError=false;t.requestedGeneration=t.snapshot.generation;
+            if(live->openTrade(true)) {t.loading=true;t.requestedAt=time;}
+            else t.actionError=true;
+        }
+        if(std::exchange(t.openNative,false)) {
+            t.actionError=!live->openTrade(false);
+            if(!t.actionError) ui.menu=false;
+        }
+        if(std::exchange(t.whisper,false)) {
+            t.actionError=t.loading || !t.hasSelection || !live->whisperTrade(t.selected);
+            if(!t.actionError) ui.menu=false;
+        }
+    }
     void render() {
         if(live) pollLive();
         if(lost || !window || !IsWindow(window)) return;
@@ -666,6 +711,7 @@ public:
         icons.beginFrame();
         updateGiftNotification(ImGui::GetIO().DisplaySize);
         drawUi(settings,ui,dt);
+        updateTrade();
         updateShopVisits();
         if(ui.checkUpdates) { ui.checkUpdates=false; updater.check(); }
         if(ui.installUpdate || ui.rollbackUpdate) {

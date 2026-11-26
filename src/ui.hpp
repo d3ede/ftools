@@ -10,6 +10,7 @@
 #include "leash_world.hpp"
 #include "terrain.hpp"
 #include "touch_statistics.hpp"
+#include "trade.hpp"
 #include <ftools/api.h>
 #include <array>
 #include <functional>
@@ -33,6 +34,7 @@ struct UiState {
     SourceState sourceState=SourceState::None;
     int page = 0;
     Calculator calculator;
+    TradeState trade;
     LeashFrame leash;
     LeashProjection leashProjection;
     GroundContour leashGround;

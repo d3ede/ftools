@@ -43,6 +43,14 @@ Copy-Item -LiteralPath "$minhook/LICENSE.txt" -Destination "$OutputDirectory/lic
 Copy-Item -LiteralPath assets/fonts/OFL.txt -Destination "$OutputDirectory/licenses/Manrope-OFL.txt" -Force
 Copy-Item -LiteralPath LICENSE,INSTALL.txt -Destination $OutputDirectory -Force
 if($Tests) {
+    & $Compiler @options '-UNDEBUG' 'tests/trade_test.cpp' 'src/sources/source_core.cpp' '-o' 'build/FTools-trade-tests.exe'
+    if($LASTEXITCODE){throw 'Trade test build failed'}
+    & './build/FTools-trade-tests.exe'
+    if($LASTEXITCODE){throw 'Trade tests failed'}
+    & $Compiler @options '-UNDEBUG' 'tests/trade_ui_test.cpp' 'src/ui.cpp' "$imgui/imgui.cpp" "$imgui/imgui_draw.cpp" "$imgui/imgui_tables.cpp" "$imgui/imgui_widgets.cpp" '-o' 'build/FTools-trade-ui-tests.exe'
+    if($LASTEXITCODE){throw 'Trade UI test build failed'}
+    & './build/FTools-trade-ui-tests.exe'
+    if($LASTEXITCODE){throw 'Trade UI tests failed'}
     & $Compiler @options '-DFTOOLS_BUILD_DLL' '-UNDEBUG' 'tests/world_boundary_test.cpp' @source @hooks 'src/world_boundary.cpp' '-ld3d9' '-lcomctl32' '-lgdiplus' '-o' 'build/FTools-world-boundary-tests.exe'
     if($LASTEXITCODE){throw 'World boundary test build failed'}
     & './build/FTools-world-boundary-tests.exe' 'build/world-boundary-captures'

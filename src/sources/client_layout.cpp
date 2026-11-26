@@ -234,6 +234,27 @@ bool discoverClientLayout(const Memory& memory, std::uint32_t base, ClientLayout
                 result.shops.closeHandler=close;
         }
     }
+    const auto tradeCtor=image.find(signatures::tradeConstructor);
+    const auto tradeResponse=image.find(signatures::tradeResponse);
+    const auto tradeNotify=image.find(signatures::tradeNotify);
+    const auto jobList=image.find("83 FE 05 74 20 83 FE 0E 74 1B 83 FE 0F 74 16 8B 8F 90 10 00 00 8D 04 F6 8D 04 C5 ?? ?? ?? ?? 50 E8 ?? ?? ?? ??");
+    if(tradeCtor && tradeResponse && tradeNotify && jobList) {
+        const auto vtable=image.value(tradeCtor+17),manager=image.value(tradeResponse+12);
+        const auto open=image.call(tradeResponse+16),receive=image.call(tradeResponse+30);
+        const auto findWhisper=image.call(tradeNotify+0xeb),createWhisper=image.call(tradeNotify+0x117);
+        const auto jobs=image.value(jobList+27);
+        const auto init=image.value(vtable+0x30);
+        if(image.region(vtable,0xd4,IMAGE_SCN_MEM_READ,IMAGE_SCN_MEM_WRITE|IMAGE_SCN_MEM_EXECUTE) &&
+           image.value(vtable+0xa4)==tradeNotify && image.data(manager,0x700) && image.data(jobs,40*72) &&
+           image.value(tradeNotify+0xe4)==manager && image.value(tradeNotify+0x110)==manager &&
+           image.code(open,"53 8B DC 83 EC 08 83 E4 F8 83 C4 04 55") &&
+           image.code(receive,"55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC C0 00 00 00") &&
+           image.code(receive+0x2e,"8B C1 89 85 68 FF FF FF 8B 75 08 E8 ?? ?? ?? ??") &&
+           image.code(init+0x16,"68 55 02 10 88 B9 ?? ?? ?? ?? E8 ?? ?? ?? ??") &&
+           image.code(findWhisper,"55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 08") &&
+           image.code(createWhisper,"53 8B DC 83 EC 08 83 E4 F8"))
+            result.trade={vtable,manager,open,tradeNotify,findWhisper,createWhisper,jobs,receive};
+    }
     output=result;
     return true;
 }

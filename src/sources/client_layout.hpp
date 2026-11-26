@@ -23,6 +23,10 @@ struct ClientLayout {
         std::uint32_t fontHandler=0,closeHandler=0;
         bool operator==(const Shops&) const = default;
     } shops{};
+    struct Trade {
+        std::uint32_t vtable=0,manager=0,open=0,notify=0,findWhisper=0,createWhisper=0,jobs=0,receive=0;
+        bool operator==(const Trade&) const = default;
+    } trade{};
     bool operator==(const ClientLayout&) const = default;
 };
 // Discovery reads bounded PE sections once per connection, never per frame/hit.

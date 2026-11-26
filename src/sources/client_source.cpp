@@ -27,6 +27,9 @@ struct Reader::Impl final : Memory {
     double leashScan=-1;
     double leashSourceMissing=-1;
     bool leashEnabled=false;
+    mutable TradeSnapshot tradeCache;
+    mutable std::uint32_t tradeCacheWindow=0;
+    mutable bool tradeCached=false;
     bool read(std::uint32_t address, std::span<std::byte> output) const noexcept override {
         if(!process.value || output.empty() || output.size() > 65536 || address < 0x10000 ||
            std::uint64_t(address) + output.size() > 0x100000000ull) return false;
@@ -46,6 +49,67 @@ OnlineGift Reader::onlineGift() const noexcept {
 }
 bool Reader::shopTrackingAvailable() const noexcept {
     return impl_ && impl_->tapping && impl_->layout.shops.boards;
+}
+TradeSnapshot Reader::tradeSnapshot() const {
+    if(!impl_ || !impl_->tapping) return {};
+    const auto before=tradeGeneration();
+    auto& state=*impl_;
+    auto read=[&]<class T>(std::uint32_t address,T& value){return state.read(address,std::as_writable_bytes(std::span(&value,1)));};
+    std::uint32_t player=0,character=0,world=0,flags=0,type=0;
+    const auto window=tradeWindow(state,state.layout);
+    if(state.tradeCached && state.tradeCache.generation==before && state.tradeCacheWindow==window &&
+       read(state.layout.player,player) && player>=0x10000 && player<=UINT32_MAX-0x324 &&
+       read(player+4,flags) && !(flags&1) && read(player+0x170,type) && type==5 &&
+       read(player+0x320,character) && character==state.tradeCache.character &&
+       read(player+0x16c,world) && world==state.tradeCache.world) return state.tradeCache;
+    auto result=readTrade(*impl_,impl_->layout);
+    result.generation=tradeGeneration();
+    if(before!=result.generation) {result.offers.clear();result.status=TradeStatus::Error;}
+    state.tradeCached=result.status==TradeStatus::Ready;
+    if(state.tradeCached) {state.tradeCache=result;state.tradeCacheWindow=window;}
+    return result;
+}
+bool Reader::openTrade(bool refresh) {
+    if(!impl_ || !impl_->tapping || !impl_->layout.trade.vtable) return false;
+    auto& state=*impl_;RawSample raw;
+    if(readRaw(state,state.layout,raw)!=Status::Ok) return false;
+    const auto& binding=state.layout.trade;
+    auto window=tradeWindow(state,state.layout);
+    const bool existed=window!=0;
+    using Open=void* (__thiscall*)(void*,std::uint32_t);
+    auto* created=reinterpret_cast<Open>(binding.open)(reinterpret_cast<void*>(binding.manager),0x3bd);
+    window=tradeWindow(state,state.layout);
+    if(!window || created!=reinterpret_cast<void*>(window)) return false;
+    if(refresh && existed) {
+        using Notify=std::uint32_t (__thiscall*)(void*,std::uint32_t,std::uint32_t,void*);
+        reinterpret_cast<Notify>(binding.notify)(created,6,0x23a,nullptr);
+    }
+    // The normal client owns the receiver. Keep a newly created receiver out of
+    // the way while using FTools; preserve an already open game search window.
+    if(!existed && refresh) *reinterpret_cast<std::uint8_t*>(window+0x34)=0;
+    else if(!refresh) *reinterpret_cast<std::uint8_t*>(window+0x34)=1;
+    return true;
+}
+bool Reader::whisperTrade(const TradeOffer& offer) {
+    if(!impl_ || !impl_->tapping || !impl_->layout.trade.vtable) return false;
+    const auto snapshot=tradeSnapshot();
+    if(snapshot.status!=TradeStatus::Ready || std::ranges::find(snapshot.offers,offer)==snapshot.offers.end()) return false;
+    // Re-resolve the original CString only for the duration of the native call.
+    auto& state=*impl_;const auto& binding=state.layout.trade;
+    const auto window=tradeWindow(state,state.layout);if(!window) return false;
+    std::array<std::uint32_t,2> list{};
+    if(!state.read(window+0x1098,std::as_writable_bytes(std::span(&list,1))) || list[1]<list[0] ||
+       (list[1]-list[0])%16 || (list[1]-list[0])/16>TradeLimit) return false;
+    for(std::size_t i=0;i<snapshot.offers.size();++i) if(snapshot.offers[i]==offer) {
+        std::array<std::uint32_t,4> row{};
+        if(!state.read(list[0]+static_cast<std::uint32_t>(i)*16,std::as_writable_bytes(std::span(&row,1))) || row[1]!=offer.sellerId) return false;
+        using Whisper=void* (__thiscall*)(void*,const char*);
+        auto manager=reinterpret_cast<void*>(binding.manager);auto name=reinterpret_cast<const char*>(row[2]);
+        if(!reinterpret_cast<Whisper>(binding.findWhisper)(manager,name))
+            return reinterpret_cast<Whisper>(binding.createWhisper)(manager,name)!=nullptr;
+        return true;
+    }
+    return false;
 }
 ShopBrowse Reader::shopBrowse() const noexcept {
     return shopTrackingAvailable() ? readShopBrowse(*impl_,impl_->layout) : ShopBrowse{};

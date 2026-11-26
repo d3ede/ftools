@@ -106,6 +106,32 @@ struct Fixture {
 };
 void discovery() {
     Fixture{}.accept();Fixture{0x17000000,0x90}.accept();
+    for(auto base:{0x400000u,0x17000000u}) for(auto shift:{0u,0x20u}) {
+        Fixture f{base,shift};const auto code=base+shift;
+        const auto ctor=code+0x4800,notify=code+0x4900,response=code+0x4b00,receive=code+0x4b80;
+        const auto init=code+0x4c00,open=code+0x4c40,find=code+0x4c80,create=code+0x4cc0,list=code+0x4d00;
+        f.expected.trade={base+0x6500,base+0xb000,open,notify,find,create,base+0xc000,receive};
+        const auto& t=f.expected.trade;
+        f.memory.pattern(ctor,signatures::tradeConstructor);f.memory.put(ctor+17,t.vtable);
+        f.memory.pattern(response,signatures::tradeResponse);f.memory.put(response+12,t.manager);
+        f.memory.call(response+16,open);f.memory.call(response+30,receive);
+        f.memory.pattern(notify,signatures::tradeNotify);
+        f.memory.call(notify+0xeb,find);f.memory.call(notify+0x117,create);
+        f.memory.put(notify+0xe4,t.manager);f.memory.put(notify+0x110,t.manager);
+        f.memory.put(t.vtable+0x30,init);f.memory.put(t.vtable+0xa4,notify);
+        f.memory.pattern(open,"53 8B DC 83 EC 08 83 E4 F8 83 C4 04 55");
+        f.memory.pattern(receive,"55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC C0 00 00 00");
+        f.memory.pattern(receive+0x2e,"8B C1 89 85 68 FF FF FF 8B 75 08 E8 ?? ?? ?? ??");
+        f.memory.pattern(init+0x16,"68 55 02 10 88 B9 ?? ?? ?? ?? E8 ?? ?? ?? ??");
+        f.memory.pattern(find,"55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 08");
+        f.memory.pattern(create,"53 8B DC 83 EC 08 83 E4 F8");
+        f.memory.pattern(list,"83 FE 05 74 20 83 FE 0E 74 1B 83 FE 0F 74 16 8B 8F 90 10 00 00 8D 04 F6 8D 04 C5 ?? ?? ?? ?? 50 E8 ?? ?? ?? ??");
+        f.memory.put(list+27,t.jobs);f.accept();
+        const auto saved=t;
+        f.memory.put(notify+0xe4,t.manager+4);f.expected.trade={};f.accept();
+        f.expected.trade=saved;f.memory.put(notify+0xe4,t.manager);
+        f.memory.put(receive,std::uint8_t{0xe9});f.expected.trade={};f.accept();
+    }
     for(auto base:{0x400000u,0x17000000u}) {
         Fixture f{base};
         const auto boards=base+0x4800,time=base+0x4850,vendor=base+0x48a0,opened=base+0x4900;
@@ -247,6 +273,7 @@ void file(const char* path) {
     std::cout<<"Local client layout verified: handlers="<<layout.handlers.size()<<", player=0x"<<std::hex<<layout.player<<", XP=0x"<<layout.experience<<", windows=0x"<<layout.windows<<", world view=0x"<<layout.worldView<<", random option update=0x"<<layout.randomOptionUpdate<<std::dec<<"\n";
     std::cout<<"Optional online gift HUD: "<<(layout.onlineGiftWorld ? "bound" : "unavailable")<<"\n";
     std::cout<<"Optional viewed shop signs: "<<(layout.shops.boards ? "bound" : "unavailable")<<"\n";
+    std::cout<<"Optional trade search: "<<(layout.trade.vtable ? "bound" : "unavailable")<<"\n";
 }
 }
 int main(int argc,char** argv) {

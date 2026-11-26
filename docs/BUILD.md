@@ -69,6 +69,17 @@ GUI executables must be waited on explicitly when testing from PowerShell;
 
 ## Checks
 
+Trade-search checks cover bounded native snapshots, UTF-8/CP1251 names, malformed
+rows and concurrent changes, exact stack totals, Latin/Cyrillic matching, combined
+filters, numeric multi-column sorting, favorites and stale selections. Discovery
+checks moved/rebased optional trade bindings and rejects patched or conflicting
+references. The native response hook test verifies thiscall forwarding, response
+generation and last-error preservation. UI tests cover EN/RU input, reset, refresh,
+pending seller-action isolation and small viewports. Preview data is synthetic;
+server refresh, native receiver visibility, original item tooltips and seller
+conversations require a separate live-game check. Ordinary builds never install
+into a game folder.
+
 Pulling checks cover hit-anchor updates, partial observations, combat retention,
 departure/re-admission, margins, shared-region geometry, settings round-trip and
 EN/RU tab and passive-overlay bounds. Terrain checks exercise bounded resource

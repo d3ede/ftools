@@ -23,6 +23,8 @@ bool readItemMetadata(const Memory&,const ClientLayout& layout,std::uint64_t ite
 bool readHudLayout(const Memory&,const ClientLayout& layout,HudLayout&) noexcept;
 OnlineGift readOnlineGift(const Memory&,const ClientLayout&) noexcept;
 ShopBrowse readShopBrowse(const Memory&,const ClientLayout&) noexcept;
+std::uint32_t tradeWindow(const Memory&,const ClientLayout&) noexcept;
+TradeSnapshot readTrade(const Memory&,const ClientLayout&);
 ShopSign readShopSign(const Memory&,std::uint32_t owner,const ShopVisits* visited=nullptr) noexcept;
 ShopSign readShopBoard(const Memory&,std::uint32_t address,const ShopVisits* visited=nullptr) noexcept;
 std::uint32_t shopBoardForDraw(const Memory&,const ClientLayout::Shops&,const ShopDrawOrigin&) noexcept;
