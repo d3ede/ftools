@@ -19,6 +19,7 @@ inline int appearanceSlot(std::uint32_t part) {
     return it==AppearanceParts.end() ? -1 : static_cast<int>(it-AppearanceParts.begin());
 }
 enum class AppearanceStatus { Unavailable, Loading, Ready, Error };
+enum class AppearancePreviewStatus { Waiting, Ready, Unsupported, Error };
 enum class AppearanceApply { Off, Waiting, Applied, Unsupported, Error };
 struct AppearanceCatalog {
     AppearanceStatus status=AppearanceStatus::Unavailable;
@@ -30,6 +31,11 @@ struct AppearanceState {
     std::shared_ptr<const AppearanceCatalog> catalog;
     AppearanceApply applied=AppearanceApply::Off;
     int slot=0,gender=-1;
+    std::uint64_t previewTexture=0;
+    int previewWidth=0,previewHeight=0;
+    bool previewRequested=false;
+    float previewRotation=0;
+    AppearancePreviewStatus previewStatus=AppearancePreviewStatus::Waiting;
     bool compatibleOnly=true,dirty=true,reload=false;
     std::array<char,128> search{};
     std::vector<std::size_t> visible;

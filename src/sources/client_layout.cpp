@@ -275,6 +275,26 @@ bool discoverClientLayout(const Memory& memory, std::uint32_t base, ClientLayout
         }
         if(valid) {result.appearanceBuild=builder;result.appearanceActive=image.value(builder+0x1b3);}
     }
+    const auto modelCreate=image.find(signatures::appearanceModelCreate),modelDraw=image.find(signatures::appearanceModelDraw);
+    if(result.appearanceBuild && modelCreate && modelDraw) {
+        ClientLayout::AppearancePreview p;
+        p.create=image.call(modelCreate+0x41);p.motion=image.call(modelCreate+0x57);
+        p.models=image.value(modelCreate+0x23);p.device=image.value(modelCreate+0x3d);
+        p.render=image.call(modelDraw+0x58);p.initialize=image.call(modelDraw+0x12);p.manager=image.value(modelDraw+0x32);
+        p.matrices=image.value(p.render+0x8dc);p.camera=image.value(modelDraw+0x3f);
+        bool valid=image.value(modelCreate+0x1e)==result.player && image.value(modelCreate+0x69)==result.player &&
+            image.call(modelCreate+0x84)==result.appearanceBuild && image.value(modelCreate+0x4d)==p.models &&
+            image.value(modelDraw+0x28)==result.player && image.data(p.device,4) && image.data(p.models,0x100) && image.data(p.manager,0x700) &&
+            image.data(p.matrices,128) && image.region(p.camera,16,IMAGE_SCN_MEM_READ,IMAGE_SCN_MEM_WRITE|IMAGE_SCN_MEM_EXECUTE) && image.code(p.create,"55 8B EC 83 E4 F8 81 EC 1C 01 00 00") && image.code(p.motion,"55 8B EC 81 EC 1C 01 00 00") &&
+            image.code(p.render,"55 8B EC 83 E4 F0 81 EC 98 02 00 00") && image.code(p.render+0xdf6,"C2 18 00") &&
+            image.code(p.initialize,"C7 01 00 00 00 00 8B C1 C7 41 04 00 00 00 00 C7 41 08 00 00 40 40") &&
+            image.code(p.initialize+0x5c,"C7 41 34 00 00 80 40 C3");
+        for(unsigned i=0;valid && i<8;++i) {
+            const auto offset=0x8d9+i*15;
+            valid=image.code(p.render+offset,"0F 11 05 ?? ?? ?? ??") && image.value(p.render+offset+3)==p.matrices+i*16;
+        }
+        if(valid) result.appearancePreview=p;
+    }
     output=result;
     return true;
 }

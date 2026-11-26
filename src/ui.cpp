@@ -1660,12 +1660,19 @@ void appearancePage(Settings& s,UiState& u) {
             hint(T(s,a.applied==AppearanceApply::Error ? Text::AppearanceApplyError:a.applied==AppearanceApply::Unsupported ? Text::AppearanceUnsupported:Text::AppearanceWaiting));
         }
         const auto origin=ImGui::GetCursorScreenPos();auto* d=ImGui::GetWindowDrawList();
-        const float tile=46*S,gap=8*S,center=origin.x+dollWidth*.5f;
-        const auto faint=color(Muted,.18f);const float top=origin.y+10*S;
-        d->AddCircle({center,top+30*S},13*S,faint,24,1.5f*S);
-        const ImVec2 torso[]={{center-16*S,top+50*S},{center+16*S,top+50*S},{center+23*S,top+108*S},{center-23*S,top+108*S}};
-        d->AddPolyline(torso,4,faint,ImDrawFlags_Closed,1.5f*S);
-        for(int sign:{-1,1}) {d->AddLine({center+sign*17*S,top+53*S},{center+sign*33*S,top+105*S},faint,5*S);d->AddLine({center+sign*12*S,top+113*S},{center+sign*16*S,top+169*S},faint,7*S);}
+        const float tile=46*S,gap=8*S;
+        const float previewHeight=4*(tile+gap)-gap;
+        a.previewRequested=ImGui::IsRectVisible(origin,{origin.x+dollWidth,origin.y+previewHeight});
+        a.previewWidth=static_cast<int>(std::ceil(dollWidth));a.previewHeight=static_cast<int>(std::ceil(previewHeight));
+        if(a.previewTexture) d->AddImage(static_cast<ImTextureID>(a.previewTexture),origin,{origin.x+dollWidth,origin.y+previewHeight},{0,0},{1,1},color(IM_COL32_WHITE));
+        ImGui::SetCursorScreenPos({origin.x+tile+4*S,origin.y});
+        ImGui::InvisibleButton("###appearance-model",{std::max(1.f,dollWidth-2*tile-8*S),previewHeight});
+        if(ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+            a.previewRotation=std::remainder(a.previewRotation+ImGui::GetIO().MouseDelta.x*.7f,360.f);
+        if(ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))a.previewRotation=0;
+        hint(T(s,a.previewStatus==AppearancePreviewStatus::Ready ? Text::AppearanceRotate:
+            a.previewStatus==AppearancePreviewStatus::Unsupported ? Text::AppearancePreviewUnavailable:
+            a.previewStatus==AppearancePreviewStatus::Error ? Text::AppearancePreviewError:Text::AppearanceWaiting));
         // Fashion pieces keep the game's right-hand order; accessories sit on the left.
         constexpr std::array<int,7> rows={0,1,3,0,1,2,3};
         for(int slot=0;slot<7;++slot) {
@@ -1971,6 +1978,7 @@ void style() {
     s.Colors[ImGuiCol_ModalWindowDimBg]={0,.02f,.01f,.55f};
 }
 void drawUi(Settings& s, UiState& u, float dt) {
+    u.appearance.previewRequested=false;
     const auto display=ImGui::GetIO().DisplaySize;
     if(display.x<64 || display.y<64) return;
     const auto& gift=u.onlineGiftOutline;

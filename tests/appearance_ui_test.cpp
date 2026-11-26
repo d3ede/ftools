@@ -58,6 +58,17 @@ int main() {
         ImGuiWindow* grid=nullptr;for(auto* w:ImGui::GetCurrentContext()->Windows) if(w->Active && std::strstr(w->Name,"appearance-grid")) grid=w;
         assert(grid && grid->ScrollMax.y>0);ImGui::SetScrollY(grid,grid->ScrollMax.y);frame();frame();assert(!tiles.contains(1000));
         ImGui::SetScrollY(grid,0);frame();frame();io.AddMousePosEvent(-100,-100);
+        assert(state.appearance.previewRequested && state.appearance.previewWidth>0 && state.appearance.previewHeight>0);
+        state.appearance.previewTexture=0x1234;frame();bool hasModelImage=false;
+        for(auto* list:ImGui::GetDrawData()->CmdLists) for(const auto& command:list->CmdBuffer)
+            if(command.GetTexID()==0x1234)hasModelImage=true;
+        assert(hasModelImage);state.appearance.previewTexture=0;
+        auto* w=content();auto* table=ImGui::TableFindByID(w->GetID("appearance-layout"));assert(table);
+        // The center owns rotation input while all seven equipment cells keep theirs.
+        const ImVec2 center{(slots[0].x+slots[3].x+46)*.5f,slots[0].y+90};
+        io.AddMousePosEvent(center.x,center.y);frame();io.AddMouseButtonEvent(0,true);frame();
+        io.AddMousePosEvent(center.x+20,center.y);frame();io.AddMouseButtonEvent(0,false);frame();assert(state.appearance.previewRotation!=0);
+        io.AddMousePosEvent(-100,-100);
         const auto checkbox=ImHashStr("###appearance-enable",0,seed());
         ImGui::ActivateItemByID(checkbox);frame();frame();assert(settings.appearance.enabled);
         for(auto applied:{AppearanceApply::Off,AppearanceApply::Waiting,AppearanceApply::Applied,AppearanceApply::Unsupported,AppearanceApply::Error}) {

@@ -11,6 +11,8 @@
 #include "online_gift.hpp"
 #include "touch_statistics.hpp"
 
+struct IDirect3DDevice9;
+struct IDirect3DTexture9;
 namespace ftools::source {
 enum Known : std::uint64_t {
     Damage = 1ull << 0, IncomingDamage = 1ull << 1,
@@ -90,6 +92,8 @@ public:
     bool shopTrackingAvailable() const noexcept;
     TradeSnapshot tradeSnapshot() const;
     std::shared_ptr<const AppearanceCatalog> appearanceCatalog(bool advance,bool reload=false);
+    IDirect3DTexture9* appearancePreview(IDirect3DDevice9*,const AppearanceOptions&,unsigned,unsigned,float,AppearancePreviewStatus&);
+    void clearAppearancePreview() noexcept;
     AppearanceApply applyAppearance(const AppearanceOptions&,int& gender);
     bool openTrade(bool refresh);
     bool whisperTrade(const TradeOffer&);

@@ -642,6 +642,15 @@ public:
     }
     AppearanceOptions lastAppearance;
     double nextAppearancePoll=0;
+    void updateAppearancePreview() {
+        auto& a=ui.appearance;
+        if(!live || ui.preview || !a.previewRequested || ui.page!=13 || (!ui.menu && ui.menuFade<=0)) {
+            if(live)live->clearAppearancePreview();a.previewTexture=0;a.previewStatus=AppearancePreviewStatus::Waiting;return;
+        }
+        auto* image=live->appearancePreview(device,settings.appearance,static_cast<unsigned>(std::max(64,a.previewWidth)),
+            static_cast<unsigned>(std::max(64,a.previewHeight)),a.previewRotation,a.previewStatus);
+        a.previewTexture=static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(image));
+    }
     void updateAppearance() {
         auto& a=ui.appearance;const bool active=ui.menu && ui.page==13;
         if(ui.preview) {
@@ -736,6 +745,7 @@ public:
         updater.poll(ui.menu); ui.update=updater.status();
         icons.beginFrame();
         updateGiftNotification(ImGui::GetIO().DisplaySize);
+        updateAppearancePreview();
         drawUi(settings,ui,dt);
         updateTrade();
         updateAppearance();
@@ -794,6 +804,7 @@ public:
     }
     static LRESULT CALLBACK windowProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR data) {
         auto* self=reinterpret_cast<Runtime*>(data);
+        if(msg==WM_CLOSE && self->live) {self->live->clearAppearancePreview();self->ui.appearance.previewTexture=0;}
         if(msg==WM_NCDESTROY) {
             self->cursor(false);
             RemoveWindowSubclass(hwnd,windowProc,id);
@@ -925,6 +936,7 @@ void __cdecl FTools_BeforeReset() {
     if(runtime && runtime->onThread()) {
         ContextScope scope(runtime->context);
         runtime->cursor(false); runtime->lost=true;
+        if(runtime->live)runtime->live->clearAppearancePreview();runtime->ui.appearance.previewTexture=0;
         ImGui_ImplDX9_InvalidateDeviceObjects();
     }
 }

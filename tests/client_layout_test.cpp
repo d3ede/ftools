@@ -232,6 +232,20 @@ void discovery() {
             else f.memory.pattern(mapper+0x100+i*16,"33 C0 5D C2 04 00");
         }
         f.expected.appearanceBuild=builder;f.expected.appearanceActive=f.expected.player;f.accept();
+        const auto ctor=base+0x4680,draw=base+0x4780,renderer=base+0x5000;
+        ClientLayout::AppearancePreview preview{base+0x4580,base+0x45a0,renderer,base+0x45c0,base+0xb100,base+0xb500,base+0xb010,base+0xb600,base+0x6400};
+        f.memory.pattern(ctor,signatures::appearanceModelCreate);f.memory.put(ctor+0x1e,f.expected.player);f.memory.put(ctor+0x23,preview.models);
+        f.memory.put(ctor+0x3d,preview.device);f.memory.call(ctor+0x41,preview.create);f.memory.put(ctor+0x4d,preview.models);
+        f.memory.call(ctor+0x57,preview.motion);f.memory.put(ctor+0x69,f.expected.player);f.memory.call(ctor+0x84,builder);
+        f.memory.pattern(draw,signatures::appearanceModelDraw);f.memory.call(draw+0x12,preview.initialize);f.memory.put(draw+0x28,f.expected.player);
+        f.memory.put(draw+0x32,preview.manager);f.memory.put(draw+0x3f,preview.camera);f.memory.call(draw+0x58,preview.render);
+        f.memory.pattern(preview.create,"55 8B EC 83 E4 F8 81 EC 1C 01 00 00");f.memory.pattern(preview.motion,"55 8B EC 81 EC 1C 01 00 00");
+        f.memory.pattern(preview.initialize,"C7 01 00 00 00 00 8B C1 C7 41 04 00 00 00 00 C7 41 08 00 00 40 40");
+        f.memory.pattern(preview.initialize+0x5c,"C7 41 34 00 00 80 40 C3");
+        f.memory.pattern(renderer,"55 8B EC 83 E4 F0 81 EC 98 02 00 00");f.memory.pattern(renderer+0xdf6,"C2 18 00");
+        for(unsigned i=0;i<8;++i) {f.memory.pattern(renderer+0x8d9+i*15,"0F 11 05 ?? ?? ?? ??");f.memory.put(renderer+0x8dc+i*15,preview.matrices+i*16);}
+        f.expected.appearancePreview=preview;f.accept();
+        f.memory.put(renderer+0xdf7,std::uint8_t{0x10});f.expected.appearancePreview={};f.accept();
         f.memory.put(mapper+0x101,std::uint32_t{9});f.expected.appearanceBuild=f.expected.appearanceActive=0;f.accept();
     }
     auto resources=Fixture{};resources.memory.image.resize(0x16000);
@@ -291,6 +305,7 @@ void file(const char* path) {
     std::cout<<"Local client layout verified: handlers="<<layout.handlers.size()<<", player=0x"<<std::hex<<layout.player<<", XP=0x"<<layout.experience<<", windows=0x"<<layout.windows<<", world view=0x"<<layout.worldView<<", random option update=0x"<<layout.randomOptionUpdate<<std::dec<<"\n";
     std::cout<<"Optional online gift HUD: "<<(layout.onlineGiftWorld ? "bound" : "unavailable")<<"\n";
     std::cout<<"Optional viewed shop signs: "<<(layout.shops.boards ? "bound" : "unavailable")<<"\n";
+    std::cout<<"Optional character preview: "<<(layout.appearancePreview.render ? "bound" : "unavailable")<<"\n";
     std::cout<<"Optional appearance model builder: "<<(layout.appearanceBuild ? "bound" : "unavailable")<<"\n";
     std::cout<<"Optional trade search: "<<(layout.trade.vtable ? "bound" : "unavailable")<<"\n";
 }

@@ -3,6 +3,7 @@
 #include "event_tap.hpp"
 #include "appearance_native.hpp"
 #include "appearance_inventory.hpp"
+#include "appearance_model.hpp"
 #include <chrono>
 #include <windows.h>
 #include <tlhelp32.h>
@@ -30,6 +31,7 @@ struct Reader::Impl final : Memory {
     double leashScan=-1;
     double leashSourceMissing=-1;
     bool leashEnabled=false;
+    AppearanceModel appearanceModel;
     std::shared_ptr<AppearanceCatalog> appearance;
     std::uint32_t appearanceTable=0;
     mutable TradeSnapshot tradeCache;
@@ -41,7 +43,7 @@ struct Reader::Impl final : Memory {
         SIZE_T count = 0;
         return ReadProcessMemory(process.value, reinterpret_cast<void*>(address), output.data(), output.size(), &count) && count == output.size();
     }
-    ~Impl() override { if(tapping) {stopNativeAppearance();stopEventTap();} }
+    ~Impl() override { appearanceModel.clear();if(tapping) {stopNativeAppearance();stopEventTap();} }
 };
 Reader::Reader() = default;
 Reader::~Reader() = default;
@@ -87,6 +89,11 @@ std::shared_ptr<const AppearanceCatalog> Reader::appearanceCatalog(bool advance,
     }
     ++catalog.revision;return s.appearance;
 }
+IDirect3DTexture9* Reader::appearancePreview(IDirect3DDevice9* device,const AppearanceOptions& options,unsigned width,unsigned height,float rotation,AppearancePreviewStatus& status) {
+    if(!impl_ || !impl_->tapping) {status=AppearancePreviewStatus::Unsupported;return nullptr;}
+    return impl_->appearanceModel.render(*impl_,impl_->layout,device,options,width,height,rotation,status);
+}
+void Reader::clearAppearancePreview() noexcept {if(impl_) impl_->appearanceModel.clear();}
 AppearanceApply Reader::applyAppearance(const AppearanceOptions& options,int& gender) {
     if(!impl_ || !impl_->tapping) {gender=-1;return options.enabled ? AppearanceApply::Unsupported:AppearanceApply::Off;}
     auto status=updateNativeAppearance(*impl_,impl_->layout,options,gender);

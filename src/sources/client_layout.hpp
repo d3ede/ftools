@@ -17,6 +17,10 @@ struct ClientLayout {
     std::uint32_t worldView=0,worldProjection=0,worldViewport=0;
     std::uint32_t randomOptionUpdate=0;
     std::uint32_t appearanceBuild=0,appearanceActive=0;
+    struct AppearancePreview {
+        std::uint32_t create=0,motion=0,render=0,initialize=0,models=0,manager=0,device=0,matrices=0,camera=0;
+        bool operator==(const AppearancePreview&) const = default;
+    } appearancePreview;
     std::uint32_t onlineGiftWorld=0, onlineGiftWorldVtable=0;
     struct Shops {
         std::uint32_t boards=0, vendorVtable=0, activePlayer=0, textReturn=0, fontReturn=0;

@@ -219,3 +219,24 @@ including initially empty slots, male/female items, real equipment changes, mode
 recreation, world changes, reconnects, turning the feature off, and a second client
 observing the unchanged server appearance. Offline native fixtures and UI previews
 do not establish these results. Do not install test binaries over a real game.
+
+The character preview discovers the client inventory model factory, motion setup
+and drawing helper independently. It uses an owned model and a detached actor
+snapshot; the live actor, inventory references and attached models are never
+substituted for preview rendering. Selected cosmetics are applied to that owned
+model even when the world override is disabled. The target is at most 512 x 512
+and redraws at about 30 frames per second while unchanged and visible; changes
+refresh immediately. Only visual equipment changes rebuild the model;
+durability/counter changes do not. Closing the view,
+disconnecting, closing the game window or resetting the device releases preview
+resources. All render targets, depth, transforms, viewport, scissor, stream state
+and native model matrices are restored after a draw.
+
+`appearance-model` tests exercise the adapter with a real DX9 render target and
+native-call fixtures: independent actor/equipment data, appearance with the world
+override disabled, rotation, target resizing, state/global restoration, invalid
+items/gender, and ownership cleanup. UI tests check rotation separately from slot
+selection. Client layout tests verify optional renderer discovery under relocation
+and rejection of a changed calling convention. These checks do not establish the
+actual client's visual result: native character rendering still requires in-game
+verification. Standalone UI previews do not manufacture a replacement character.
