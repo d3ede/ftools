@@ -77,7 +77,7 @@ checks moved/rebased optional trade bindings and rejects patched or conflicting
 references. The native response hook test verifies thiscall forwarding, response
 generation and last-error preservation. UI tests cover EN/RU input, reset, refresh,
 pending seller-action isolation, popup filters, a listing viewport above 75% of the
-content height, centered rows and small viewports. Native rich-tooltip fixtures
+content height, item rows and small viewports. Native rich-tooltip fixtures
 verify x86 calls, owned constructor/destructor lifetime, color runs, CP1251/UTF-8,
 truncated buffers, bounds and stale row rejection without changing the native
 tooltip singleton. Preview data is synthetic;

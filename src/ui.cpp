@@ -1916,8 +1916,8 @@ void tradePage(const Settings& s,UiState& u) {
             if(ImGui::TableSetColumnIndex(1)){const auto p=ImGui::GetCursorScreenPos();const float width=ImGui::GetContentRegionAvail().x;
                 if(ImGui::Selectable("###trade-select",t.hasSelection && t.selected==o,ImGuiSelectableFlags_AllowDoubleClick,{width,22*S})){
                     t.selected=o;t.hasSelection=true;if(ImGui::IsMouseDoubleClicked(0) && !pending && !u.preview)t.whisper=true;}
-                const bool hover=ImGui::IsItemHovered();const auto visual=itemVisual(u,o.item,{});const float group=std::min(width,26*S+ImGui::CalcTextSize(o.name.c_str()).x);
-                const ImVec2 at{p.x+std::max(0.f,(width-group)*.5f),p.y};itemIcon(ImGui::GetWindowDrawList(),at,22*S,visual.icon);
+                const bool hover=ImGui::IsItemHovered();const auto visual=itemVisual(u,o.item,{});
+                const ImVec2 at=p;itemIcon(ImGui::GetWindowDrawList(),at,22*S,visual.icon);
                 ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(),{at.x+26*S,at.y+2*S},{p.x+width,p.y+22*S},p.x+width,o.name.c_str(),nullptr,nullptr);
                 if(hover && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)){
                     if(t.tooltipIndex!=index || t.tooltipGeneration!=t.snapshot.generation || (!t.tooltip.available && ImGui::GetTime()>=t.tooltipRetry)){
