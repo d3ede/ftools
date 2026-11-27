@@ -1,5 +1,6 @@
 #include "updater.hpp"
 #include "settings.hpp"
+#include "version.hpp"
 #include <cassert>
 #include <chrono>
 #include <fstream>
@@ -52,21 +53,24 @@ int main(int argc,char** argv) {
     assert(!parseUpdateManifest(std::string(UpdateManifestLimit+1,'x')));
     for(auto malformed:{std::string("\0",1),std::string("\xc0\xaf"),std::string("\xed\xa0\x80"),std::string("\xf4\x90\x80\x80")})
         assert(!parseUpdateManifest(valid+malformed));
+    const auto currentVersion=updateVersion(Version);
+    assert(currentVersion && *currentVersion<UINT32_MAX);
+    const auto nextVersion="t"+std::to_string(*currentVersion+1);
     std::atomic_int calls=0;
-    auto fetch=[&](std::string_view,const std::atomic_bool&){++calls; return UpdateResponse{UpdateError::None,manifest()};};
+    auto fetch=[&](std::string_view,const std::atomic_bool&){++calls; return UpdateResponse{UpdateError::None,manifest(nextVersion)};};
     { Updater empty("",fetch); empty.menuOpened(true,false); empty.check(); assert(calls==0 && empty.status().state==UpdateState::Unconfigured); }
     { Updater invalid("http://example/manifest",fetch); invalid.check(); assert(calls==0 && invalid.status().state==UpdateState::Failed); }
     {
         Updater updater("https://releases.example/manifest",fetch);
         updater.menuOpened(false,false); updater.menuOpened(true,true); assert(calls==0);
         updater.menuOpened(true,false); finish(updater); assert(calls==1 && updater.status().state==UpdateState::Available);
-        assert(updater.status().release.version=="t2");
+        assert(updater.status().release.version==nextVersion);
         updater.menuOpened(true,false); finish(updater); assert(calls==1);
         updater.check(); finish(updater); assert(calls==2);
     }
-    {
+    for(const auto& releaseVersion:{std::string(Version),std::string("t1")}) {
         std::binary_semaphore entered(0), release(0);
-        Updater updater("https://releases.example/manifest",[&](auto,const auto&){entered.release(); release.acquire(); return UpdateResponse{UpdateError::None,manifest("t1")};});
+        Updater updater("https://releases.example/manifest",[&](auto,const auto&){entered.release(); release.acquire(); return UpdateResponse{UpdateError::None,manifest(releaseVersion)};});
         updater.check(); entered.acquire(); updater.check(); updater.poll();
         assert(updater.status().state==UpdateState::Checking); release.release(); finish(updater);
         assert(updater.status().state==UpdateState::Current);
@@ -78,7 +82,7 @@ int main(int argc,char** argv) {
     }
     {
         int attempt=0;
-        Updater updater("https://releases.example/manifest",[&](auto,const auto&){return UpdateResponse{UpdateError::None,attempt++ ? manifest() : "corrupt"};});
+        Updater updater("https://releases.example/manifest",[&](auto,const auto&){return UpdateResponse{UpdateError::None,attempt++ ? manifest(nextVersion) : "corrupt"};});
         updater.check(); finish(updater); assert(updater.status().error==UpdateError::Manifest);
         updater.check(); finish(updater); assert(updater.status().state==UpdateState::Available && updater.status().error==UpdateError::None);
     }
