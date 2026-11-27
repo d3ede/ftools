@@ -1630,6 +1630,8 @@ bool appearanceAction(const Settings& s,const char* id,Text label,int kind,bool 
 }
 void appearancePage(Settings& s,UiState& u) {
     auto& a=u.appearance;auto& options=s.appearance;
+    if(u.menu && !a.previewWasOpen)a.previewRotation=0;
+    a.previewWasOpen=u.menu;
     const auto previous=options;
     const float width=ImGui::GetContentRegionAvail().x;const bool wide=width>=460*S;
     const float dollWidth=std::min(220*S,width),dollHeight=275*S;
@@ -1655,7 +1657,7 @@ void appearancePage(Settings& s,UiState& u) {
         ImGui::SetCursorScreenPos({origin.x+tile+4*S,origin.y});
         ImGui::InvisibleButton("###appearance-model",{std::max(1.f,dollWidth-2*tile-8*S),previewHeight});
         if(ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
-            a.previewRotation=std::remainder(a.previewRotation+ImGui::GetIO().MouseDelta.x*.7f,360.f);
+            a.previewRotation=std::remainder(a.previewRotation-ImGui::GetIO().MouseDelta.x*.7f,360.f);
         if(ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))a.previewRotation=0;
         hint(T(s,a.previewStatus==AppearancePreviewStatus::Ready ? Text::AppearanceRotate:
             a.previewStatus==AppearancePreviewStatus::Unsupported ? Text::AppearancePreviewUnavailable:
@@ -1673,7 +1675,7 @@ void appearancePage(Settings& s,UiState& u) {
             d->AddRect(p,{p.x+tile,p.y+tile},color(a.slot==slot ? Mint:Border),4*S,0,(a.slot==slot ? 1.6f:1)*S);
             const auto* item=selectedItem(slot);ImTextureID image=0;
             if(item && u.resolveItem) image=u.resolveItem(item->id,item->icon).icon;
-            if(image) d->AddImage(image,{p.x+4*S,p.y+4*S},{p.x+tile-4*S,p.y+tile-4*S});
+            if(image) d->AddImage(image,{p.x+4*S,p.y+4*S},{p.x+tile-4*S,p.y+tile-4*S},{0,0},{1,1},color(IM_COL32_WHITE));
             else if(u.appearanceSlotIcon) {
                 if(const auto placeholder=u.appearanceSlotIcon(slot))
                     d->AddImage(placeholder,{p.x+5*S,p.y+5*S},{p.x+tile-5*S,p.y+tile-5*S},{0,0},{1,1},color(IM_COL32_WHITE,a.slot==slot ? .85f:.55f));
@@ -2039,6 +2041,7 @@ void style() {
 }
 void drawUi(Settings& s, UiState& u, float dt) {
     u.appearance.previewRequested=false;
+    if(!u.menu || u.page!=13)u.appearance.previewWasOpen=false;
     const auto display=ImGui::GetIO().DisplaySize;
     if(display.x<64 || display.y<64) return;
     const auto& gift=u.onlineGiftOutline;

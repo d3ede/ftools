@@ -648,6 +648,7 @@ public:
     double nextAppearancePoll=0;
     void updateAppearancePreview() {
         auto& a=ui.appearance;
+        if(ui.menu && ui.page==13 && !a.previewWasOpen)a.previewRotation=0;
         if(!live || ui.preview || !a.previewRequested || ui.page!=13 || (!ui.menu && ui.menuFade<=0)) {
             if(live)live->clearAppearancePreview();a.previewTexture=0;a.previewStatus=AppearancePreviewStatus::Waiting;return;
         }

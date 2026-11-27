@@ -22,7 +22,9 @@ int main() {
         ++icons;
         if(std::strstr(ImGui::GetCurrentWindow()->Name,"appearance-grid")) tiles[id]=ImGui::GetCursorScreenPos();
         else slots[(id-1000)/300]=ImGui::GetItemRectMin();
-        return UiState::ItemVisual{};
+        UiState::ItemVisual image;
+        image.icon=std::strstr(ImGui::GetCurrentWindow()->Name,"appearance-grid") ? 0x7778:0x7777;
+        return image;
     };
     auto frame=[&] {
         icons=0;tiles.clear();ImGui::NewFrame();drawUi(settings,state,1.f/60);ImGui::Render();
@@ -47,6 +49,16 @@ int main() {
         };
         for(int slot=0;slot<7;++slot) settings.appearance.items[slot]=1000+slot*300;
         frame();frame();
+        settings.animations=true;state.menu=false;frame();
+        bool fadingSlot=false;
+        for(auto* list:ImGui::GetDrawData()->CmdLists)for(const auto& command:list->CmdBuffer)if(command.GetTexID()==0x7777) {
+            fadingSlot=true;
+            for(unsigned index=0;index<command.ElemCount;++index) {
+                const auto alpha=list->VtxBuffer[list->IdxBuffer[command.IdxOffset+index]+command.VtxOffset].col>>24;
+                assert(alpha>0 && alpha<255);
+            }
+        }
+        assert(fadingSlot);settings.animations=false;state.menu=true;frame();frame();
         for(int slot=0;slot<7;++slot) {
             assert(slots[slot].x>0);click(slots[slot]);assert(state.appearance.slot==slot);assert(state.appearance.visible.size()==300);
             state.changed=false;activate("appearance-reset-part");assert(!settings.appearance.items[slot] && state.changed);
@@ -72,7 +84,9 @@ int main() {
         // The center owns rotation input while all seven equipment cells keep theirs.
         const ImVec2 center{(slots[0].x+slots[3].x+46)*.5f,slots[0].y+90};
         io.AddMousePosEvent(center.x,center.y);frame();io.AddMouseButtonEvent(0,true);frame();
-        io.AddMousePosEvent(center.x+20,center.y);frame();io.AddMouseButtonEvent(0,false);frame();assert(state.appearance.previewRotation!=0);
+        io.AddMousePosEvent(center.x+20,center.y);frame();io.AddMouseButtonEvent(0,false);frame();assert(state.appearance.previewRotation<0);
+        state.menu=false;frame();state.menu=true;frame();frame();assert(state.appearance.previewRotation==0);
+        state.appearance.previewRotation=45;state.page=0;frame();state.page=13;frame();frame();assert(state.appearance.previewRotation==0);
         io.AddMousePosEvent(-100,-100);
         const auto checkbox=ImHashStr("###appearance-enable",0,seed());
         ImGui::ActivateItemByID(checkbox);frame();frame();assert(settings.appearance.enabled);

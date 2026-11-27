@@ -33,7 +33,7 @@ struct AppearanceState {
     int slot=0,gender=-1;
     std::uint64_t previewTexture=0;
     int previewWidth=0,previewHeight=0;
-    bool previewRequested=false;
+    bool previewRequested=false,previewWasOpen=false;
     float previewRotation=0;
     AppearancePreviewStatus previewStatus=AppearancePreviewStatus::Waiting;
     bool compatibleOnly=true,dirty=true,reload=false;
