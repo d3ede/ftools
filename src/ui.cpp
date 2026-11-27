@@ -1306,9 +1306,12 @@ void settingsPage(Settings& s, UiState& u) {
     if(toggle(s,"alternative-camera",Text::AlternativeCamera,s.alternativeCamera,Text::AlternativeCameraHint)) {
         u.changed=true;u.saveSettingsNow=true;
     }
-    if(s.alternativeCamera && u.cameraStatus!=CameraStatus::Active) {
+    if(s.alternativeCamera) {
         ImGui::PushTextWrapPos(0);
-        ImGui::TextColored({.95f,.7f,.35f,1},"%s",T(s,
+        const auto ink=u.cameraStatus==CameraStatus::Active ? ImGui::ColorConvertU32ToFloat4(Mint):ImVec4{.95f,.7f,.35f,1};
+        ImGui::TextColored(ink,"%s",T(s,
+            u.cameraStatus==CameraStatus::Active ? Text::AlternativeCameraActive:
+            u.cameraStatus==CameraStatus::Initializing ? Text::AlternativeCameraInitializing:
             u.cameraStatus==CameraStatus::Unsupported ? Text::AlternativeCameraUnavailable:
             u.cameraStatus==CameraStatus::Error ? Text::AlternativeCameraError:Text::AlternativeCameraWaiting));
         ImGui::PopTextWrapPos();

@@ -88,6 +88,9 @@ NOINLINE std::uintptr_t __stdcall actors(void* p,void* view,std::uint32_t mask,v
     pickedX=x;pickedY=y;return 0x87654321;
 }
 void native() {
+    // The supported client sets its follow-heading flag to one on foot.
+    // This is a normal world camera, not a loading/cinematic state.
+    const std::uint32_t followHeading=1;std::memcpy(camera.data()+0xe8,&followHeading,4);
     std::array<void*,45> vtable{};vtable[44]=reinterpret_cast<void*>(&transform);
     auto* methods=vtable.data();auto* device=reinterpret_cast<IDirect3DDevice9*>(&methods);
     ClientLayout l;l.camera={address(camera.data()),address(&nativeUpdate),address(&nativeProjection),address(matrix.data()),address(&player),address(&world),address(&objects),address(&ground),address(&actors)};
@@ -101,7 +104,7 @@ void native() {
     const RECT rect{0,0,1920,1080};
     assert(updateNativeCamera(l,false)==CameraStatus::Off);
     assert(updateNativeCamera({},true)==CameraStatus::Unsupported);
-    assert(updateNativeCamera(l,true)==CameraStatus::Waiting);
+    assert(updateNativeCamera(l,true)==CameraStatus::Initializing);
     SetLastError(123);update(camera.data(),device,15);assert(GetLastError()==123);
     assert(projection(camera.data(),device)==S_OK);
     assert(matrix[9]<0 && deviceMatrix._32==matrix[9]);
@@ -115,14 +118,18 @@ void native() {
     pick(matrix.data(),camera.data()+32,52,camera.data(),3,4,5,rect,900,600);assert(pickedY==600);
     expectRestore=true;update(camera.data(),device,15);expectRestore=false;
     projection(camera.data(),device);assert(projections==2 && matrix[9]>-.18f); // no accumulated offset
+    for(std::uint32_t follow:{0u,1u}) {
+        std::memcpy(camera.data()+0xe8,&follow,4);update(camera.data(),device,15);projection(camera.data(),device);
+        assert(updateNativeCamera(l,true)==CameraStatus::Active && matrix[9]<0);
+    }
     stopNativeCamera();CameraPoint eye{};std::memcpy(&eye,camera.data()+4,sizeof eye);assert(eye==pose.eye && matrix[9]==0);
     projection(camera.data(),device);assert(matrix[9]==0);
-    assert(updateNativeCamera(l,true)==CameraStatus::Waiting);
+    assert(updateNativeCamera(l,true)==CameraStatus::Initializing);
     world=0;update(camera.data(),device,15);projection(camera.data(),device);
     assert(matrix[9]==0 && updateNativeCamera(l,true)==CameraStatus::Waiting);
     world=2;update(camera.data(),device,15);projection(camera.data(),device);assert(matrix[9]<0);
     auto changed=l;changed.camera.object+=4;assert(updateNativeCamera(changed,true)==CameraStatus::Unsupported && matrix[9]==0);
-    assert(updates==4);stopNativeCamera();
+    assert(updates==6);stopNativeCamera();
 }
 void settings(const char* root) {
     const auto file=std::filesystem::path(root)/"settings.ini";

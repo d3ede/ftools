@@ -5,7 +5,7 @@
 #include <cstdint>
 
 namespace ftools {
-enum class CameraStatus { Off, Waiting, Active, Unsupported, Error };
+enum class CameraStatus { Off, Waiting, Active, Unsupported, Error, Initializing };
 using CameraPoint=std::array<float,3>;
 struct CameraPose {
     CameraPoint eye{},target{};

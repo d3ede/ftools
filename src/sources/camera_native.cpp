@@ -47,9 +47,9 @@ void restoreProjection() noexcept {
     projectionWritten=false;
 }
 bool playing(CameraPose& pose) noexcept {
-    std::uint32_t special=0;
-    return read(binding.player,pose.player) && read(binding.world,pose.world) && pose.player && pose.world &&
-        read(binding.object+0xe8,special) && !special;
+    // The camera's +0xe8 flag controls heading follow. Both values are used by
+    // ordinary gameplay; it is not a world-readiness or cinematic-state flag.
+    return read(binding.player,pose.player) && read(binding.world,pose.world) && pose.player && pose.world;
 }
 void __fastcall updateHook(void* self,void*,IDirect3DDevice9* device,float factor) {
     const ErrorGuard error;
@@ -71,9 +71,10 @@ HRESULT __fastcall projectionHook(void* self,void*,IDirect3DDevice9* device) {
     const ErrorGuard error;
     const auto result=originalProjection(self,device);
     if(GetCurrentThreadId()!=thread || !enabled)return result;
-    projectionWritten=false;
+    projectionWritten=observedProjection=false;
     CameraPose pose;
-    if(FAILED(result) || !observedUpdate || !playing(pose) || !device)return result;
+    if(!observedUpdate || !playing(pose))return result;
+    if(FAILED(result) || !device){fault=true;return result;}
     std::array<float,16> projection{};
     if(!read(binding.projection,projection)){fault=true;return result;}
     rawOffset=projection[9];
@@ -144,7 +145,10 @@ CameraStatus updateNativeCamera(const ClientLayout& layout,bool wanted) noexcept
         }
         enabled=true;
     }
-    return fault ? CameraStatus::Error:observedUpdate && observedProjection ? CameraStatus::Active:CameraStatus::Waiting;
+    if(fault)return CameraStatus::Error;
+    CameraPose pose;
+    if(!playing(pose))return CameraStatus::Waiting;
+    return observedUpdate && observedProjection ? CameraStatus::Active:CameraStatus::Initializing;
 }
 void stopNativeCamera() noexcept {
     const ErrorGuard error;

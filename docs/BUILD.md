@@ -315,3 +315,11 @@ client without launching it. Interactive checks in the game, at multiple zooms
 and angles and near trees/walls, remain necessary, including all mouse picking
 paths, labels, culling, minimap and graphics-wrapper compatibility. Builds do not
 install into the game automatically.
+
+The native camera's heading-follow flag is not a readiness gate: the normal
+on-foot path writes one, and the flight path can write zero. Native fixtures
+exercise both values and require the shared projection to move in both modes.
+Settings distinguishes a missing world from waiting for the first camera frame,
+and shows a positive active status only after both native hooks have applied.
+EN/RU UI fixtures verify the actual status text, including the absence of the
+world-waiting message once initialized.
