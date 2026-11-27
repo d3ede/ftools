@@ -47,7 +47,7 @@ enum class Text {
     HistoryExperience, HistoryExperiencePercent, HistoryPenya, HistoryPenyaSpent,
     Awakenings, NoAwakenings, AwakeningsUnavailable, AwakeningStorageError, AwakeningShareHint,
     AwakeningDefense, AwakeningAttack, AwakeningMaxHealth, AwakeningMaxFocus,
-    TradeNav, TradeSearch, TradeName, TradeSeller, TradeShop, TradeLevel, TradeGender, TradeClass, TradeAny, TradeMale, TradeFemale, TradeMinLevel, TradeMaxLevel, TradeMinPrice, TradeMaxPrice, TradeMinQuantity, TradeFilters, TradeRefresh, TradeReset, TradeWhisper, TradeOriginal, TradeCopy, TradeFavorites, TradeFavorite, TradeUnitPrice, TradeTotalPrice, TradePriceMode, TradeEmpty, TradeUnavailable, TradeClosed, TradeReadError, TradeActionError, TradeLoading, TradeTimeout, TradeCount, TradeAge, TradeSortHint, TradeOriginalHint, TradeSessionHint, TradeNameHint, TradePendingHint, AppearanceTab, AppearanceEnable, AppearanceHint, AppearanceCape, AppearanceMask, AppearanceWings, AppearanceHead, AppearanceBody, AppearanceHands, AppearanceFeet, AppearanceOriginal, AppearanceResetPart, AppearanceResetAll, AppearanceSearch, AppearanceCompatible, AppearanceResources, AppearanceLoading, AppearanceUnavailable, AppearanceError, AppearanceReload, AppearanceEmpty, AppearanceApplied, AppearanceWaiting, AppearanceUnsupported, AppearanceApplyError, AppearanceCount, AppearanceSelected, AppearanceId, AppearanceEnabled, AppearanceSlotHint, AppearanceSearchShort, AppearanceNoData, AppearanceNoMatches, AppearanceRotate, AppearancePreviewUnavailable, AppearancePreviewError, AppearanceNavShort, Count
+    TradeNav, TradeSearch, TradeName, TradeSeller, TradeShop, TradeLevel, TradeGender, TradeClass, TradeAny, TradeMale, TradeFemale, TradeMinLevel, TradeMaxLevel, TradeMinPrice, TradeMaxPrice, TradeMinQuantity, TradeFilters, TradeRefresh, TradeReset, TradeWhisper, TradeOriginal, TradeCopy, TradeFavorites, TradeFavorite, TradeUnitPrice, TradeTotalPrice, TradePriceMode, TradeEmpty, TradeUnavailable, TradeClosed, TradeReadError, TradeActionError, TradeLoading, TradeTimeout, TradeCount, TradeAge, TradeSortHint, TradeOriginalHint, TradeSessionHint, TradeNameHint, TradePendingHint, AppearanceTab, AppearanceEnable, AppearanceHint, AppearanceCape, AppearanceMask, AppearanceWings, AppearanceHead, AppearanceBody, AppearanceHands, AppearanceFeet, AppearanceOriginal, AppearanceResetPart, AppearanceResetAll, AppearanceSearch, AppearanceCompatible, AppearanceResources, AppearanceLoading, AppearanceUnavailable, AppearanceError, AppearanceReload, AppearanceEmpty, AppearanceApplied, AppearanceWaiting, AppearanceUnsupported, AppearanceApplyError, AppearanceCount, AppearanceSelected, AppearanceId, AppearanceEnabled, AppearanceSlotHint, AppearanceSearchShort, AppearanceNoData, AppearanceNoMatches, AppearanceRotate, AppearancePreviewUnavailable, AppearancePreviewError, AppearanceNavShort, AppearanceNav, Count
 };
 struct Translation { const char* en; const char* ru; };
 inline constexpr auto Catalog = std::to_array<Translation>({
@@ -371,7 +371,8 @@ inline constexpr auto Catalog = std::to_array<Translation>({
     {"Drag to rotate. Double-click to face forward.", "Потяните мышью для поворота. Двойной щелчок — вид спереди."},
     {"The character preview is available inside the supported game client.", "Предпросмотр персонажа доступен внутри поддерживаемого клиента игры."},
     {"Could not render the character preview.", "Не удалось отрисовать предпросмотр персонажа."},
-    {"Look", "Облик"}
+    {"Look", "Облик"},
+    {"Appearance", "Облик"}
 });
 static_assert(Catalog.size() == static_cast<size_t>(Text::Count));
 inline const char* tr(Language language, Text text) {

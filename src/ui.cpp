@@ -1887,8 +1887,8 @@ void icon(ImDrawList* d, ImVec2 p, int index, ImU32 ink) {
         d->AddLine({x+8*S,y+3*S},{x+13*S,y+8*S},ink,1.5f*S);
         d->AddLine({x+8*S,y+3*S},{x+8*S,y+14*S},ink,1.5f*S);
     } else if(index==12) {
-        d->AddCircle({x+3.5f*S,y+3.5f*S},3.25f*S,ink,16,1.1f*S);
-        d->AddLine({x+6*S,y+6*S},{x+10*S,y+10*S},ink,1.2f*S);
+        d->AddCircle({x+4.7f*S,y+4.7f*S},4*S,ink,20,1.25f*S);
+        d->AddLine({x+8*S,y+8*S},{x+13*S,y+13*S},ink,1.4f*S);
     } else if(index==3) {
         d->AddRect({x,y},{x+17*S,y+13*S},ink,2*S,0,1.5f*S);
         d->AddRect({x+7*S,y+6*S},{x+21*S,y+18*S},ink,2*S,0,1.5f*S);
@@ -2068,7 +2068,7 @@ void drawUi(Settings& s, UiState& u, float dt) {
         }
         struct MenuLink { int page; Text label; };
         constexpr MenuLink links[]={{0,Text::FarmShort},{12,Text::TradeNav},{9,Text::Touches},{11,Text::Awakenings},{8,Text::Leash},
-            {13,Text::AppearanceTab},{3,Text::Overlays},{7,Text::Calculator},{4,Text::Settings}};
+            {13,Text::AppearanceNav},{3,Text::Overlays},{7,Text::Calculator},{4,Text::Settings}};
         constexpr auto pageCount=static_cast<int>(std::size(links));
         if(std::ranges::none_of(links,[&](MenuLink link) { return link.page==u.page; })) u.page=0;
         const float navStep=std::min(36*S,(size.y-125*S)/pageCount);
@@ -2088,20 +2088,30 @@ void drawUi(Settings& s, UiState& u, float dt) {
             storage->SetFloat(id,glow);
             if(glow>.01f) d->AddRectFilled(q,{q.x+nav-16*S,q.y+navHeight},color(Mint,glow*.04f));
             if(selected) d->AddRectFilled({p.x,q.y+7*S},{p.x+2*S,q.y+23*S},color(Mint));
+            const ImU32 navInk=selected ? Mint:Muted;
             if(narrow && i==13) {
                 const auto* compact=T(s,Text::AppearanceNavShort);
                 const auto extent=ImGui::GetFont()->CalcTextSizeA(10*S,10000,0,compact);
-                text(d,{q.x+(nav-16*S-extent.x)*.5f,q.y+(navHeight-extent.y)*.5f},compact,10,selected ? Mint:Muted);
-            } else if(narrow) icon(d,{q.x+(i==12 ? 10:6)*S,q.y+(i==12 ? 10:6)*S},i,color(selected ? Mint:Muted));
-            else if(i==12 || i==13) {
-                const float room=nav-(i==12 ? 48:34)*S;
-                const float font=std::min(16*S,room/std::max(1.f,ImGui::CalcTextSize(T(s,label)).x)*ImGui::GetFontSize());
-                d->AddText(ImGui::GetFont(),font,{q.x+10*S,q.y+5*S},color(selected ? Mint:Muted),T(s,label));
-                if(i==12)icon(d,{q.x+nav-34*S,q.y+(navHeight-10*S)*.5f},i,color(selected ? Mint:Muted));
-            } else text(d,{q.x+10*S,q.y+5*S},T(s,label),16,selected ? Mint:Muted);
+                text(d,{q.x+(nav-16*S-extent.x)*.5f,q.y+(navHeight-extent.y)*.5f},compact,10,navInk);
+            } else if(narrow) icon(d,{q.x+(i==12 ? 8:6)*S,q.y+(i==12 ? (navHeight/S-14)*.5f:6)*S},i,color(navInk));
+            else {
+                const int firstVertex=d->VtxBuffer.Size;
+                text(d,{q.x+10*S,q.y+5*S},T(s,label),16,navInk);
+                if(i==12) {
+                    const auto extent=ImGui::GetFont()->CalcTextSizeA(16*S,10000,0,T(s,label));
+                    float top=q.y+5*S,bottom=top+16*S;
+                    if(d->VtxBuffer.Size>firstVertex) {
+                        top=bottom=d->VtxBuffer[firstVertex].pos.y;
+                        for(int v=firstVertex;v<d->VtxBuffer.Size;++v) {
+                            top=std::min(top,d->VtxBuffer[v].pos.y);bottom=std::max(bottom,d->VtxBuffer[v].pos.y);
+                        }
+                    }
+                    icon(d,{q.x+10*S+extent.x+5*S,(top+bottom)*.5f-7*S},i,color(navInk));
+                }
+            }
             if(narrow) hint(T(s,label));
             if(clicked) u.page=i;
-            if(u.page==i) pageTitle=i==12 ? Text::TradeSearch:label;
+            if(u.page==i) pageTitle=i==12 ? Text::TradeSearch:i==13 ? Text::AppearanceTab:label;
             ImGui::PopID();
         }
         const char* versionLabel=T(s,Text::VersionLabel);
