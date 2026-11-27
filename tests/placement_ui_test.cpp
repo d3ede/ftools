@@ -127,6 +127,14 @@ int main() {
         ImGui::ActivateItemByID(id);frame();
         assert(!settings.hideLootNotifications && state.changed && settings.language==language);
         state.changed=false;
+        const auto timestamp=ImHashStr("###toggle",0,content->GetID("chat-timestamps"));
+        ImGui::ActivateItemByID(timestamp);frame();
+        assert(settings.chatTimestamps && state.changed && settings.language==language);
+        for(auto status:{ChatTimestampStatus::Error,ChatTimestampStatus::Unsupported}){state.chatTimestampStatus=status;frame();}
+        state.changed=false;
+        ImGui::ActivateItemByID(timestamp);frame();
+        assert(!settings.chatTimestamps && state.changed && settings.language==language);
+        state.changed=false;
         const auto gift=ImHashStr("###toggle",0,content->GetID("online-gift-notifications"));
         ImGui::ActivateItemByID(gift);frame();
         assert(settings.onlineGiftNotifications && state.changed && settings.language==language);

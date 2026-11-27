@@ -5,6 +5,8 @@
 
 // Instruction anchors for the supported x86 ABI. Only addresses/relative calls are masked.
 namespace ftools::source::signatures {
+inline constexpr std::string_view chatRebuild =
+    "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 20 56 57 A1 ?? ?? ?? ?? 33 C5 50 8D 45 F4 64 A3 00 00 00 00 8B F1 89 75 F0 68 00 00 00 FF 8D 8E 90 13 00 00 68 ?? ?? ?? ?? E8 ?? ?? ?? ??";
 inline constexpr std::string_view appearanceModelCreate =
     "56 8B F1 8B 8E 7C 10 00 00 85 C9 74 10 8B 01 6A 01 FF 10 C7 86 7C 10 00 00 00 00 00 00 A1 ?? ?? ?? ?? B9 ?? ?? ?? ?? 53 33 DB 6A 01 38 98 9C 06 00 00 0F 95 C3 83 C3 0B 53 6A 05 FF 35 ?? ?? ?? ?? E8 ?? ?? ?? ??";
 inline constexpr std::string_view appearanceModelDraw =

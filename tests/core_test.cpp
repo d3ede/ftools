@@ -14,7 +14,8 @@ int main(int argc,char** argv) {
     std::filesystem::create_directories(root);
     auto path=root/"settings.ini";
     ftools::Settings s;
-    assert(s.language==ftools::Language::English && !s.hideLootNotifications);
+    assert(s.language==ftools::Language::English && !s.hideLootNotifications && !s.chatTimestamps);
+    s.chatTimestamps=true;
     s.hideLootNotifications=true;
     assert(!s.onlineGiftNotifications);
     s.onlineGiftNotifications=true;
@@ -26,7 +27,7 @@ int main(int argc,char** argv) {
     s.damage.expanded=true; s.experience.visible=false; s.damage.x=.72f;
     assert(ftools::saveSettings(path,s));
     auto loaded=ftools::loadSettings(path);
-    assert(loaded.hideLootNotifications && loaded.onlineGiftNotifications);
+    assert(loaded.hideLootNotifications && loaded.onlineGiftNotifications && loaded.chatTimestamps);
     assert(loaded.markViewedShops && loaded.viewedShopResetMinutes==45);
     assert(loaded.language==s.language && std::abs(loaded.opacity-.27f)<.0001f);
     assert(std::abs(loaded.bodyOpacity-.42f)<.0001f);
@@ -36,14 +37,15 @@ int main(int argc,char** argv) {
         out<<"language=ru\ndamage.expanded=0\nexperience.expanded=0\ndamage.x=0.72\nviewedShopResetMinutes=9999\n";
     }
     loaded=ftools::loadSettings(path);
-    assert(!loaded.hideLootNotifications && !loaded.onlineGiftNotifications);
+    assert(!loaded.hideLootNotifications && !loaded.onlineGiftNotifications && !loaded.chatTimestamps);
     assert(!loaded.markViewedShops && loaded.viewedShopResetMinutes==ftools::MaxShopResetMinutes);
     assert(loaded.damage.expanded && loaded.experience.expanded);
     assert(loaded.language==ftools::Language::Russian && std::abs(loaded.damage.x-.72f)<.0001f);
     for(const auto* value:{"0","1","garbage","2","-1"}) {
-        {std::ofstream out(path);out<<"language=ru\nhideLootNotifications="<<value<<'\n';}
+        {std::ofstream out(path);out<<"language=ru\nhideLootNotifications="<<value<<"\nchatTimestamps="<<value<<'\n';}
         loaded=ftools::loadSettings(path);
         assert(loaded.hideLootNotifications==(std::string_view(value)=="1"));
+        assert(loaded.chatTimestamps==(std::string_view(value)=="1"));
         assert(loaded.language==ftools::Language::Russian);
     }
     loaded.hideLootNotifications=false;

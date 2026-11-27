@@ -62,6 +62,8 @@ Use **Settings → Hide game loot popups** to hide new on-screen item and penya 
 
 Enable **Settings → Online gift notification** in-game. FTools plays one sound when the game confirms that the online gift is ready. The outline stays on the visible gift icon until the gift is collected. The setting is off by default and is saved.
 
+Enable **Settings → Chat timestamps** to prefix game chat messages with their local arrival time as `[HH:MM]`, without seconds. The setting is off by default and is saved. Toggling it updates retained messages whose arrival was observed by FTools; earlier messages with no recorded time remain unchanged. Native chat colors and filtering are preserved.
+
 Item icons load from the game's `Item/` resources as loot entries and item rows come into view. The bounded texture cache replaces older images as needed, so new items can still display their icons during long sessions. Temporary loading failures retry at most once per second while the item is visible. Missing or unsupported files show a placeholder.
 
 Choose **Settings → Language** to change language. Enable or hide widgets under **Overlays**, then use **Arrange overlays** to position them. Changes save automatically. The archive's [INSTALL.txt](INSTALL.txt) contains short English and Russian instructions.

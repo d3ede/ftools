@@ -264,3 +264,26 @@ Enabled wing selections also check the native attachment pointer and item ID in
 the existing 100 ms appearance poll. Replacement or removal of that attachment
 requests a rebuild even when the main actor/model identity is unchanged. Stable
 attachments do not rebuild. No inventory or selected settings are overwritten.
+
+### Native chat timestamps
+
+`chatTimestamps` defaults to off and persists in settings. The optional client
+binding cross-checks the main chat replay routine, its history manager, and the
+shared rich-text parser through independent call sites and calling conventions.
+Unsupported bindings leave the setting available with a localized status.
+
+The notification observer retains at most 768 pointer/content fingerprints and
+local `[HH:MM]` arrival times, without copying message bodies into a log. Formatting
+is restricted to the registered main chat's text object. Native message colors,
+formatting arguments and return values pass through unchanged; notification,
+speech and network text are not modified. The general parser hook is disabled
+while the option is off. Direct chat deliveries are distinguished from history
+replay by their verified return address. Unobserved historical messages receive
+no invented timestamp.
+
+Toggling the setting uses the native history replay, preserves a scrolled-up
+position, and removes prefixes when disabled. Chat window recreation is checked
+at most four times per second while enabled. The `chat-timestamps` fixture checks
+local formatting, live and replayed messages, byte-preserved Cyrillic text,
+non-chat exclusion, bounds, argument/last-error preservation, toggle restoration,
+scroll and saved settings. Relocation fixtures reject a changed parser ABI.

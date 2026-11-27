@@ -20,6 +20,7 @@ struct Settings {
     bool automaticUpdates = false;
     bool cursor = true;
     bool hideLootNotifications = false;
+    bool chatTimestamps = false;
     bool onlineGiftNotifications = false;
     bool markViewedShops = false;
     int viewedShopResetMinutes = DefaultShopResetMinutes;

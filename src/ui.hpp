@@ -11,6 +11,7 @@
 #include "terrain.hpp"
 #include "touch_statistics.hpp"
 #include "trade.hpp"
+#include "chat_timestamps.hpp"
 #include <ftools/api.h>
 #include <array>
 #include <functional>
@@ -32,6 +33,7 @@ struct UiState {
     bool saveSettingsNow=false;
     bool hasData = false, sourceAvailable=false, changed = false, saveError = false;
     SourceState sourceState=SourceState::None;
+    ChatTimestampStatus chatTimestampStatus=ChatTimestampStatus::Off;
     int page = 0;
     Calculator calculator;
     TradeState trade;

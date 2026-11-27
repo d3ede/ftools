@@ -1,4 +1,5 @@
 #pragma once
+#include "chat_timestamps.hpp"
 #include "../shop_visits.hpp"
 #include "../trade.hpp"
 #include "../appearance.hpp"
@@ -88,6 +89,7 @@ public:
     bool readAwakenings(AwakeningStatistics& output, bool& storageError) const noexcept;
     void disconnect();
     void hideLootNotifications(bool hidden) noexcept;
+    ChatTimestampStatus chatTimestamps(bool enabled) noexcept;
     OnlineGift onlineGift() const noexcept;
     bool shopTrackingAvailable() const noexcept;
     TradeSnapshot tradeSnapshot() const;

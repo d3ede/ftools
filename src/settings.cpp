@@ -49,6 +49,7 @@ Settings loadSettings(const std::filesystem::path& path) {
         else if (key == "automaticUpdates") { if(value=="0" || value=="1") s.automaticUpdates=value=="1"; }
         else if (key == "cursor") input >> s.cursor;
         else if (key == "hideLootNotifications") { if(value=="0" || value=="1") s.hideLootNotifications=value=="1"; }
+        else if (key == "chatTimestamps") { if(value=="0" || value=="1") s.chatTimestamps=value=="1"; }
         else if (key == "onlineGiftNotifications") { if(value=="0" || value=="1") s.onlineGiftNotifications=value=="1"; }
         else if (key == "markViewedShops") { if(value=="0" || value=="1") s.markViewedShops=value=="1"; }
         else if (key == "viewedShopResetMinutes") {
@@ -121,6 +122,7 @@ bool saveSettings(const std::filesystem::path& path, const Settings& settings) {
          << "\nbodyOpacity=" << s.bodyOpacity << "\nanimations=" << s.animations << "\ncursor=" << s.cursor << "\nconvertCurrency=" << s.convertCurrency << "\nautoLeft=" << s.autoLeft;
     file << "\nautomaticUpdates=" << s.automaticUpdates
          << "\nhideLootNotifications=" << s.hideLootNotifications
+         << "\nchatTimestamps=" << s.chatTimestamps
          << "\nonlineGiftNotifications=" << s.onlineGiftNotifications
          << "\nmarkViewedShops=" << s.markViewedShops
          << "\nviewedShopResetMinutes=" << s.viewedShopResetMinutes;

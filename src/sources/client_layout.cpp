@@ -308,6 +308,21 @@ bool discoverClientLayout(const Memory& memory, std::uint32_t base, ClientLayout
         }
         if(valid) result.appearancePreview=p;
     }
+    if(const auto rebuild=image.find(signatures::chatRebuild);rebuild) {
+        const auto append=image.call(result.notification+0x44f),wrapper=image.call(rebuild+0x10e);
+        const auto edit=image.call(append+0x34),parser=image.call(wrapper+0x2e);
+        const auto count=image.value(rebuild+0x8b),manager=count>=0x120 ? count-0x120:0;
+        if(append && wrapper && edit && parser && image.data(manager,0x700) &&
+           image.value(rebuild+0xcb)==manager+0x11c && image.value(rebuild+0x1ed)==manager+0x120 &&
+           image.value(result.handlers[2]+0x411)==manager && image.value(money+0x487)==manager &&
+           image.code(result.notification+0x206,"68 82 03 00 00") &&
+           image.code(append,"55 8B EC 83 E4 F8 83 EC 08 53 57 6A 71") && image.code(append+0x98,"C2 0C 00") &&
+           image.code(edit+0x11,"8B B3 68 07 00 00 8D BB 20 07 00 00") && image.call(edit+0x3b)==parser &&
+           image.code(rebuild+0x108,"8D 8F B0 1A 00 00") && image.code(rebuild+0x23d,"C3") &&
+           image.code(parser,"55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 58") &&
+           image.code(parser+0x31,"8B 45 18 89 45 9C 8B 45 1C 89 45 C4 8B 45 20 89 45 C0") && image.code(parser+0x58b,"C2 24 00"))
+            result.chat={parser,rebuild,manager,edit+0x40};
+    }
     output=result;
     return true;
 }

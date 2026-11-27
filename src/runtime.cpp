@@ -753,6 +753,8 @@ public:
         updateAppearancePreview();
         drawUi(settings,ui,dt);
         updateTrade();
+        ui.chatTimestampStatus=ui.preview ? (settings.chatTimestamps ? ChatTimestampStatus::Active:ChatTimestampStatus::Off):
+            live ? live->chatTimestamps(settings.chatTimestamps):(settings.chatTimestamps ? ChatTimestampStatus::Waiting:ChatTimestampStatus::Off);
         updateAppearance();
         updateShopVisits();
         if(ui.checkUpdates) { ui.checkUpdates=false; updater.check(); }

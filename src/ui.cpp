@@ -1305,6 +1305,13 @@ void settingsPage(Settings& s, UiState& u) {
     ImGui::Spacing(); ImGui::Spacing();
     u.changed |= toggle(s,"hide-loot-notifications",Text::HideLootNotifications,s.hideLootNotifications,Text::HideLootNotificationsHint);
     ImGui::Spacing();
+    u.changed |= toggle(s,"chat-timestamps",Text::ChatTimestamps,s.chatTimestamps,Text::ChatTimestampsHint);
+    if(s.chatTimestamps && (u.chatTimestampStatus==ChatTimestampStatus::Unsupported || u.chatTimestampStatus==ChatTimestampStatus::Error)) {
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextColored({.95f,.7f,.35f,1},"%s",T(s,Text::ChatTimestampsUnavailable));
+        ImGui::PopTextWrapPos();
+    }
+    ImGui::Spacing();
     u.changed |= toggle(s,"online-gift-notifications",Text::OnlineGiftNotifications,s.onlineGiftNotifications,Text::OnlineGiftNotificationsHint);
     ImGui::Spacing();
     const char* markShops=T(s,Text::MarkViewedShops);

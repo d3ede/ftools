@@ -262,6 +262,19 @@ void discovery() {
         f.memory.put(renderer+0xdf7,std::uint8_t{0x10});f.expected.appearancePreview={};f.accept();
         f.memory.put(mapper+0x101,std::uint32_t{9});f.expected.appearanceBuild=f.expected.appearanceActive=0;f.accept();
     }
+    for(auto base:{0x400000u,0x17000000u}) {
+        Fixture f{base};const auto rebuild=base+0x4800,append=base+0x4b00,edit=base+0x4c00,wrapper=base+0x4d00,parser=base+0x5000,manager=base+0xa600;
+        f.memory.pattern(rebuild,signatures::chatRebuild);f.memory.put(rebuild+0x8b,manager+0x120);f.memory.put(rebuild+0xcb,manager+0x11c);
+        f.memory.put(rebuild+0x1ed,manager+0x120);f.memory.put(f.expected.handlers[2]+0x411,manager);f.memory.put(f.expected.handlers[4]+0x487,manager);
+        f.memory.pattern(f.expected.notification+0x206,"68 82 03 00 00");f.memory.call(f.expected.notification+0x44f,append);
+        f.memory.pattern(append,"55 8B EC 83 E4 F8 83 EC 08 53 57 6A 71");f.memory.pattern(append+0x98,"C2 0C 00");f.memory.call(append+0x34,edit);
+        f.memory.pattern(edit+0x11,"8B B3 68 07 00 00 8D BB 20 07 00 00");f.memory.call(edit+0x3b,parser);
+        f.memory.pattern(rebuild+0x108,"8D 8F B0 1A 00 00");f.memory.call(rebuild+0x10e,wrapper);f.memory.pattern(rebuild+0x23d,"C3");
+        f.memory.call(wrapper+0x2e,parser);f.memory.pattern(parser,"55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 58");
+        f.memory.pattern(parser+0x31,"8B 45 18 89 45 9C 8B 45 1C 89 45 C4 8B 45 20 89 45 C0");f.memory.pattern(parser+0x58b,"C2 24 00");
+        f.expected.chat={parser,rebuild,manager,edit+0x40};f.accept();
+        f.memory.put(parser+0x58c,std::uint8_t{0x20});f.expected.chat={};f.accept();
+    }
     auto resources=Fixture{};resources.memory.image.resize(0x16000);
     resources.expected.size=0x16000;resources.memory.put(resources.memory.base+0x80+offsetof(IMAGE_NT_HEADERS32,OptionalHeader)+offsetof(IMAGE_OPTIONAL_HEADER32,SizeOfImage),std::uint32_t{0x16000});
     resources.memory.put(resources.memory.base+0x80+offsetof(IMAGE_NT_HEADERS32,FileHeader)+offsetof(IMAGE_FILE_HEADER,TimeDateStamp),std::uint32_t{123456});
@@ -315,6 +328,8 @@ void file(const char* path) {
         std::memcpy(memory.image.data()+section.VirtualAddress,bytes.data()+section.PointerToRawData,section.SizeOfRawData);
     }
     ClientLayout layout;assert(discoverClientLayout(memory,memory.base,layout));
+    assert(layout.chat.parser && layout.chat.rebuild && layout.chat.manager);
+    std::cout<<"Optional chat timestamps: bound\n";
     assert(layout.worldView && layout.worldProjection && layout.worldViewport);
     std::cout<<"Local client layout verified: handlers="<<layout.handlers.size()<<", player=0x"<<std::hex<<layout.player<<", XP=0x"<<layout.experience<<", windows=0x"<<layout.windows<<", world view=0x"<<layout.worldView<<", random option update=0x"<<layout.randomOptionUpdate<<std::dec<<"\n";
     std::cout<<"Optional online gift HUD: "<<(layout.onlineGiftWorld ? "bound" : "unavailable")<<"\n";

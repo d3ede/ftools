@@ -1,5 +1,6 @@
 #include "event_tap.hpp"
 #include "touch_store.hpp"
+#include "chat_timestamps_native.hpp"
 #include <windows.h>
 #include <MinHook.h>
 #include <atomic>
@@ -76,6 +77,7 @@ struct ScopedFlag {
     ~ScopedFlag() {flag=previous;}
 };
 void __fastcall notificationHook(void* self,void*,const char* text,std::uint32_t object,std::uint32_t color,std::uint32_t type,std::uint32_t extra) {
+    ChatTimestampNotification timestamp(self);
 #ifdef _MSC_VER
     const auto caller=reinterpret_cast<std::uintptr_t>(_ReturnAddress());
 #else
