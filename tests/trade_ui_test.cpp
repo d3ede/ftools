@@ -27,6 +27,20 @@ int main() {
     for(auto language:{Language::English,Language::Russian}) {
         settings.language=language;io.DisplaySize={1280,800};state.menuSize={900,650};frame();frame();
         assert(state.page==12 && t.visible.size()==300);
+        auto* table=ImGui::TableFindByID(content()->GetID("trade-results-v2"));assert(table);
+        assert(table->OuterRect.GetHeight()>content()->Size.y*.75f);
+        unsigned tooltipCalls=0;
+        state.resolveTradeTooltip=[&](const TradeOffer& offer,std::size_t index,std::uint64_t generation) {
+            assert(index<t.snapshot.offers.size() && t.snapshot.offers[index]==offer && generation==t.snapshot.generation);++tooltipCalls;
+            return TradeTooltip{{{"Helmet\n",0xff008000},{"Defense 344 ~ 346\nRequired level: 105\nSet bonus (4/4): HP +15%\nSTR +1",0xff0000ff}},true};
+        };
+        io.AddMousePosEvent((table->Columns[1].WorkMinX+table->Columns[1].WorkMaxX)*.5f,table->InnerRect.Min.y+36);
+        for(int i=0;i<40;++i)frame();
+        assert(tooltipCalls==1 && t.tooltip.available);
+        io.AddMousePosEvent(-100,-100);frame();
+        activate("trade-filter-button");
+        bool popup=false;for(auto* w:ImGui::GetCurrentContext()->Windows)if(w->Active && (w->Flags&ImGuiWindowFlags_Popup))popup=true;
+        assert(popup);io.AddKeyEvent(ImGuiKey_Escape,true);frame();io.AddKeyEvent(ImGuiKey_Escape,false);frame();frame();
         auto* w=content();assert(w);
         ImGui::ActivateItemByID(w->GetID("###trade-name"));frame();frame();
         io.AddInputCharactersUTF8("Scroll");frame();frame();assert(t.visible.size()==150);
@@ -43,7 +57,7 @@ int main() {
             assert(!state.sessionCommand && !state.changed);
         }
         for(auto status:{TradeStatus::Closed,TradeStatus::Unavailable,TradeStatus::Error}) {t.snapshot.status=status;frame();frame();}
-        t.snapshot.status=TradeStatus::Ready;t.dirty=true;
+        t.snapshot.status=TradeStatus::Ready;t.dirty=true;t.tooltipIndex=TradeLimit;t.hasSelection=false;
     }
     ImGui::DestroyContext();std::cout<<"Trade EN/RU navigation, input, filters, refresh, seller actions, pending isolation and viewport bounds passed\n";
 }

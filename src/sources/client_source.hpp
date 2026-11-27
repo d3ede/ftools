@@ -91,6 +91,7 @@ public:
     OnlineGift onlineGift() const noexcept;
     bool shopTrackingAvailable() const noexcept;
     TradeSnapshot tradeSnapshot() const;
+    TradeTooltip tradeTooltip(const TradeOffer&,std::size_t index,std::uint64_t generation) const;
     std::shared_ptr<const AppearanceCatalog> appearanceCatalog(bool advance,bool reload=false);
     IDirect3DTexture9* appearancePreview(IDirect3DDevice9*,const AppearanceOptions&,unsigned,unsigned,float,AppearancePreviewStatus&);
     void clearAppearancePreview() noexcept;

@@ -187,24 +187,25 @@ TradeSnapshot readTrade(const Memory& memory,const ClientLayout& layout) {
     };
     for(const auto& row:rows) {
         TradeOffer offer;offer.sellerId=row[1];
-        std::uint32_t price=0,property=0;std::uint16_t quantity=0;
+        std::uint32_t property=0;std::array<std::uint32_t,2> prices{};std::int16_t quantity=0;
         ItemMetadata metadata;
         if(row[0]<0x10000 || row[0]>UINT32_MAX-0xc8 || !offer.sellerId || offer.sellerId==UINT32_MAX ||
-           !read(memory,row[0]+8,offer.item) || !offer.item || !read(memory,row[0]+12,price) || price>INT32_MAX ||
-           !read(memory,row[0]+0x70,quantity) || !quantity || quantity>INT16_MAX ||
+           !read(memory,row[0]+8,offer.item) || !offer.item || !read(memory,row[0]+0x30,prices) ||
+           prices[0]>INT32_MAX || prices[1]>INT32_MAX || !read(memory,row[0]+0xc,quantity) || quantity<=0 ||
            !readItemProperty(memory,layout,offer.item,property) || property>UINT32_MAX-0x254 ||
            !readItemMetadata(memory,layout,offer.item,metadata) ||
            !read(memory,property+0x250,offer.level) || !read(memory,property+0x88,offer.gender) ||
            !read(memory,property+0x7c,offer.job) || !string(row[2],offer.seller) || offer.seller.empty() ||
            !string(row[3],offer.shop)) return error();
-        offer.price=price;offer.quantity=quantity;offer.name=metadata.name.data();
+        offer.price=prices[0];offer.perin=prices[1];offer.quantity=quantity;offer.name=metadata.name.data();
         if(offer.level<=0 || offer.level==INT32_MAX) offer.level=1;
         if(offer.level>200) return error();
         if(offer.gender<0 || offer.gender>1) offer.gender=-1;
         if(offer.job<0 || offer.job>=40) offer.job=-1;
-        std::array<std::uint32_t,2> itemAfter{};std::uint16_t quantityAfter=0;
-        if(!read(memory,row[0]+8,itemAfter) || itemAfter[0]!=offer.item || itemAfter[1]!=price ||
-           !read(memory,row[0]+0x70,quantityAfter) || quantityAfter!=quantity) return error();
+        std::uint32_t itemAfter=0;std::array<std::uint32_t,2> pricesAfter{};std::int16_t quantityAfter=0;
+        if(!read(memory,row[0]+8,itemAfter) || itemAfter!=offer.item ||
+           !read(memory,row[0]+0x30,pricesAfter) || pricesAfter!=prices ||
+           !read(memory,row[0]+0xc,quantityAfter) || quantityAfter!=quantity) return error();
         result.offers.push_back(std::move(offer));
     }
     for(std::size_t i=0;i<result.jobs.size();++i) {
@@ -221,6 +222,53 @@ TradeSnapshot readTrade(const Memory& memory,const ClientLayout& layout) {
        !read(memory,player+0x320,character) || character!=result.character ||
        !read(memory,player+0x16c,world) || world!=result.world) return error();
     result.status=TradeStatus::Ready;return result;
+}
+bool tradeItem(const Memory& memory,const ClientLayout& layout,const TradeOffer& offer,std::size_t index,std::uint32_t& item,std::uint32_t& property) noexcept {
+    item=property=0;const auto window=tradeWindow(memory,layout);
+    std::array<std::uint32_t,2> list{},prices{};std::array<std::uint32_t,4> row{};
+    std::uint32_t id=0;std::int16_t quantity=0;
+    if(!window || !read(memory,window+0x1098,list) || list[1]<list[0] || (list[1]-list[0])%16 ||
+       (list[1]-list[0])/16>TradeLimit || index>=(list[1]-list[0])/16 ||
+       !read(memory,list[0]+static_cast<std::uint32_t>(index)*16,row) || row[1]!=offer.sellerId ||
+       row[0]<0x10000 || row[0]>UINT32_MAX-0xc8 || !read(memory,row[0]+8,id) || id!=offer.item ||
+       !read(memory,row[0]+0xc,quantity) || quantity!=offer.quantity ||
+       !read(memory,row[0]+0x30,prices) || prices[0]!=offer.price || prices[1]!=offer.perin ||
+       !readItemProperty(memory,layout,id,property)) return false;
+    item=row[0];return true;
+}
+bool readTradeTooltip(const Memory& memory,std::uint32_t rich,TradeTooltip& output) {
+    output={};constexpr std::size_t limit=8192;
+    std::uint32_t text=0,colors=0;std::int32_t length=0,count=0,capacity=0;
+    if(rich<0x10000 || rich>UINT32_MAX-0x68 || !read(memory,rich,text) || text<0x10010 ||
+       !read(memory,text-12,length) || length<=0 || length>static_cast<int>(limit) || text>UINT32_MAX-limit ||
+       !read(memory,rich+0x1c,colors) || colors<0x10000 || colors>UINT32_MAX-limit*4 ||
+       !read(memory,rich+0x20,count) || !read(memory,rich+0x24,capacity) || count<length || count>static_cast<int>(limit) || capacity<count) return false;
+    std::vector<char> bytes(length+1);std::vector<std::uint32_t> ink(length);
+    if(!memory.read(text,std::as_writable_bytes(std::span(bytes))) || bytes[length] ||
+       std::find(bytes.begin(),bytes.end()-1,'\0')!=bytes.end()-1 ||
+       !memory.read(colors,std::as_writable_bytes(std::span(ink)))) return false;
+    const bool utf8=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,bytes.data(),length,nullptr,0)>0;
+    TradeTooltip result;
+    for(std::size_t i=0;i<static_cast<std::size_t>(length);) {
+        const auto color=ink[i];const auto c=static_cast<unsigned char>(bytes[i]);
+        std::string glyph;std::size_t size=1;
+        if(c=='\r') {++i;continue;}
+        if(c=='\t') glyph="    ";
+        else if(c<32 && c!='\n') return false;
+        else if(utf8) {
+            size=c<0x80 ? 1:c<0xe0 ? 2:c<0xf0 ? 3:4;
+            if(i+size>static_cast<std::size_t>(length)) return false;
+            glyph.assign(bytes.data()+i,size);
+        } else {
+            wchar_t wide=0;char encoded[4]{};
+            if(MultiByteToWideChar(1251,0,bytes.data()+i,1,&wide,1)!=1) return false;
+            const int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,&wide,1,encoded,4,nullptr,nullptr);
+            if(n<=0) return false;glyph.assign(encoded,n);
+        }
+        if(result.spans.empty() || result.spans.back().color!=color) result.spans.push_back({{},color});
+        result.spans.back().text+=glyph;i+=size;
+    }
+    result.available=!result.spans.empty();output=std::move(result);return output.available;
 }
 bool readHudLayout(const Memory& memory,const ClientLayout& layout,HudLayout& output) noexcept {
     output={};

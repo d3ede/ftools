@@ -26,6 +26,8 @@ OnlineGift readOnlineGift(const Memory&,const ClientLayout&) noexcept;
 ShopBrowse readShopBrowse(const Memory&,const ClientLayout&) noexcept;
 std::uint32_t tradeWindow(const Memory&,const ClientLayout&) noexcept;
 TradeSnapshot readTrade(const Memory&,const ClientLayout&);
+bool readTradeTooltip(const Memory&,std::uint32_t rich,TradeTooltip&);
+bool tradeItem(const Memory&,const ClientLayout&,const TradeOffer&,std::size_t index,std::uint32_t& item,std::uint32_t& property) noexcept;
 ShopSign readShopSign(const Memory&,std::uint32_t owner,const ShopVisits* visited=nullptr) noexcept;
 ShopSign readShopBoard(const Memory&,std::uint32_t address,const ShopVisits* visited=nullptr) noexcept;
 std::uint32_t shopBoardForDraw(const Memory&,const ClientLayout::Shops&,const ShopDrawOrigin&) noexcept;

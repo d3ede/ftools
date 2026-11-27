@@ -126,7 +126,21 @@ void discovery() {
         f.memory.pattern(find,"55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 08");
         f.memory.pattern(create,"53 8B DC 83 EC 08 83 E4 F8");
         f.memory.pattern(list,"83 FE 05 74 20 83 FE 0E 74 1B 83 FE 0F 74 16 8B 8F 90 10 00 00 8D 04 F6 8D 04 C5 ?? ?? ?? ?? 50 E8 ?? ?? ?? ??");
-        f.memory.put(list+27,t.jobs);f.accept();
+        f.memory.put(list+27,t.jobs);f.memory.pattern(code+0x4d40,signatures::tradePrice);f.accept();
+        const auto tooltipSite=code+0x4d80,wrapper=code+0x4e00,richCreate=code+0x5200,tooltipBuild=code+0x5400,richDestroy=code+0x5500;
+        f.memory.pattern(tooltipSite,signatures::tradeTooltip);f.memory.put(tooltipSite+1,t.manager);f.memory.call(tooltipSite+20,wrapper);
+        f.memory.pattern(wrapper,"53 8B DC 83 EC 08 83 E4 F8 83 C4 04 55");
+        f.memory.pattern(wrapper+0x84,"68 ?? ?? ?? ?? 8D 8D 70 FF FF FF E8 ?? ?? ?? ?? FF 73 10 8B 4D EC 8D 85 70 FF FF FF 50 57 56 C7 45 FC 00 00 00 00 E8 ?? ?? ?? ??");
+        f.memory.call(wrapper+0x8f,richCreate);f.memory.call(wrapper+0xaa,tooltipBuild);f.memory.call(wrapper+0x2e9,richDestroy);
+        f.memory.pattern(richCreate,"55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00");
+        f.memory.pattern(richDestroy,"55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00");
+        f.memory.pattern(richCreate+0x8d,"8D 4E 18 C7 45 FC 01 00 00 00 E8 ?? ?? ?? ?? 8D 4E 2C C6 45 FC 02 E8 ?? ?? ?? ?? 8D 4E 40");
+        f.memory.pattern(richDestroy+0x25,"8D 4E 54 E8 ?? ?? ?? ?? 8D 4E 40 E8 ?? ?? ?? ?? 8D 4E 2C E8 ?? ?? ?? ?? 8D 4E 18");
+        f.memory.pattern(tooltipBuild,"53 8B DC 83 EC 08 83 E4 F8 83 C4 04 55");
+        f.memory.pattern(tooltipBuild+0x47,"81 7B 14 FB 01 00 00 8B 43 0C 8B 73 08 8B 7B 10");
+        f.expected.trade.tooltipBuild=tooltipBuild;f.expected.trade.richCreate=richCreate;f.expected.trade.richDestroy=richDestroy;f.accept();
+        f.memory.put(richCreate,std::uint8_t{0xe9});f.expected.trade.tooltipBuild=f.expected.trade.richCreate=f.expected.trade.richDestroy=0;f.accept();
+        f.memory.put(richCreate,std::uint8_t{0x55});f.expected.trade.tooltipBuild=tooltipBuild;f.expected.trade.richCreate=richCreate;f.expected.trade.richDestroy=richDestroy;f.accept();
         const auto saved=t;
         f.memory.put(notify+0xe4,t.manager+4);f.expected.trade={};f.accept();
         f.expected.trade=saved;f.memory.put(notify+0xe4,t.manager);
@@ -307,7 +321,7 @@ void file(const char* path) {
     std::cout<<"Optional viewed shop signs: "<<(layout.shops.boards ? "bound" : "unavailable")<<"\n";
     std::cout<<"Optional character preview: "<<(layout.appearancePreview.render ? "bound" : "unavailable")<<"\n";
     std::cout<<"Optional appearance model builder: "<<(layout.appearanceBuild ? "bound" : "unavailable")<<"\n";
-    std::cout<<"Optional trade search: "<<(layout.trade.vtable ? "bound" : "unavailable")<<"\n";
+    std::cout<<"Optional trade search: "<<(layout.trade.vtable ? "bound" : "unavailable")<<"; full item tooltip: "<<(layout.trade.tooltipBuild ? "bound":"unavailable")<<"\n";
 }
 }
 int main(int argc,char** argv) {

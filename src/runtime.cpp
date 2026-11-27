@@ -522,6 +522,9 @@ public:
             ui.logo=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.logo));
             ui.resolveItem=[this](uint64_t id,std::string_view icon) { return loadItemVisual(id,icon); };
             ui.describeItem=[this](uint64_t id) { return loadItemVisual(id,{},false); };
+            ui.resolveTradeTooltip=[this](const TradeOffer& offer,std::size_t index,std::uint64_t generation) {
+                return live && ui.sourceAvailable ? live->tradeTooltip(offer,index,generation):TradeTooltip{};
+            };
             ui.appearanceSlotIcon=[this](unsigned slot) {return static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.appearanceSlot(slot)));};
         }
         subclassed=SetWindowSubclass(window,windowProc,reinterpret_cast<UINT_PTR>(this),reinterpret_cast<DWORD_PTR>(this))!=FALSE;

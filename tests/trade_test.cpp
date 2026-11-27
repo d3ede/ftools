@@ -1,5 +1,6 @@
 #include "trade.hpp"
 #include "sources/source_core.hpp"
+#include "sources/trade_native.hpp"
 #include <cassert>
 #include <cstring>
 #include <iostream>
@@ -37,7 +38,7 @@ struct Fixture {
         memory.put(0x50000,layout.trade.vtable);memory.put(0x50030,0x3bdu);
         memory.put(0x51098,std::array{0x60000u,0x60010u,0x60010u});
         memory.put(0x60000,std::array{0x70000u,10u,0x80000u,0x81000u});
-        memory.put(0x70008,1u);memory.put(0x7000c,2000000000u);memory.put(0x70070,std::uint16_t{32767});
+        memory.put(0x70008,1u);memory.put(0x7000c,32767u);memory.put(0x70030,std::array{2000000000u,0u});memory.put(0x70070,std::uint16_t{1});
         memory.put(layout.items,0x90000u);memory.put(layout.itemCount,2u);memory.put(0x90004,0xa0000u);
         memory.put(0xa0000,1u);memory.put(0xa0004,std::array<char,64>{"Scroll"});
         memory.put(0xa02a4,std::array<char,64>{"itm.dds"});
@@ -51,13 +52,19 @@ void snapshots() {
     auto s=readTrade(f.memory,f.layout);assert(s.status==TradeStatus::Ready && s.character==7 && s.world==9);
     assert(s.offers.size()==1 && s.offers[0].name=="Scroll" && s.offers[0].seller=="Seller");
     assert(s.offers[0].total()==65534000000000ull && s.offers[0].level==1 && s.offers[0].gender==0 && s.offers[0].job==1);
+    f.memory.put(0x70030,std::array{20000000u,2u});auto priced=readTrade(f.memory,f.layout);
+    assert(priced.status==TradeStatus::Ready && priced.offers[0].price==20000000 && priced.offers[0].perin==2 && priced.offers[0].unitValue()==220000000);
+    std::uint32_t record=0,property=0;
+    assert(tradeItem(f.memory,f.layout,priced.offers[0],0,record,property) && record==0x70000 && property==0xa0000);
+    auto wrong=priced.offers[0];++wrong.perin;assert(!tradeItem(f.memory,f.layout,wrong,0,record,property));
+    assert(!tradeItem(f.memory,f.layout,priced.offers[0],1,record,property));
     // Native CP1251 strings become printable UTF-8.
     f.memory.text(0x80000,"\xd4\xe5\xf5\xf2\xee");assert(readTrade(f.memory,f.layout).offers[0].seller=="Фехто");
     f.memory.put(0x51098,std::array{0u,0u,0u});assert(readTrade(f.memory,f.layout).status==TradeStatus::Ready);
     {Fixture x;x.memory.put(0x51098,std::array{0x60000u,0x60001u,0x60010u});auto bad=readTrade(x.memory,x.layout);assert(bad.status==TradeStatus::Error && bad.offers.empty());}
     {Fixture x;x.memory.put(0x51098,std::array{0x60000u,0x60000u+16*(TradeLimit+1),0x60000u+16*(TradeLimit+1)});assert(readTrade(x.memory,x.layout).status==TradeStatus::Error);}
-    {Fixture x;x.memory.put(0x70070,std::uint16_t{0});assert(readTrade(x.memory,x.layout).status==TradeStatus::Error);}
-    {Fixture x;x.memory.put(0x7000c,UINT32_MAX);assert(readTrade(x.memory,x.layout).status==TradeStatus::Error);}
+    {Fixture x;x.memory.put(0x7000c,std::uint16_t{0});assert(readTrade(x.memory,x.layout).status==TradeStatus::Error);}
+    {Fixture x;x.memory.put(0x70030,UINT32_MAX);assert(readTrade(x.memory,x.layout).status==TradeStatus::Error);}
     {Fixture x;x.memory.put(0x7fff4,200);assert(readTrade(x.memory,x.layout).status==TradeStatus::Error);}
     {Fixture x;x.memory.put(0x80002,'\n');assert(readTrade(x.memory,x.layout).status==TradeStatus::Error);}
     {Fixture x;x.memory.unstable=0x60000;assert(readTrade(x.memory,x.layout).status==TradeStatus::Error);}
@@ -91,6 +98,52 @@ void filtering() {
     ++s.world;t.replace(s);assert(t.favorites.empty());
     t.toggleFavorite(s.offers[0]);t.toggleFavorite(s.offers[0]);assert(t.favorites.empty());
 }
+void currencies() {
+    TradeState t;TradeSnapshot s;s.status=TradeStatus::Ready;s.character=1;s.world=1;
+    s.offers={{1,1,"Ticket","A","Shop",20000000,1,1,-1,-1,0},
+              {2,2,"Helmet","B","Shop",0,1,1,-1,-1,1},
+              {3,3,"Mixed","C","Shop",5000000,2,1,-1,-1,1},
+              {4,4,"Cheap","D","Shop",9000,100,1,-1,-1,0}};
+    t.replace(s);t.rebuild();assert((t.visible==std::vector<std::size_t>{3,0,1,2}));
+    t.sorting={{TradeColumn::Price,true}};t.dirty=true;t.rebuild();assert((t.visible==std::vector<std::size_t>{2,1,0,3}));
+    t.filter.minPrice=100000000;t.filter.maxPrice=100000000;t.dirty=true;t.rebuild();assert((t.visible==std::vector<std::size_t>{1}));
+    t.filter.totalPrice=true;t.filter.minPrice=200000000;t.filter.maxPrice=210000000;t.dirty=true;t.rebuild();assert((t.visible==std::vector<std::size_t>{2}));
+    TradeOffer huge;huge.perin=INT32_MAX;huge.quantity=INT16_MAX;assert(huge.totalOverflow() && huge.total()==UINT64_MAX);
+}
+std::array<char,160> nativeText{};std::array<std::uint32_t,128> nativeColors{};
+void* ownedRich=nullptr;int richCreated=0,richDestroyed=0,richBuilt=0;
+void __thiscall richCreate(void* self,const char* empty) {assert(!*empty);ownedRich=self;++richCreated;}
+void __thiscall richDestroy(void* self) {assert(self==ownedRich);++richDestroyed;std::memset(self,0,0x68);ownedRich=nullptr;}
+void __thiscall richBuild(void* manager,void* item,void* property,void* rich,std::uint32_t window) {
+    assert(manager==reinterpret_cast<void*>(0xb0000) && item==reinterpret_cast<void*>(0x70000) && property==reinterpret_cast<void*>(0xa0000) && rich==ownedRich && window==0x3bd);++richBuilt;
+    const char* value="Helmet\n\xc7\xd9\xd2 344 ~ 346\n\xd1\xc8\xcb +1";
+    const auto length=static_cast<std::uint32_t>(std::strlen(value));std::memcpy(nativeText.data()+4,&length,4);std::memcpy(nativeText.data()+16,value,length+1);
+    nativeColors.fill(0xff000000);for(unsigned i=7;i<length;++i)nativeColors[i]=0xff0000ff;
+    const auto text=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(nativeText.data()+16));
+    const auto colors=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(nativeColors.data()));
+    auto* bytes=static_cast<std::byte*>(rich);std::memcpy(bytes,&text,4);std::memcpy(bytes+0x1c,&colors,4);std::memcpy(bytes+0x20,&length,4);std::memcpy(bytes+0x24,&length,4);SetLastError(9876);
+}
+struct NativeMemory : Memory {
+    MemoryImage& fixture;
+    explicit NativeMemory(MemoryImage& f):fixture(f){}
+    bool read(std::uint32_t at,std::span<std::byte> out) const noexcept override {
+        auto range=[&](const void* p,std::size_t n){const auto begin=reinterpret_cast<std::uintptr_t>(p);return at>=begin && std::uint64_t(at)+out.size()<=begin+n;};
+        if((ownedRich && range(ownedRich,0x68)) || range(nativeText.data(),nativeText.size()) || range(nativeColors.data(),sizeof nativeColors)) {std::memcpy(out.data(),reinterpret_cast<void*>(at),out.size());return true;}
+        return fixture.read(at,out);
+    }
+};
+void richTooltips() {
+    Fixture f;NativeMemory memory(f.memory);
+    f.layout.trade.manager=0xb0000;f.layout.trade.tooltipBuild=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&richBuild));
+    f.layout.trade.richCreate=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&richCreate));f.layout.trade.richDestroy=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&richDestroy));
+    const auto offer=readTrade(f.memory,f.layout).offers[0];SetLastError(4321);
+    auto tooltip=buildTradeTooltip(memory,f.layout,offer,0);
+    assert(tooltip.available && richCreated==1 && richBuilt==1 && richDestroyed==1 && !ownedRich && GetLastError()==4321);
+    assert(tooltip.spans.size()==2 && tooltip.spans[0].text=="Helmet\n" && tooltip.spans[1].text=="ЗЩТ 344 ~ 346\nСИЛ +1" && tooltip.spans[1].color==0xff0000ff);
+    assert(!buildTradeTooltip(memory,f.layout,offer,1).available && richCreated==1);
+    TradeTooltip bad;f.memory.put(0xc0000,0xd0010u);f.memory.put(0xd0004,8193);assert(!readTradeTooltip(f.memory,0xc0000,bad));
+    f.memory.put(0xd0004,1);f.memory.put(0xc001c,0xe0000u);f.memory.put(0xc0020,0);f.memory.put(0xc0024,1);assert(!readTradeTooltip(f.memory,0xc0000,bad));
+}
 void responses() {
     TradeState t;TradeSnapshot s;s.status=TradeStatus::Ready;s.character=1;s.world=1;s.generation=1;
     t.observe(s,1);assert(t.updatedAt==1);
@@ -106,4 +159,4 @@ void responses() {
     ++s.character;t.observe(s,19);assert(t.requestedAt==0 && !t.loading);
 }
 }
-int main(){snapshots();filtering();responses();std::cout<<"Trade snapshots, bounds, encoding, races, filters, numeric multi-sort, response recovery and selection lifetime passed\n";}
+int main(){snapshots();filtering();currencies();richTooltips();responses();std::cout<<"Trade native prices, mixed currencies, sorting, filters, rich item tooltips, ownership, bounds and response recovery passed\n";}

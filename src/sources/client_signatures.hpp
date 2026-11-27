@@ -17,6 +17,10 @@ inline constexpr std::string_view tradeResponse =
     "55 8B EC 83 E4 F8 68 BD 03 00 00 B9 ?? ?? ?? ?? E8 ?? ?? ?? ?? 85 C0 74 0A FF 75 08 8B C8 E8 ?? ?? ?? ?? 8B E5 5D C2 04 00";
 inline constexpr std::string_view tradeNotify =
     "55 8B EC 83 E4 F8 51 53 8B 5D 08 56 8B F1 57 8B 7D 0C 83 FB 06 0F 85 ?? ?? ?? ?? 81 FF 3A 02 00 00 75 14 68 55 02 10 88 B9 ?? ?? ?? ?? E8 ?? ?? ?? ??";
+inline constexpr std::string_view tradePrice =
+    "8B 85 88 FE FF FF 33 C9 8B 50 34 85 D2 74 08 33 C9 39 48 30 0F 95 C1";
+inline constexpr std::string_view tradeTooltip =
+    "B9 ?? ?? ?? ?? 52 56 8B B5 88 FE FF FF 68 BD 03 00 00 50 56 E8 ?? ?? ?? ??";
 inline constexpr std::string_view hit =
     "53 8B DC 83 EC 08 83 E4 F8 83 C4 04 55 8B 6B 04 89 6C 24 04 8B EC 6A FF 68 ?? ?? ?? ?? 64 "
     "A1 00 00 00 00 50 53 83 EC 68 A1 ?? ?? ?? ?? 33 C5 89 45 EC 56 57 50 8D 45 F4 64 A3 00 00 "

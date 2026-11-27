@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <limits>
+#include "currency.hpp"
 #include <numeric>
 #include <string>
 #include <string_view>
@@ -9,15 +11,22 @@
 
 namespace ftools {
 inline constexpr std::size_t TradeLimit=16384;
+// Currency item records used by this client's native trade-list renderer.
+inline constexpr std::uint32_t TradePenyaItem=15,TradePerinItem=4414;
 enum class TradeStatus { Unavailable, Closed, Ready, Error };
 struct TradeOffer {
     std::uint32_t item=0,sellerId=0;
     std::string name,seller,shop;
     std::uint64_t price=0;
     int quantity=0,level=1,gender=-1,job=-1;
+    std::uint32_t perin=0;
     bool operator==(const TradeOffer&) const = default;
-    std::uint64_t total() const { return price*static_cast<unsigned>(std::max(0,quantity)); }
+    std::uint64_t unitValue() const { return price+std::uint64_t(perin)*PenyaPerPerin; }
+    bool totalOverflow() const { return quantity>0 && unitValue()>UINT64_MAX/static_cast<unsigned>(quantity); }
+    std::uint64_t total() const { return totalOverflow() ? UINT64_MAX:unitValue()*static_cast<unsigned>(std::max(0,quantity)); }
 };
+struct TradeText {std::string text;std::uint32_t color=0xff000000;};
+struct TradeTooltip {std::vector<TradeText> spans;bool available=false;};
 struct TradeSnapshot {
     TradeStatus status=TradeStatus::Unavailable;
     std::uint32_t character=0,world=0;
@@ -74,6 +83,10 @@ struct TradeState {
     std::uint64_t requestedGeneration=0;
     double nextPoll=0;
     double requestedAt=0,updatedAt=-1;
+    std::size_t tooltipIndex=TradeLimit;
+    std::uint64_t tooltipGeneration=0;
+    double tooltipRetry=0;
+    TradeTooltip tooltip;
     bool favorite(const TradeOffer& offer) const {
         return std::ranges::find(favorites,offer)!=favorites.end();
     }
@@ -101,9 +114,9 @@ struct TradeState {
         if(!dirty) return;
         dirty=false;visible.clear();
         for(std::size_t i=0;i<snapshot.offers.size();++i) {
-            const auto& o=snapshot.offers[i];const auto p=filter.totalPrice ? o.total():o.price;
+            const auto& o=snapshot.offers[i];const auto p=filter.totalPrice ? o.total():o.unitValue();
             if(o.level<filter.minLevel || o.level>filter.maxLevel || o.quantity<filter.minQuantity ||
-               p<filter.minPrice || (filter.maxPrice && p>filter.maxPrice) ||
+               p<filter.minPrice || (filter.maxPrice && (p>filter.maxPrice || (filter.totalPrice && o.totalOverflow()))) ||
                (filter.gender!=-1 && o.gender!=filter.gender) || (filter.job!=-1 && o.job!=filter.job) ||
                (filter.favoritesOnly && !favorite(o)) || !tradeContains(o.name,filter.name.data()) ||
                !tradeContains(o.seller,filter.seller.data()) || !tradeContains(o.shop,filter.shop.data())) continue;
@@ -121,7 +134,7 @@ struct TradeState {
                 case TradeColumn::Quantity:order=cmp(x.quantity,y.quantity);break;
                 case TradeColumn::Seller:order=cmp(tradeFold(x.seller),tradeFold(y.seller));break;
                 case TradeColumn::Shop:order=cmp(tradeFold(x.shop),tradeFold(y.shop));break;
-                case TradeColumn::Price:order=cmp(x.price,y.price);break;
+                case TradeColumn::Price:order=cmp(x.unitValue(),y.unitValue());break;
                 case TradeColumn::Total:order=cmp(x.total(),y.total());break;
                 }
                 if(order) return sort.descending ? order>0:order<0;

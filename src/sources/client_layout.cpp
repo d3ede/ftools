@@ -238,7 +238,7 @@ bool discoverClientLayout(const Memory& memory, std::uint32_t base, ClientLayout
     const auto tradeResponse=image.find(signatures::tradeResponse);
     const auto tradeNotify=image.find(signatures::tradeNotify);
     const auto jobList=image.find("83 FE 05 74 20 83 FE 0E 74 1B 83 FE 0F 74 16 8B 8F 90 10 00 00 8D 04 F6 8D 04 C5 ?? ?? ?? ?? 50 E8 ?? ?? ?? ??");
-    if(tradeCtor && tradeResponse && tradeNotify && jobList) {
+    if(tradeCtor && tradeResponse && tradeNotify && jobList && image.find(signatures::tradePrice)) {
         const auto vtable=image.value(tradeCtor+17),manager=image.value(tradeResponse+12);
         const auto open=image.call(tradeResponse+16),receive=image.call(tradeResponse+30);
         const auto findWhisper=image.call(tradeNotify+0xeb),createWhisper=image.call(tradeNotify+0x117);
@@ -254,6 +254,19 @@ bool discoverClientLayout(const Memory& memory, std::uint32_t base, ClientLayout
            image.code(findWhisper,"55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 08") &&
            image.code(createWhisper,"53 8B DC 83 EC 08 83 E4 F8"))
             result.trade={vtable,manager,open,tradeNotify,findWhisper,createWhisper,jobs,receive};
+        if(result.trade.vtable) if(const auto at=image.find(signatures::tradeTooltip);at && image.value(at+1)==manager) {
+            const auto tooltip=image.call(at+20),create=image.call(tooltip+0x8f),build=image.call(tooltip+0xaa),destroy=image.call(tooltip+0x2e9);
+            if(image.code(tooltip,"53 8B DC 83 EC 08 83 E4 F8 83 C4 04 55") &&
+               image.code(tooltip+0x84,"68 ?? ?? ?? ?? 8D 8D 70 FF FF FF E8 ?? ?? ?? ?? FF 73 10 8B 4D EC 8D 85 70 FF FF FF 50 57 56 C7 45 FC 00 00 00 00 E8 ?? ?? ?? ??") &&
+               image.code(create,"55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00") &&
+               image.code(destroy,"55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00") &&
+               image.code(create+0x8d,"8D 4E 18 C7 45 FC 01 00 00 00 E8 ?? ?? ?? ?? 8D 4E 2C C6 45 FC 02 E8 ?? ?? ?? ?? 8D 4E 40") &&
+               image.code(destroy+0x25,"8D 4E 54 E8 ?? ?? ?? ?? 8D 4E 40 E8 ?? ?? ?? ?? 8D 4E 2C E8 ?? ?? ?? ?? 8D 4E 18") &&
+               image.code(build,"53 8B DC 83 EC 08 83 E4 F8 83 C4 04 55") &&
+               image.code(build+0x47,"81 7B 14 FB 01 00 00 8B 43 0C 8B 73 08 8B 7B 10")) {
+                result.trade.tooltipBuild=build;result.trade.richCreate=create;result.trade.richDestroy=destroy;
+            }
+        }
     }
     const auto appearance=image.find(signatures::appearanceUpdate);
     const auto builder=appearance ? image.call(appearance+0x23) : 0;

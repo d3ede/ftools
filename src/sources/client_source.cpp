@@ -1,6 +1,7 @@
 #include "client_source.hpp"
 #include "source_core.hpp"
 #include "event_tap.hpp"
+#include "trade_native.hpp"
 #include "appearance_native.hpp"
 #include "appearance_inventory.hpp"
 #include "appearance_model.hpp"
@@ -121,6 +122,13 @@ TradeSnapshot Reader::tradeSnapshot() const {
     state.tradeCached=result.status==TradeStatus::Ready;
     if(state.tradeCached) {state.tradeCache=result;state.tradeCacheWindow=window;}
     return result;
+}
+TradeTooltip Reader::tradeTooltip(const TradeOffer& offer,std::size_t index,std::uint64_t generation) const {
+    if(!impl_ || !impl_->tapping || generation!=tradeGeneration() || !impl_->tradeCached ||
+       impl_->tradeCache.generation!=generation || index>=impl_->tradeCache.offers.size() ||
+       impl_->tradeCache.offers[index]!=offer) return {};
+    auto result=buildTradeTooltip(*impl_,impl_->layout,offer,index);
+    return generation==tradeGeneration() ? result:TradeTooltip{};
 }
 bool Reader::openTrade(bool refresh) {
     if(!impl_ || !impl_->tapping || !impl_->layout.trade.vtable) return false;

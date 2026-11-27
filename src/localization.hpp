@@ -47,7 +47,7 @@ enum class Text {
     HistoryExperience, HistoryExperiencePercent, HistoryPenya, HistoryPenyaSpent,
     Awakenings, NoAwakenings, AwakeningsUnavailable, AwakeningStorageError, AwakeningShareHint,
     AwakeningDefense, AwakeningAttack, AwakeningMaxHealth, AwakeningMaxFocus,
-    TradeNav, TradeSearch, TradeName, TradeSeller, TradeShop, TradeLevel, TradeGender, TradeClass, TradeAny, TradeMale, TradeFemale, TradeMinLevel, TradeMaxLevel, TradeMinPrice, TradeMaxPrice, TradeMinQuantity, TradeFilters, TradeRefresh, TradeReset, TradeWhisper, TradeOriginal, TradeCopy, TradeFavorites, TradeFavorite, TradeUnitPrice, TradeTotalPrice, TradePriceMode, TradeEmpty, TradeUnavailable, TradeClosed, TradeReadError, TradeActionError, TradeLoading, TradeTimeout, TradeCount, TradeAge, TradeSortHint, TradeOriginalHint, TradeSessionHint, TradeNameHint, TradePendingHint, AppearanceTab, AppearanceEnable, AppearanceHint, AppearanceCape, AppearanceMask, AppearanceWings, AppearanceHead, AppearanceBody, AppearanceHands, AppearanceFeet, AppearanceOriginal, AppearanceResetPart, AppearanceResetAll, AppearanceSearch, AppearanceCompatible, AppearanceResources, AppearanceLoading, AppearanceUnavailable, AppearanceError, AppearanceReload, AppearanceEmpty, AppearanceApplied, AppearanceWaiting, AppearanceUnsupported, AppearanceApplyError, AppearanceCount, AppearanceSelected, AppearanceId, AppearanceEnabled, AppearanceSlotHint, AppearanceSearchShort, AppearanceNoData, AppearanceNoMatches, AppearanceRotate, AppearancePreviewUnavailable, AppearancePreviewError, AppearanceNavShort, AppearanceNav, Count
+    TradeNav, TradeSearch, TradeName, TradeSeller, TradeShop, TradeLevel, TradeGender, TradeClass, TradeAny, TradeMale, TradeFemale, TradeMinLevel, TradeMaxLevel, TradeMinPrice, TradeMaxPrice, TradeMinQuantity, TradeFilters, TradeRefresh, TradeReset, TradeWhisper, TradeOriginal, TradeCopy, TradeFavorites, TradeFavorite, TradeUnitPrice, TradeTotalPrice, TradePriceMode, TradeEmpty, TradeUnavailable, TradeClosed, TradeReadError, TradeActionError, TradeLoading, TradeTimeout, TradeCount, TradeAge, TradeSortHint, TradeOriginalHint, TradeSessionHint, TradeNameHint, TradePendingHint, AppearanceTab, AppearanceEnable, AppearanceHint, AppearanceCape, AppearanceMask, AppearanceWings, AppearanceHead, AppearanceBody, AppearanceHands, AppearanceFeet, AppearanceOriginal, AppearanceResetPart, AppearanceResetAll, AppearanceSearch, AppearanceCompatible, AppearanceResources, AppearanceLoading, AppearanceUnavailable, AppearanceError, AppearanceReload, AppearanceEmpty, AppearanceApplied, AppearanceWaiting, AppearanceUnsupported, AppearanceApplyError, AppearanceCount, AppearanceSelected, AppearanceId, AppearanceEnabled, AppearanceSlotHint, AppearanceSearchShort, AppearanceNoData, AppearanceNoMatches, AppearanceRotate, AppearancePreviewUnavailable, AppearancePreviewError, AppearanceNavShort, AppearanceNav, TradeMinPricePenya, TradeMaxPricePenya, TradeCurrencyHint, TradeTooltipUnavailable, TradeAmountOverflow, TradeQuantityShort, TradeLevelShort, Count
 };
 struct Translation { const char* en; const char* ru; };
 inline constexpr auto Catalog = std::to_array<Translation>({
@@ -330,7 +330,7 @@ inline constexpr auto Catalog = std::to_array<Translation>({
     {"The game has not confirmed a new list. Try Refresh again.", "Игра не подтвердила новый список. Повторите обновление."},
     {"Offers: %zu / %zu", "Предложений: %zu / %zu"},
     {"Last game response: %.0f s ago", "Последний ответ игры: %.0f с назад"},
-    {"Click a column to sort; Shift-click adds another column. Prices are exact penya amounts.", "Нажмите заголовок для сортировки; Shift + щелчок добавит столбец. Цены указаны точно в пенни."},
+    {"Click a column to sort; Shift-click adds another column. Both currencies are compared at 1 perin = 100,000,000 penya. Right-click a row for seller actions.", "Нажмите заголовок для сортировки; Shift + щелчок добавит столбец. Обе валюты сравниваются по курсу 1 рупин = 100 000 000 пенни. Действия с продавцом — по правой кнопке на строке."},
     {"Open the original search for full game item tooltips and native item actions. It shares the same server list; its filters do not restrict FTools.", "Открыть штатный поиск с полными игровыми подсказками и действиями над предметами. Список сервера общий; фильтры игры не ограничивают FTools."},
     {"Filters, sorting and favorites stay while navigating in this run. Favorites clear when the character or world changes.", "Фильтры, сортировка и избранное сохраняются при переходах в этом запуске. Избранное очищается при смене персонажа или мира."},
     {"Search by words, in any order. English and Russian names ignore letter case.", "Поиск по словам в любом порядке, без учёта регистра английских и русских букв."},
@@ -372,7 +372,14 @@ inline constexpr auto Catalog = std::to_array<Translation>({
     {"The character preview is available inside the supported game client.", "Предпросмотр персонажа доступен внутри поддерживаемого клиента игры."},
     {"Could not render the character preview.", "Не удалось отрисовать предпросмотр персонажа."},
     {"Look", "Облик"},
-    {"Appearance", "Облик"}
+    {"Appearance", "Облик"},
+    {"Price from (penya)", "Цена от (пенни)"},
+    {"Price to (0 = any)", "Цена до (0 = любая)"},
+    {"1 perin = 100,000,000 penya. Price filters and sorting compare the combined value of both currencies.", "1 рупин = 100 000 000 пенни. Фильтры цены и сортировка учитывают сумму обеих валют."},
+    {"Full item details are unavailable. Refresh the list or use Game search.", "Полная информация недоступна. Обновите список или откройте «Поиск игры»."},
+    {"The stack value exceeds the supported exact amount.", "Стоимость всей стопки превышает поддерживаемое точное значение."},
+    {"Qty", "Кол-во"},
+    {"Lv.", "Ур."}
 });
 static_assert(Catalog.size() == static_cast<size_t>(Text::Count));
 inline const char* tr(Language language, Text text) {

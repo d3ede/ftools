@@ -35,6 +35,7 @@ struct UiState {
     int page = 0;
     Calculator calculator;
     TradeState trade;
+    std::function<TradeTooltip(const TradeOffer&,std::size_t,std::uint64_t)> resolveTradeTooltip;
     AppearanceState appearance;
     LeashFrame leash;
     LeashProjection leashProjection;

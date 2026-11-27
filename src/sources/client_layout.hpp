@@ -30,6 +30,7 @@ struct ClientLayout {
     } shops{};
     struct Trade {
         std::uint32_t vtable=0,manager=0,open=0,notify=0,findWhisper=0,createWhisper=0,jobs=0,receive=0;
+        std::uint32_t tooltipBuild=0,richCreate=0,richDestroy=0;
         bool operator==(const Trade&) const = default;
     } trade{};
     bool operator==(const ClientLayout&) const = default;
