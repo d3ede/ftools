@@ -1,4 +1,5 @@
 #include "client_source.hpp"
+#include "camera_native.hpp"
 #include "source_core.hpp"
 #include "event_tap.hpp"
 #include "trade_native.hpp"
@@ -45,7 +46,7 @@ struct Reader::Impl final : Memory {
         SIZE_T count = 0;
         return ReadProcessMemory(process.value, reinterpret_cast<void*>(address), output.data(), output.size(), &count) && count == output.size();
     }
-    ~Impl() override { appearanceModel.clear();if(tapping) {stopNativeChatTimestamps();stopNativeAppearance();stopEventTap();} }
+    ~Impl() override { appearanceModel.clear();if(tapping) {stopNativeCamera();stopNativeChatTimestamps();stopNativeAppearance();stopEventTap();} }
 };
 Reader::Reader() = default;
 Reader::~Reader() = default;
@@ -56,6 +57,10 @@ void Reader::hideLootNotifications(bool hidden) noexcept {
 ChatTimestampStatus Reader::chatTimestamps(bool enabled) noexcept {
     if(!impl_ || !impl_->tapping)return enabled ? ChatTimestampStatus::Waiting:ChatTimestampStatus::Off;
     return updateNativeChatTimestamps(impl_->layout,enabled);
+}
+CameraStatus Reader::alternativeCamera(bool enabled) noexcept {
+    if(!impl_ || !impl_->tapping)return enabled ? CameraStatus::Waiting:CameraStatus::Off;
+    return updateNativeCamera(impl_->layout,enabled);
 }
 OnlineGift Reader::onlineGift() const noexcept {
     return impl_ && impl_->tapping ? readOnlineGift(*impl_,impl_->layout) : OnlineGift{};

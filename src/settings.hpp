@@ -21,6 +21,7 @@ struct Settings {
     bool cursor = true;
     bool hideLootNotifications = false;
     bool chatTimestamps = false;
+    bool alternativeCamera = false;
     bool onlineGiftNotifications = false;
     bool markViewedShops = false;
     int viewedShopResetMinutes = DefaultShopResetMinutes;

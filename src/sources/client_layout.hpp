@@ -15,6 +15,10 @@ struct ClientLayout {
     std::uint32_t notification = 0, centerText = 0, floatingText = 0;
     std::uint32_t receiptNotificationReturn = 0, moneyNotificationReturn = 0;
     std::uint32_t worldView=0,worldProjection=0,worldViewport=0;
+    struct Camera {
+        std::uint32_t object=0,update=0,setupProjection=0,projection=0,player=0,world=0,pickObjects=0,pickGround=0,pickActors=0;
+        bool operator==(const Camera&) const = default;
+    } camera{};
     std::uint32_t randomOptionUpdate=0;
     std::uint32_t appearanceBuild=0,appearanceActive=0;
     struct AppearancePreview {

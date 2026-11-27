@@ -287,3 +287,31 @@ at most four times per second while enabled. The `chat-timestamps` fixture check
 local formatting, live and replayed messages, byte-preserved Cyrillic text,
 non-chat exclusion, bounds, argument/last-error preservation, toggle restoration,
 scroll and saved settings. Relocation fixtures reject a changed parser ABI.
+
+## Alternative camera
+
+The saved Settings switch is off by default. Optional, independently validated
+client bindings cover the world camera update, projection setup and all three legacy
+centered mouse-ray paths (objects, actors and terrain). Unsupported bindings disable only
+this option. No fixed executable addresses are used. The shared off-axis projection
+moves the character down by up to 9% of viewport height without changing field of
+view, yaw or pitch. Framing fades near the character and for near-vertical views.
+Legacy mouse rays receive the matching viewport correction; HUD input is untouched.
+
+Distance recovery uses elapsed time and remains inside the native collision result
+on its current ray. Contraction and manual zoom changes are immediate. It does not
+replace native collision detection or promise to eliminate every camera jump.
+State resets on world/player changes, long frame gaps and teleports; temporary
+eye edits are restored before the next native update and on disabling/disconnect.
+The native projection rebuild prevents accumulated offsets. Disabled mode installs
+no camera hooks. The developer preview shows the setting and waiting status; it
+does not simulate a live game camera.
+
+Camera tests cover time-step invariance, collision contraction/recovery bounds,
+manual zoom, pitch/yaw preservation, projection/picking alignment, context resets,
+settings persistence, native ABI forwarding/restoration and EN/RU UI input.
+Offline executable discovery verifies all optional bindings against the supplied
+client without launching it. Interactive checks in the game, at multiple zooms
+and angles and near trees/walls, remain necessary, including all mouse picking
+paths, labels, culling, minimap and graphics-wrapper compatibility. Builds do not
+install into the game automatically.

@@ -189,6 +189,47 @@ void discovery() {
         f.memory.put(text+45,f.expected.shops.boards+8);f.expected.shops={};f.accept();
     }
     // Optional camera discovery must not disable otherwise supported statistics.
+    for(auto base:{0x400000u,0x17000000u})for(auto shift:{0u,0x30u}) {
+        Fixture f{base};f.memory.image.resize(0x18000);f.expected.size=0x18000;
+        f.memory.put(base+0x80+offsetof(IMAGE_NT_HEADERS32,FileHeader)+offsetof(IMAGE_FILE_HEADER,NumberOfSections),std::uint16_t{4});
+        f.memory.put(base+0x80+offsetof(IMAGE_NT_HEADERS32,OptionalHeader)+offsetof(IMAGE_OPTIONAL_HEADER32,SizeOfImage),std::uint32_t{0x18000});
+        IMAGE_SECTION_HEADER section{};section.VirtualAddress=0x14000;section.Misc.VirtualSize=0x4000;
+        section.Characteristics=IMAGE_SCN_MEM_READ|IMAGE_SCN_MEM_EXECUTE;f.memory.put(base+0x1f0,section);
+        const auto code=base+shift,frame=code+0x14000,update=code+0x14100,render=code+0x14700;
+        const auto setup=code+0x14900,objects=code+0x14c00,ground=code+0x15000,at=code+0x15c00;
+        const auto actors=code+0x15e00;
+        const auto object=base+0xb200+shift,projection=base+0xb400+shift;
+        f.expected.camera={object,update,setup,projection,f.expected.player,f.expected.objects,objects,ground,actors};
+        f.memory.pattern(actors,signatures::cameraPickActors);f.memory.pattern(actors+0xaa,"F3 0F 5E 0E");
+        f.memory.pattern(actors+0xd1,"F3 0F 5E 4E 14");f.memory.pattern(actors+0x2ea,"C2 30 00");
+        f.memory.pattern(frame,signatures::cameraFrame);f.memory.put(frame+9,object);f.memory.put(frame+31,object);
+        f.memory.call(frame+19,update);f.memory.call(frame+41,render);f.memory.put(frame+26,f.expected.objects);
+        f.memory.pattern(update,signatures::cameraUpdate);f.memory.put(update+27,f.expected.player);
+        f.memory.pattern(update+0x518,"8B 8C 24 9C 00 00 00 5F 5E 33 CC E8 ?? ?? ?? ?? 8B E5 5D C2 08 00");
+        f.memory.pattern(render,"55 8B EC 83 EC 2C");f.memory.pattern(render+0x12c,"8D 7B 10 57 FF 15 ?? ?? ?? ??");
+        f.memory.pattern(setup,signatures::cameraProjection);
+        f.memory.pattern(setup+0x146,"83 EC 10 C7 44 24 0C 00 00 00 44 C7 44 24 08 48 E1 FA 3E F3 0F 11 54 24 04 F3 0F 11 1C 24 68 ?? ?? ?? ?? FF 15 ?? ?? ?? ??");
+        f.memory.put(setup+0x165,projection);f.memory.put(setup+0x174,projection);
+        f.memory.pattern(setup+0x17d,"FF 90 B0 00 00 00");f.memory.pattern(setup+0x192,"C2 04 00");
+        f.memory.pattern(objects,signatures::cameraPickObjects);f.memory.pattern(ground,signatures::cameraPickGround);
+        for(auto [offset,value]:std::array<std::pair<unsigned,std::uint32_t>,2>{{{0xb0,projection},{0xdb,projection+20}}}) {
+            f.memory.pattern(objects+offset,"F3 0F 5E 0D ?? ?? ?? ??");f.memory.put(objects+offset+4,value);
+        }
+        f.memory.pattern(objects+0x38d,"C2 34 00");
+        f.memory.pattern(ground+0xe9,"F3 0F 5E 0D ?? ?? ?? ??");f.memory.put(ground+0xed,projection);
+        f.memory.pattern(ground+0x113,"F3 0F 5E 0D ?? ?? ?? ??");f.memory.put(ground+0x117,projection+20);
+        f.memory.pattern(ground+0xa85,"C2 2C 00");
+        f.memory.pattern(at,signatures::worldSnapshot);f.memory.put(at+3,object+16);f.memory.put(at+71,projection);
+        f.expected.worldProjection=base+0xb000;f.expected.worldView=base+0xb040;f.expected.worldViewport=base+0xb0c0;
+        f.memory.put(at+14,f.expected.worldViewport);f.memory.put(at+21,f.expected.worldView);
+        for(unsigned row=1;row<4;++row)f.memory.put(at+21+15+(row-1)*14,f.expected.worldView+row*16);
+        for(unsigned row=0;row<4;++row)f.memory.put(at+78+row*14,f.expected.worldProjection+row*16);
+        f.memory.put(at-15,object);f.memory.call(at-5,render);f.accept();
+        for(auto bad:{frame,update,render,setup,objects,ground,actors,actors+0xaa,objects+0x38d,ground+0x117,update+0x518,setup+0x165,at+3,at-15}) {
+            auto broken=f;broken.memory.put(bad,std::uint8_t{0xff});broken.expected.camera={};broken.accept();
+        }
+        auto ambiguous=f;ambiguous.memory.pattern(code+0x16400,signatures::cameraFrame);ambiguous.expected.camera={};ambiguous.accept();
+    }
     for(auto base:{0x400000u,0x17000000u}) {
         Fixture f{base};const auto at=base+0x4800;
         f.memory.pattern(at,signatures::worldSnapshot);
@@ -331,6 +372,8 @@ void file(const char* path) {
     assert(layout.chat.parser && layout.chat.rebuild && layout.chat.manager);
     std::cout<<"Optional chat timestamps: bound\n";
     assert(layout.worldView && layout.worldProjection && layout.worldViewport);
+    assert(layout.camera.update && layout.camera.setupProjection && layout.camera.pickObjects && layout.camera.pickGround && layout.camera.pickActors);
+    std::cout<<"Optional alternative camera: update, projection and all three picking paths bound\n";
     std::cout<<"Local client layout verified: handlers="<<layout.handlers.size()<<", player=0x"<<std::hex<<layout.player<<", XP=0x"<<layout.experience<<", windows=0x"<<layout.windows<<", world view=0x"<<layout.worldView<<", random option update=0x"<<layout.randomOptionUpdate<<std::dec<<"\n";
     std::cout<<"Optional online gift HUD: "<<(layout.onlineGiftWorld ? "bound" : "unavailable")<<"\n";
     std::cout<<"Optional viewed shop signs: "<<(layout.shops.boards ? "bound" : "unavailable")<<"\n";

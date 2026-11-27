@@ -752,6 +752,8 @@ public:
         updateGiftNotification(ImGui::GetIO().DisplaySize);
         updateAppearancePreview();
         drawUi(settings,ui,dt);
+        ui.cameraStatus=ui.preview ? (settings.alternativeCamera ? CameraStatus::Waiting:CameraStatus::Off):
+            live ? live->alternativeCamera(settings.alternativeCamera):(settings.alternativeCamera ? CameraStatus::Waiting:CameraStatus::Off);
         updateTrade();
         ui.chatTimestampStatus=ui.preview ? (settings.chatTimestamps ? ChatTimestampStatus::Active:ChatTimestampStatus::Off):
             live ? live->chatTimestamps(settings.chatTimestamps):(settings.chatTimestamps ? ChatTimestampStatus::Waiting:ChatTimestampStatus::Off);

@@ -1302,6 +1302,17 @@ void settingsPage(Settings& s, UiState& u) {
     u.changed |= toggle(s,"animate",Text::Animation,s.animations,Text::AnimationHint);
     ImGui::Spacing();
     u.changed |= toggle(s,"cursor",Text::Cursor,s.cursor,Text::CursorHint);
+    ImGui::Spacing();
+    if(toggle(s,"alternative-camera",Text::AlternativeCamera,s.alternativeCamera,Text::AlternativeCameraHint)) {
+        u.changed=true;u.saveSettingsNow=true;
+    }
+    if(s.alternativeCamera && u.cameraStatus!=CameraStatus::Active) {
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextColored({.95f,.7f,.35f,1},"%s",T(s,
+            u.cameraStatus==CameraStatus::Unsupported ? Text::AlternativeCameraUnavailable:
+            u.cameraStatus==CameraStatus::Error ? Text::AlternativeCameraError:Text::AlternativeCameraWaiting));
+        ImGui::PopTextWrapPos();
+    }
     ImGui::Spacing(); ImGui::Spacing();
     u.changed |= toggle(s,"hide-loot-notifications",Text::HideLootNotifications,s.hideLootNotifications,Text::HideLootNotificationsHint);
     ImGui::Spacing();

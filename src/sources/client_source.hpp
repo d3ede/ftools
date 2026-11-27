@@ -1,5 +1,6 @@
 #pragma once
 #include "chat_timestamps.hpp"
+#include "camera.hpp"
 #include "../shop_visits.hpp"
 #include "../trade.hpp"
 #include "../appearance.hpp"
@@ -90,6 +91,7 @@ public:
     void disconnect();
     void hideLootNotifications(bool hidden) noexcept;
     ChatTimestampStatus chatTimestamps(bool enabled) noexcept;
+    CameraStatus alternativeCamera(bool enabled) noexcept;
     OnlineGift onlineGift() const noexcept;
     bool shopTrackingAvailable() const noexcept;
     TradeSnapshot tradeSnapshot() const;

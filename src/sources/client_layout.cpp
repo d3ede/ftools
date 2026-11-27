@@ -207,6 +207,30 @@ bool discoverClientLayout(const Memory& memory, std::uint32_t base, ClientLayout
         for(unsigned row=1;row<4;++row) coherent=coherent && image.value(snapshot+21+15+(row-1)*14)==view+row*16;
         for(unsigned row=1;row<4;++row) coherent=coherent && image.value(snapshot+78+row*14)==projection+row*16;
         if(coherent) {result.worldView=view;result.worldProjection=projection;result.worldViewport=viewport;}
+        const auto frame=image.find(signatures::cameraFrame),setup=image.find(signatures::cameraProjection);
+        const auto update=frame ? image.call(frame+19):0,render=frame ? image.call(frame+41):0;
+        const auto object=frame ? image.value(frame+9):0,projectionSource=image.value(snapshot+71);
+        const auto pickObjects=image.find(signatures::cameraPickObjects),pickGround=image.find(signatures::cameraPickGround);
+        const auto pickActors=image.find(signatures::cameraPickActors);
+        if(coherent && frame && setup && update && render && snapshot>=22 &&
+           image.code(update,signatures::cameraUpdate) && image.data(object,0x110) &&
+           image.value(frame+31)==object && image.value(snapshot-15)==object && image.call(snapshot-5)==render &&
+           image.value(snapshot+3)==object+0x10 && image.data(projectionSource,64) &&
+           image.code(setup+0x146,"83 EC 10 C7 44 24 0C 00 00 00 44 C7 44 24 08 48 E1 FA 3E F3 0F 11 54 24 04 F3 0F 11 1C 24 68 ?? ?? ?? ?? FF 15 ?? ?? ?? ??") &&
+           image.value(setup+0x165)==projectionSource && image.value(setup+0x174)==projectionSource &&
+           image.code(setup+0x17d,"FF 90 B0 00 00 00") && image.code(setup+0x192,"C2 04 00") &&
+           image.code(update+0x518,"8B 8C 24 9C 00 00 00 5F 5E 33 CC E8 ?? ?? ?? ?? 8B E5 5D C2 08 00") &&
+           image.code(render,"55 8B EC 83 EC 2C") && image.code(render+0x12c,"8D 7B 10 57 FF 15 ?? ?? ?? ??") &&
+           image.data(image.value(update+27),4) && image.data(image.value(frame+26),4) && pickObjects && pickGround &&
+           image.code(pickObjects+0xb0,"F3 0F 5E 0D ?? ?? ?? ??") && image.value(pickObjects+0xb4)==projectionSource &&
+           image.code(pickObjects+0xdb,"F3 0F 5E 0D ?? ?? ?? ??") && image.value(pickObjects+0xdf)==projectionSource+20 &&
+           image.code(pickObjects+0x38d,"C2 34 00") &&
+           image.code(pickGround+0xe9,"F3 0F 5E 0D ?? ?? ?? ??") && image.value(pickGround+0xed)==projectionSource &&
+           image.code(pickGround+0x113,"F3 0F 5E 0D ?? ?? ?? ??") && image.value(pickGround+0x117)==projectionSource+20 &&
+           image.code(pickGround+0xa85,"C2 2C 00") && pickActors &&
+           image.code(pickActors+0xaa,"F3 0F 5E 0E") && image.code(pickActors+0xd1,"F3 0F 5E 4E 14") &&
+           image.code(pickActors+0x2ea,"C2 30 00"))
+            result.camera={object,update,setup,projectionSource,image.value(update+27),image.value(frame+26),pickObjects,pickGround,pickActors};
     }
     const auto boards=image.find(signatures::shopBoards),time=image.find(signatures::shopBoardTime);
     const auto vendor=image.find(signatures::shopWindow),opened=image.find(signatures::shopOpen);
