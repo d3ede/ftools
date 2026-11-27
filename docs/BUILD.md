@@ -259,3 +259,8 @@ selection. Client layout tests verify optional renderer discovery under relocati
 and rejection of a changed calling convention. These checks do not establish the
 actual client's visual result: native character rendering still requires in-game
 verification. Standalone UI previews do not manufacture a replacement character.
+
+Enabled wing selections also check the native attachment pointer and item ID in
+the existing 100 ms appearance poll. Replacement or removal of that attachment
+requests a rebuild even when the main actor/model identity is unchanged. Stable
+attachments do not rebuild. No inventory or selected settings are overwritten.

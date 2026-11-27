@@ -18,6 +18,7 @@ struct LocalMemory : Memory {
 template<class T> std::uint32_t ptr(T* value) {return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(value));}
 template<class T> void put(std::byte* b,unsigned offset,const T& v) {std::memcpy(b+offset,&v,sizeof v);}
 unsigned calls=0;std::uint32_t seen=0;
+bool simulateWings=false;std::uint32_t seenWing=0;
 #ifdef _MSC_VER
 __declspec(noinline)
 #else
@@ -30,6 +31,10 @@ void __thiscall builder(void* actor,int,int,int,void*,bool) {
     auto* items=*reinterpret_cast<std::byte**>(bytes+0xa2c);
     const auto index=indices[start+26];
     seen=index==UINT32_MAX ? 0:*reinterpret_cast<std::uint32_t*>(items+index*200+8);
+    if(simulateWings) {
+        const auto wing=indices[start+31];seenWing=wing==UINT32_MAX ? 0:*reinterpret_cast<std::uint32_t*>(items+wing*200+8);
+        put(bytes,0x12b0,seenWing);put(bytes,0x12ac,std::uint32_t{seenWing ? 0x456700u:0u});
+    }
 }
 int main(int argc,char** argv) {
     assert(argc==2);LocalMemory memory;ClientLayout layout;
@@ -77,6 +82,25 @@ int main(int argc,char** argv) {
     options.items[3]=2;put(property.data(),0x88,int{1});assert(updateNativeAppearance(memory,layout,options,gender)==AppearanceApply::Error);
     put(property.data(),0x88,int{0});assert(updateNativeAppearance(memory,layout,options,gender)==AppearanceApply::Applied && seen==2);
     stopNativeAppearance();assert(seen==1 && player==before && inventory==originalInventory);
+    const auto originalIndices=indices;
+    indices[1+31]=1;put(inventory.data()+200,8,std::uint32_t{1});
+    put(player.data(),0x12ac,std::uint32_t{0x456700});put(player.data(),0x12b0,std::uint32_t{1});
+    put(property.data(),0xa8,AppearanceParts[2]);put(property.data(),0x78,std::uint32_t{156});
+    simulateWings=true;AppearanceOptions wings;wings.enabled=true;wings.items[2]=2;
+    assert(updateNativeAppearance(memory,layout,wings,gender)==AppearanceApply::Applied && seenWing==2);
+    auto steady=calls;assert(updateNativeAppearance(memory,layout,wings,gender)==AppearanceApply::Applied && calls==steady);
+    // The engine replaces only the wing attachment, retaining actor, world,
+    // character and main-model identity. The next poll must repair that change.
+    for(int cycle=0;cycle<3;++cycle) {
+        put(player.data(),0x12b0,std::uint32_t{1});seenWing=1;
+        assert(updateNativeAppearance(memory,layout,wings,gender)==AppearanceApply::Applied && seenWing==2 && calls==++steady);
+        assert(updateNativeAppearance(memory,layout,wings,gender)==AppearanceApply::Applied && calls==steady);
+    }
+    put(player.data(),0x12ac,std::uint32_t{0});
+    assert(updateNativeAppearance(memory,layout,wings,gender)==AppearanceApply::Applied && calls==++steady && seenWing==2);
+    stopNativeAppearance();assert(seenWing==1);
+    simulateWings=false;indices=originalIndices;inventory=originalInventory;player=before;
+    put(property.data(),0xa8,AppearanceParts[3]);put(property.data(),0x78,std::uint32_t{0});
     AppearanceState state;auto catalog=std::make_shared<AppearanceCatalog>();catalog->status=AppearanceStatus::Ready;catalog->revision=1;
     catalog->items={{2,3,0,"ЁЛКА Hat","",tradeFold("ЁЛКА Hat")},{3,3,1,"Female","","female"},{4,4,-1,"Body","","body"}};
     state.catalog=catalog;state.slot=3;state.gender=0;std::strcpy(state.search.data(),"hat ёлка");state.filter();assert(state.visible==std::vector<std::size_t>{0});

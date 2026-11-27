@@ -61,7 +61,13 @@ AppearanceApply updateNativeAppearance(const Memory& input,const ClientLayout& l
     std::uint32_t player=0,id=0,currentWorld=0,currentModel=0,active=0;
     if(!local(player,gender) || !get(player+0x320,id) || !id || !get(player+0x16c,currentWorld) || !currentWorld ||
        !get(player+0x178,currentModel) || !currentModel || !get(layout.appearanceActive,active) || active!=player) {stopNativeAppearance();return AppearanceApply::Waiting;}
-    if(running.load() && selected==options && owner==player && character==id && world==currentWorld && model==currentModel && !rebuild.load())
+    const bool same=running.load() && selected==options && owner==player && character==id && world==currentWorld && model==currentModel;
+    // Wing attachments can be replaced separately after movement, combat or a
+    // world refresh, without rebuilding the main character model.
+    std::uint32_t wing=0,wingItem=0;
+    const bool wingChanged=same && options.items[2] &&
+        (!get(player+0x12ac,wing) || !wing || !get(player+0x12b0,wingItem) || wingItem!=options.items[2]);
+    if(same && !wingChanged && !rebuild.load())
         return failed.load() ? AppearanceApply::Error:AppearanceApply::Applied;
     auto checked=options;
     for(std::size_t slot=0;slot<options.items.size();++slot) if(options.items[slot]) {
@@ -76,7 +82,7 @@ AppearanceApply updateNativeAppearance(const Memory& input,const ClientLayout& l
             return AppearanceApply::Error;
         original=next;target=layout.appearanceBuild;
     }
-    const bool changed=!running.load() || selected!=checked || owner!=player || character!=id || world!=currentWorld || model!=currentModel;
+    const bool changed=!running.load() || selected!=checked || owner!=player || character!=id || world!=currentWorld || model!=currentModel || wingChanged;
     {
         const Lock lock;selected=checked;owner=player;character=id;world=currentWorld;model=currentModel;renderThread=GetCurrentThreadId();
     }
