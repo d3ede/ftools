@@ -85,5 +85,14 @@ int main(int argc,char** argv) {
     Settings settings;settings.language=Language::Russian;settings.appearance=options;
     const auto path=std::filesystem::path(argv[1])/"settings.ini";assert(saveSettings(path,settings));auto restored=loadSettings(path);
     assert(restored.appearance==settings.appearance && restored.language==Language::Russian);
+    // A login gap destroys the previous actor. Saved choices apply to the next
+    // local actor and model without opening the appearance page again.
+    self=0;assert(updateNativeAppearance(memory,layout,restored.appearance,gender)==AppearanceApply::Waiting);
+    auto reconnected=before;self=ptr(reconnected.data());put(reconnected.data(),0x320,std::uint32_t{9876});
+    put(reconnected.data(),0x178,std::uint32_t{0x567800});put(reconnected.data(),0x16c,std::uint32_t{77});
+    const auto untouched=reconnected;
+    assert(updateNativeAppearance(memory,layout,restored.appearance,gender)==AppearanceApply::Applied && seen==2);
+    assert(reconnected==untouched && player==before && inventory==originalInventory);
+    stopNativeAppearance();assert(seen==1);
     std::cout<<"Seven slots, gender validation, name/ID filtering, saved settings, model-only view restoration, other actors/models and reset passed\n";
 }

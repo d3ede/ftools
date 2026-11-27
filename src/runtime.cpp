@@ -522,6 +522,7 @@ public:
             ui.logo=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.logo));
             ui.resolveItem=[this](uint64_t id,std::string_view icon) { return loadItemVisual(id,icon); };
             ui.describeItem=[this](uint64_t id) { return loadItemVisual(id,{},false); };
+            ui.appearanceSlotIcon=[this](unsigned slot) {return static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.appearanceSlot(slot)));};
         }
         subclassed=SetWindowSubclass(window,windowProc,reinterpret_cast<UINT_PTR>(this),reinterpret_cast<DWORD_PTR>(this))!=FALSE;
         return subclassed;

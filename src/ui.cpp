@@ -1620,20 +1620,6 @@ void calculatorPage(const Settings& s,UiState& u) {
 }
 constexpr Text AppearanceLabels[]={Text::AppearanceCape,Text::AppearanceMask,Text::AppearanceWings,
     Text::AppearanceHead,Text::AppearanceBody,Text::AppearanceHands,Text::AppearanceFeet};
-void appearanceGlyph(ImDrawList* d,ImVec2 p,float size,int slot,ImU32 ink) {
-    auto point=[&](float x,float y){return ImVec2{p.x+x*size,p.y+y*size};};
-    auto line=[&](float x,float y,float a,float b){d->AddLine(point(x,y),point(a,b),ink,1.4f*S);};
-    auto shape=[&](std::initializer_list<ImVec2> points){for(auto q:points)d->PathLineTo(point(q.x,q.y));d->PathStroke(ink,ImDrawFlags_Closed,1.4f*S);};
-    switch(slot) {
-    case 0: shape({{.33f,.17f},{.67f,.17f},{.85f,.83f},{.5f,.73f},{.15f,.83f}});line(.33f,.17f,.5f,.3f);line(.67f,.17f,.5f,.3f);break;
-    case 1: shape({{.12f,.36f},{.36f,.3f},{.5f,.4f},{.64f,.3f},{.88f,.36f},{.8f,.65f},{.6f,.68f},{.5f,.56f},{.4f,.68f},{.2f,.65f}});line(.24f,.47f,.36f,.47f);line(.64f,.47f,.76f,.47f);break;
-    case 2: for(int side:{-1,1}) {auto q=[&](float x,float y){return point(.5f+side*x,y);};d->AddTriangle(q(0,.75f),q(.4f,.15f),q(.32f,.65f),ink,1.4f*S);for(int i=0;i<3;++i)d->AddLine(q(.04f,.67f),q(.35f-i*.06f,.34f+i*.14f),ink,1.2f*S);}break;
-    case 3: d->PathArcTo(point(.5f,.5f),size*.25f,IM_PI,2*IM_PI,16);d->PathStroke(ink,0,1.4f*S);line(.25f,.5f,.25f,.69f);line(.75f,.5f,.75f,.69f);line(.25f,.69f,.75f,.69f);line(.14f,.7f,.86f,.7f);break;
-    case 4: shape({{.34f,.18f},{.21f,.25f},{.08f,.46f},{.27f,.55f},{.3f,.42f},{.3f,.83f},{.7f,.83f},{.7f,.42f},{.73f,.55f},{.92f,.46f},{.79f,.25f},{.66f,.18f},{.58f,.3f},{.42f,.3f}});break;
-    case 5: shape({{.3f,.83f},{.23f,.58f},{.14f,.48f},{.2f,.38f},{.34f,.48f},{.34f,.2f},{.44f,.17f},{.48f,.4f},{.53f,.13f},{.63f,.16f},{.64f,.43f},{.72f,.24f},{.82f,.29f},{.77f,.63f},{.66f,.83f}});break;
-    case 6: shape({{.3f,.16f},{.68f,.16f},{.65f,.58f},{.86f,.67f},{.86f,.82f},{.24f,.82f},{.24f,.65f}});line(.3f,.3f,.66f,.3f);break;
-    }
-}
 bool appearanceAction(const Settings& s,const char* id,Text label,int kind,bool active=false) {
     const bool clicked=button(id,"",{27*S,27*S},active);const auto p=ImGui::GetItemRectMin();
     auto* d=ImGui::GetWindowDrawList();const auto ink=color(active ? Mint:Muted);const ImVec2 c{p.x+13.5f*S,p.y+13.5f*S};
@@ -1644,6 +1630,7 @@ bool appearanceAction(const Settings& s,const char* id,Text label,int kind,bool 
 }
 void appearancePage(Settings& s,UiState& u) {
     auto& a=u.appearance;auto& options=s.appearance;
+    const auto previous=options;
     const float width=ImGui::GetContentRegionAvail().x;const bool wide=width>=460*S;
     const float dollWidth=std::min(220*S,width),dollHeight=275*S;
     auto selectedItem=[&](int slot)->const AppearanceItem* {
@@ -1687,7 +1674,10 @@ void appearancePage(Settings& s,UiState& u) {
             const auto* item=selectedItem(slot);ImTextureID image=0;
             if(item && u.resolveItem) image=u.resolveItem(item->id,item->icon).icon;
             if(image) d->AddImage(image,{p.x+4*S,p.y+4*S},{p.x+tile-4*S,p.y+tile-4*S});
-            else appearanceGlyph(d,{p.x+5*S,p.y+5*S},tile-10*S,slot,color(a.slot==slot ? Mint:Muted,.7f));
+            else if(u.appearanceSlotIcon) {
+                if(const auto placeholder=u.appearanceSlotIcon(slot))
+                    d->AddImage(placeholder,{p.x+5*S,p.y+5*S},{p.x+tile-5*S,p.y+tile-5*S},{0,0},{1,1},color(IM_COL32_WHITE,a.slot==slot ? .85f:.55f));
+            }
             if(hover) {ImGui::BeginTooltip();ImGui::TextUnformatted(T(s,AppearanceLabels[slot]));
                 ImGui::PushTextWrapPos(300*S);ImGui::TextUnformatted(item ? item->name.c_str():T(s,Text::AppearanceOriginal));
                 ImGui::TextDisabled("%s",T(s,Text::AppearanceSlotHint));ImGui::PopTextWrapPos();ImGui::EndTooltip();}
@@ -1728,7 +1718,10 @@ void appearancePage(Settings& s,UiState& u) {
             auto* d=ImGui::GetWindowDrawList();d->AddRectFilled(p,{p.x+tile,p.y+tile},color(Mint,chosen ? .13f:hover ? .07f:.025f),3*S);
             d->AddRect(p,{p.x+tile,p.y+tile},color(chosen ? Mint:Border),3*S,0,(chosen ? 1.7f:1)*S);
             if(image) d->AddImage(image,{p.x+4*S,p.y+4*S},{p.x+tile-4*S,p.y+tile-4*S},{0,0},{1,1},color(IM_COL32_WHITE,incompatible ? .35f:1));
-            else appearanceGlyph(d,{p.x+7*S,p.y+7*S},tile-14*S,item.slot,color(Muted,incompatible ? .25f:.6f));
+            else if(u.appearanceSlotIcon) {
+                if(const auto placeholder=u.appearanceSlotIcon(item.slot))
+                    d->AddImage(placeholder,{p.x+7*S,p.y+7*S},{p.x+tile-7*S,p.y+tile-7*S},{0,0},{1,1},color(IM_COL32_WHITE,incompatible ? .25f:.55f));
+            }
             ImGui::EndDisabled();
             if(hover) {ImGui::BeginTooltip();ImGui::PushTextWrapPos(310*S);ImGui::TextUnformatted(item.name.c_str());
                 ImGui::TextDisabled("%s: %u",T(s,Text::AppearanceId),item.id);
@@ -1744,6 +1737,7 @@ void appearancePage(Settings& s,UiState& u) {
     } else if(!wide) {const float x=ImGui::GetCursorPosX();ImGui::SetCursorPosX(x+(width-dollWidth)*.5f);
         ImGui::BeginChild("appearance-equipment",{dollWidth,dollHeight},ImGuiChildFlags_None,ImGuiWindowFlags_NoScrollbar|ImGuiWindowFlags_NoScrollWithMouse);
         equipment();ImGui::EndChild();catalog();}
+    if(options!=previous)u.saveSettingsNow=true;
 }
 void tradePage(const Settings& s,UiState& u) {
     auto& t=u.trade;auto& f=t.filter;
@@ -1892,13 +1886,9 @@ void icon(ImDrawList* d, ImVec2 p, int index, ImU32 ink) {
         d->AddLine({x+3*S,y+8*S},{x+8*S,y+3*S},ink,1.5f*S);
         d->AddLine({x+8*S,y+3*S},{x+13*S,y+8*S},ink,1.5f*S);
         d->AddLine({x+8*S,y+3*S},{x+8*S,y+14*S},ink,1.5f*S);
-    } else if(index==13) {
-        d->AddPolyline(std::array<ImVec2,7>{{{x,y+5*S},{x+5*S,y},{x+12*S,y},{x+18*S,y+5*S},{x+14*S,y+9*S},{x+14*S,y+18*S},{x+4*S,y+18*S}}}.data(),7,ink,ImDrawFlags_None,1.5f*S);
-        d->AddLine({x+4*S,y+18*S},{x+4*S,y+9*S},ink,1.5f*S);
-        d->AddLine({x+4*S,y+9*S},{x,y+5*S},ink,1.5f*S);
     } else if(index==12) {
-        d->AddCircle({x+7*S,y+7*S},6.5f*S,ink,24,1.6f*S);
-        d->AddLine({x+12*S,y+12*S},{x+19*S,y+19*S},ink,1.8f*S);
+        d->AddCircle({x+3.5f*S,y+3.5f*S},3.25f*S,ink,16,1.1f*S);
+        d->AddLine({x+6*S,y+6*S},{x+10*S,y+10*S},ink,1.2f*S);
     } else if(index==3) {
         d->AddRect({x,y},{x+17*S,y+13*S},ink,2*S,0,1.5f*S);
         d->AddRect({x+7*S,y+6*S},{x+21*S,y+18*S},ink,2*S,0,1.5f*S);
@@ -2098,13 +2088,17 @@ void drawUi(Settings& s, UiState& u, float dt) {
             storage->SetFloat(id,glow);
             if(glow>.01f) d->AddRectFilled(q,{q.x+nav-16*S,q.y+navHeight},color(Mint,glow*.04f));
             if(selected) d->AddRectFilled({p.x,q.y+7*S},{p.x+2*S,q.y+23*S},color(Mint));
-            if(narrow) icon(d,{q.x+6*S,q.y+6*S},i,color(selected ? Mint : Muted));
+            if(narrow && i==13) {
+                const auto* compact=T(s,Text::AppearanceNavShort);
+                const auto extent=ImGui::GetFont()->CalcTextSizeA(10*S,10000,0,compact);
+                text(d,{q.x+(nav-16*S-extent.x)*.5f,q.y+(navHeight-extent.y)*.5f},compact,10,selected ? Mint:Muted);
+            } else if(narrow) icon(d,{q.x+(i==12 ? 10:6)*S,q.y+(i==12 ? 10:6)*S},i,color(selected ? Mint:Muted));
             else if(i==12 || i==13) {
-                icon(d,{q.x+4*S,q.y+6*S},i,color(selected ? Mint : Muted));
-                const float room=nav-43*S;
-                const float font=std::min(14*S,room/std::max(1.f,ImGui::CalcTextSize(T(s,label)).x)*ImGui::GetFontSize());
-                d->AddText(ImGui::GetFont(),font,{q.x+29*S,q.y+(navHeight-font)*.5f},color(selected ? Mint:Muted),T(s,label));
-            } else text(d,{q.x+10*S,q.y+5*S},T(s,label),16,selected ? Mint : Muted);
+                const float room=nav-(i==12 ? 48:34)*S;
+                const float font=std::min(16*S,room/std::max(1.f,ImGui::CalcTextSize(T(s,label)).x)*ImGui::GetFontSize());
+                d->AddText(ImGui::GetFont(),font,{q.x+10*S,q.y+5*S},color(selected ? Mint:Muted),T(s,label));
+                if(i==12)icon(d,{q.x+nav-34*S,q.y+(navHeight-10*S)*.5f},i,color(selected ? Mint:Muted));
+            } else text(d,{q.x+10*S,q.y+5*S},T(s,label),16,selected ? Mint:Muted);
             if(narrow) hint(T(s,label));
             if(clicked) u.page=i;
             if(u.page==i) pageTitle=i==12 ? Text::TradeSearch:label;

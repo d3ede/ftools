@@ -16,6 +16,7 @@ int main() {
         catalog->items.push_back({static_cast<std::uint32_t>(1000+slot*300+i),slot,-1,name,"",tradeFold(name)});
     }
     state.appearance.catalog=catalog;state.appearance.gender=0;
+    state.appearanceSlotIcon=[](unsigned slot){assert(slot<7);return ImTextureID{0x8888};};
     std::map<std::uint64_t,ImVec2> tiles;std::array<ImVec2,7> slots{};
     unsigned icons=0;state.resolveItem=[&](std::uint64_t id,std::string_view){
         ++icons;
@@ -53,8 +54,12 @@ int main() {
         }
         click(slots[0],1);assert(!settings.appearance.items[0]);
         activate("appearance-reset-all");assert(std::ranges::all_of(settings.appearance.items,[](auto id){return id==0;}));
+        bool hasGameSlot=false;for(auto* list:ImGui::GetDrawData()->CmdLists)for(const auto& command:list->CmdBuffer)
+            if(command.GetTexID()==0x8888)hasGameSlot=true;
+        assert(hasGameSlot);
         state.appearance.slot=0;state.appearance.dirty=true;frame();frame();
-        assert(tiles.contains(1000));click(tiles.at(1000));assert(settings.appearance.items[0]==1000);
+        state.saveSettingsNow=false;
+        assert(tiles.contains(1000));click(tiles.at(1000));assert(settings.appearance.items[0]==1000 && state.saveSettingsNow);
         ImGuiWindow* grid=nullptr;for(auto* w:ImGui::GetCurrentContext()->Windows) if(w->Active && std::strstr(w->Name,"appearance-grid")) grid=w;
         assert(grid && grid->ScrollMax.y>0);ImGui::SetScrollY(grid,grid->ScrollMax.y);frame();frame();assert(!tiles.contains(1000));
         ImGui::SetScrollY(grid,0);frame();frame();io.AddMousePosEvent(-100,-100);

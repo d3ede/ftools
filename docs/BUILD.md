@@ -232,6 +232,20 @@ disconnecting, closing the game window or resetting the device releases preview
 resources. All render targets, depth, transforms, viewport, scissor, stream state
 and native model matrices are restored after a draw.
 
+The native inventory may use a DX9 device wrapper while the presentation hook
+receives its underlying device. The preview verifies their shared back buffer
+using temporary resource private data, then frees that marker. Native model calls
+keep the game's wrapper; preview textures and state capture use the presentation
+device so the UI receives native texture handles. Unrelated devices are rejected.
+This check runs only when either device changes.
+
+Empty equipment cells use small raster silhouettes cropped from the installed
+inventory artwork and recolored mint at load time. Wings use an installed item
+icon with the same tint. These seven textures are lazy, retained and independent
+of item-cache eviction; no game artwork is bundled. Appearance edits request an
+immediate settings save. Saved enabled selections reapply after the login gap
+when a new local actor/model becomes ready, without reopening the page.
+
 `appearance-model` tests exercise the adapter with a real DX9 render target and
 native-call fixtures: independent actor/equipment data, appearance with the world
 override disabled, rotation, target resizing, state/global restoration, invalid

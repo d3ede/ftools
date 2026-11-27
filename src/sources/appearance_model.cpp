@@ -1,5 +1,6 @@
 #include "appearance_model.hpp"
 #include "appearance_inventory.hpp"
+#include "d3d_device_identity.hpp"
 #include <windows.h>
 #include <d3d9.h>
 #include <algorithm>
@@ -63,7 +64,7 @@ void releaseModel(std::uint32_t& pointer,bool auxiliary=false) noexcept {
 }
 }
 struct AppearanceModel::Impl {
-    IDirect3DDevice9* device=nullptr;IDirect3DTexture9* texture=nullptr;IDirect3DSurface9* depth=nullptr;
+    IDirect3DDevice9 *device=nullptr,*gameDevice=nullptr;IDirect3DTexture9* texture=nullptr;IDirect3DSurface9* depth=nullptr;
     unsigned width=0,height=0;std::uint32_t model=0,character=0,world=0,player=0;
     alignas(16) std::array<std::byte,0x1400> actor{};
     AppearanceInventory previous;
@@ -77,7 +78,7 @@ struct AppearanceModel::Impl {
         releaseModel(wings,true);releaseModel(cape,true);releaseModel(model);actor={};built=false;
     }
     void surface() noexcept {if(texture)texture->Release();if(depth)depth->Release();texture=nullptr;depth=nullptr;width=height=0;}
-    ~Impl() {models();surface();if(device)device->Release();}
+    ~Impl() {models();surface();if(gameDevice)gameDevice->Release();if(device)device->Release();}
 };
 AppearanceModel::AppearanceModel()=default;
 AppearanceModel::~AppearanceModel()=default;
@@ -87,14 +88,19 @@ IDirect3DTexture9* AppearanceModel::render(const Memory& memory,const ClientLayo
     status=AppearancePreviewStatus::Unsupported;const auto& api=layout.appearancePreview;
     if(!device || !api.create || !api.motion || !api.render || !api.initialize || !api.models || !api.manager || !api.matrices || !api.camera || !layout.appearanceBuild) {clear();return nullptr;}
     std::uint32_t nativeDevice=0,self=0,flags=0,type=0,id=0,world=0;
-    if(!read(memory,api.device,nativeDevice) || nativeDevice!=address(device)) {clear();return nullptr;}
+    if(!read(memory,api.device,nativeDevice) || nativeDevice<0x10000) {clear();return nullptr;}
+    auto* gameDevice=reinterpret_cast<IDirect3DDevice9*>(nativeDevice);
+    if(!impl_ || impl_->device!=device || impl_->gameDevice!=gameDevice) {
+        clear();
+        if(!sharedD3dBackBuffer(device,gameDevice))return nullptr;
+        impl_=std::make_unique<Impl>();impl_->device=device;device->AddRef();impl_->gameDevice=gameDevice;gameDevice->AddRef();
+    }
     status=AppearancePreviewStatus::Waiting;
     if(!read(memory,layout.player,self) || self<0x10000 || self>UINT32_MAX-0x1400 || !read(memory,self+4,flags) || (flags&1) ||
        !read(memory,self+0x170,type) || type!=5 || !read(memory,self+0x320,id) || !id || !read(memory,self+0x16c,world) || !world) {clear();return nullptr;}
     status=AppearancePreviewStatus::Error;
     width=std::clamp(width,64u,512u);height=std::clamp(height,64u,512u);
     rotation=std::isfinite(rotation) ? std::remainder(rotation,360.f):0;
-    if(!impl_ || impl_->device!=device) {clear();impl_=std::make_unique<Impl>();impl_->device=device;device->AddRef();}
     auto& s=*impl_;const auto now=GetTickCount64();
     const bool identity=s.character!=id || s.world!=world || s.player!=self;
     if(identity)s.models();
@@ -141,7 +147,7 @@ IDirect3DTexture9* AppearanceModel::render(const Memory& memory,const ClientLayo
     if(changed) {
         const unsigned modelId=field<std::uint8_t>(s.actor.data(),0x69c) ? 12:11;
         using Create=void* (__thiscall*)(void*,IDirect3DDevice9*,unsigned,unsigned,bool);
-        s.model=address(reinterpret_cast<Create>(api.create)(reinterpret_cast<void*>(api.models),device,5,modelId,true));
+        s.model=address(reinterpret_cast<Create>(api.create)(reinterpret_cast<void*>(api.models),s.gameDevice,5,modelId,true));
         if(!s.model)return nullptr;
         set(s.actor.data(),0x178,s.model);set(s.actor.data(),0x174,modelId);
         using Motion=void (__thiscall*)(void*,void*,unsigned,unsigned,unsigned);
@@ -150,7 +156,7 @@ IDirect3DTexture9* AppearanceModel::render(const Memory& memory,const ClientLayo
         reinterpret_cast<Build>(layout.appearanceBuild)(s.actor.data(),field<std::uint8_t>(s.actor.data(),0x69c),field<int>(s.actor.data(),0x6a8),field<int>(s.actor.data(),0x6b0),reinterpret_cast<void*>(s.model),false);
         auto* table=*reinterpret_cast<std::uint32_t**>(s.model);
         using Restore=void (__thiscall*)(void*,IDirect3DDevice9*);
-        reinterpret_cast<Restore>(table[0x58/4])(reinterpret_cast<void*>(s.model),device);s.built=true;
+        reinterpret_cast<Restore>(table[0x58/4])(reinterpret_cast<void*>(s.model),s.gameDevice);s.built=true;
     }
     if(!s.texture || s.width!=width || s.height!=height) {
         s.surface();
@@ -165,7 +171,7 @@ IDirect3DTexture9* AppearanceModel::render(const Memory& memory,const ClientLayo
     const D3DVIEWPORT9 viewport{0,0,width,height,0,1};device->SetViewport(&viewport);
     if(FAILED(device->Clear(0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER,0,1,0)))return nullptr;
     alignas(16) std::array<std::byte,0x80> context{},control{},settings{};
-    set(context.data(),0x1c,address(device));set(control.data(),0x28,width);set(control.data(),0x2c,height);
+    set(context.data(),0x1c,address(s.gameDevice));set(control.data(),0x28,width);set(control.data(),0x2c,height);
     using Initialize=void (__thiscall*)(void*);reinterpret_cast<Initialize>(api.initialize)(settings.data());
     std::array<std::byte,16> camera{};if(!read(memory,api.camera,camera))return nullptr;
     set(settings.data(),0x18,camera);set(settings.data(),0x28,-.6f);set(settings.data(),0x30,rotation);

@@ -23,7 +23,7 @@ IDirect3DTexture9* texture(IDirect3DDevice9* device,unsigned width,unsigned heig
     result->UnlockRect(0);
     return result;
 }
-IDirect3DTexture9* tga(IDirect3DDevice9* device,const std::filesystem::path& path,bool item=false) {
+IDirect3DTexture9* tga(IDirect3DDevice9* device,const std::filesystem::path& path,bool item=false,const RECT* crop=nullptr) {
     std::ifstream file(path,std::ios::binary);
     unsigned char header[18]{};
     if(!file.read(reinterpret_cast<char*>(header),18)) return nullptr;
@@ -37,6 +37,20 @@ IDirect3DTexture9* tga(IDirect3DDevice9* device,const std::filesystem::path& pat
         unsigned sy=(header[17]&0x20) ? y : h-1-y;
         unsigned sx=(header[17]&0x10) ? w-1-x : x;
         pixels[y*w+x]=source[sy*w+sx];
+    }
+    if(crop) {
+        if(crop->left<0 || crop->top<0 || crop->right<=crop->left || crop->bottom<=crop->top ||
+           crop->right>static_cast<LONG>(w) || crop->bottom>static_cast<LONG>(h))return nullptr;
+        const unsigned width=crop->right-crop->left,height=crop->bottom-crop->top;
+        std::vector<uint32_t> mask(width*height);
+        for(unsigned y=0;y<height;++y)for(unsigned x=0;x<width;++x) {
+            const auto pixel=pixels[(crop->top+y)*w+crop->left+x];
+            const int r=(pixel>>16)&255,g=(pixel>>8)&255,b=pixel&255;
+            // Keep the game's blue silhouette; discard its white fill and frame.
+            const unsigned alpha=b>r+16 && b>g+2 ? pixel>>24:0;
+            mask[y*width+x]=(alpha<<24)|0x00a3edd3;
+        }
+        return texture(device,width,height,mask);
     }
     if(item) cleanItemIcon(pixels,w,h);
     return texture(device,w,h,pixels);
@@ -143,7 +157,30 @@ IDirect3DTexture9* Icons::item(std::string_view filename) {
     }
     entry.image=result; return result;
 }
+IDirect3DTexture9* Icons::appearanceSlot(unsigned slot) {
+    if(!device_ || root_.empty() || slot>=appearance_.size())return nullptr;
+    if(appearanceLoaded_[slot])return appearance_[slot];
+    appearanceLoaded_[slot]=true;
+    if(slot==2) {
+        for(const auto* name:{L"Itm_CashDarkWings.dds",L"Itm_ShineBlueWings.dds",L"Itm_PhoenixBigwings.dds"}) {
+            std::ifstream file(root_/L"Item"/name,std::ios::binary|std::ios::ate);if(!file)continue;
+            const auto size=file.tellg();if(size<128 || size>2*1024*1024)continue;
+            std::vector<unsigned char> bytes(static_cast<std::size_t>(size));file.seekg(0);
+            if(!file.read(reinterpret_cast<char*>(bytes.data()),size))continue;
+            auto image=decodeDds(bytes);if(!image)continue;
+            for(auto& pixel:image->pixels)pixel=(pixel&0xff000000)|0x00a3edd3;
+            appearance_[slot]=texture(device_,image->width,image->height,image->pixels);break;
+        }
+    } else {
+        // Native equipment cells: cloak/mask on the left, fashion on the right.
+        const int row=slot<2 ? static_cast<int>(slot)+3:static_cast<int>(slot)-3;
+        const RECT crop{5,5+row*48,41,42+row*48};
+        appearance_[slot]=tga(device_,root_/L"Theme"/L"Default"/(slot<2 ? L"InvLeft.tga":L"InvRight.tga"),false,&crop);
+    }
+    return appearance_[slot];
+}
 Icons::~Icons() {
+    for(auto* image:appearance_)if(image)image->Release();
     for(auto& [name,entry]:items_) if(entry.image) entry.image->Release();
     if(penya) penya->Release();
     if(perin) perin->Release();

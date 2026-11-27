@@ -1,4 +1,5 @@
 #include "sources/appearance_model.hpp"
+#include "d3d_device_identity.hpp"
 #include <windows.h>
 #include <d3d9.h>
 #include <cassert>
@@ -10,6 +11,34 @@ template<class T> std::uint32_t addr(T* p){return static_cast<std::uint32_t>(rei
 template<class T> void put(std::byte* data,unsigned offset,const T& value){std::memcpy(data+offset,&value,sizeof value);}
 template<class T> T get(const void* data,unsigned offset){T v;std::memcpy(&v,static_cast<const std::byte*>(data)+offset,sizeof v);return v;}
 struct LocalMemory:Memory {bool read(std::uint32_t at,std::span<std::byte> output)const noexcept override {SIZE_T n=0;return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<void*>(at),output.data(),output.size(),&n)&&n==output.size();}};
+struct SurfaceProxy {
+ std::array<void*,17> methods{};void** table=methods.data();IDirect3DSurface9* real=nullptr;
+ struct Object {void** table;SurfaceProxy* owner;} object{methods.data(),this};
+ static HRESULT WINAPI set(Object* p,REFGUID key,const void* data,DWORD size,DWORD flags){return p->owner->real->SetPrivateData(key,data,size,flags);}
+ static HRESULT WINAPI get(Object* p,REFGUID key,void* data,DWORD* size){return p->owner->real->GetPrivateData(key,data,size);}
+ static HRESULT WINAPI free(Object* p,REFGUID key){return p->owner->real->FreePrivateData(key);}
+ static ULONG WINAPI release(Object* p){return p->owner->real->Release();}
+ SurfaceProxy(){methods[2]=reinterpret_cast<void*>(&release);methods[4]=reinterpret_cast<void*>(&set);methods[5]=reinterpret_cast<void*>(&get);methods[6]=reinterpret_cast<void*>(&free);}
+};
+struct DeviceProxy {
+ std::array<void*,119> methods{};IDirect3DDevice9* real;SurfaceProxy surface;
+ struct Object {void** table;DeviceProxy* owner;} object{methods.data(),this};
+ IDirect3DDevice9* get(){return reinterpret_cast<IDirect3DDevice9*>(&object);}
+ static ULONG WINAPI add(Object* p){return p->owner->real->AddRef();}
+ static ULONG WINAPI release(Object* p){return p->owner->real->Release();}
+ static HRESULT WINAPI back(Object* p,UINT chain,UINT index,D3DBACKBUFFER_TYPE type,IDirect3DSurface9** out){
+  auto& s=p->owner->surface;const auto result=p->owner->real->GetBackBuffer(chain,index,type,&s.real);
+  *out=SUCCEEDED(result) ? reinterpret_cast<IDirect3DSurface9*>(&s.object):nullptr;return result;
+ }
+ static HRESULT WINAPI viewport(Object* p,D3DVIEWPORT9* out){return p->owner->real->GetViewport(out);}
+ static HRESULT WINAPI state(Object* p,D3DRENDERSTATETYPE type,DWORD value){return p->owner->real->SetRenderState(type,value);}
+ static HRESULT WINAPI transform(Object* p,D3DTRANSFORMSTATETYPE type,const D3DMATRIX* matrix){return p->owner->real->SetTransform(type,matrix);}
+ static HRESULT WINAPI clear(Object* p,DWORD count,const D3DRECT* rects,DWORD flags,D3DCOLOR color,float z,DWORD stencil){return p->owner->real->Clear(count,rects,flags,color,z,stencil);}
+ explicit DeviceProxy(IDirect3DDevice9* d):real(d){
+  methods[1]=reinterpret_cast<void*>(&add);methods[2]=reinterpret_cast<void*>(&release);methods[18]=reinterpret_cast<void*>(&back);
+  methods[48]=reinterpret_cast<void*>(&viewport);methods[57]=reinterpret_cast<void*>(&state);methods[44]=reinterpret_cast<void*>(&transform);methods[43]=reinterpret_cast<void*>(&clear);
+ }
+};
 std::array<std::uint32_t,32> methods{};
 struct Model {std::uint32_t table=addr(methods.data()),reserved=0,type=2;};
 unsigned created=0,destroyed=0,built=0,frames=0,draws=0;std::uint32_t lastHat=0;bool initialized=false;
@@ -76,10 +105,19 @@ int main(){
  options.items[3]=2;put(property.data(),0x88,int{1});assert(!preview.render(memory,layout,device,options,220,210,0,status)&&status==AppearancePreviewStatus::Error);
  put(property.data(),0x88,int{0});options.items[3]=0;
  preview.clear();assert(created==destroyed&&player==original&&globals==originalGlobals);
+ // The game may hold a proxy while Present exposes the real device. Native
+ // model calls use the proxy; the UI texture must still belong to the real one.
+ DeviceProxy wrapped(device);assert(sharedD3dBackBuffer(device,wrapped.get()));
+ nativeDevice=addr(wrapped.get());assert(preview.render(memory,layout,device,options,220,210,0,status)&&status==AppearancePreviewStatus::Ready);
+ preview.clear();nativeDevice=addr(device);assert(created==destroyed&&player==original&&globals==originalGlobals);
+ IDirect3DDevice9* unrelated=nullptr;assert(SUCCEEDED(d3d->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,window,D3DCREATE_SOFTWARE_VERTEXPROCESSING,&pp,&unrelated)));
+ assert(!sharedD3dBackBuffer(device,unrelated));nativeDevice=addr(unrelated);
+ assert(!preview.render(memory,layout,device,options,220,210,0,status)&&status==AppearancePreviewStatus::Unsupported);
+ unrelated->Release();nativeDevice=addr(device);
  auto missing=layout;missing.appearancePreview={};assert(!preview.render(memory,missing,device,options,220,210,0,status)&&status==AppearancePreviewStatus::Unsupported);
  assert(SUCCEEDED(device->EndScene()));back->Release();
  assert(SUCCEEDED(device->Reset(&pp)));assert(SUCCEEDED(device->BeginScene()));
  assert(preview.render(memory,layout,device,options,220,210,0,status)&&status==AppearancePreviewStatus::Ready);
  preview.clear();assert(created==destroyed);assert(SUCCEEDED(device->EndScene()));device->Release();d3d->Release();DestroyWindow(window);
- std::cout<<"Independent character model, selected/real equipment, disabled override preview, rotation, target resize, device-state/global restoration and owned-model cleanup passed\n";
+ std::cout<<"Independent character model, DX9 device/surface proxies, unrelated-device rejection, selected/real equipment, rotation, target resize, device-state/global restoration and owned-model cleanup passed\n";
 }
