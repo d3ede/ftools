@@ -141,6 +141,12 @@ void richTooltips() {
     assert(tooltip.available && richCreated==1 && richBuilt==1 && richDestroyed==1 && !ownedRich && GetLastError()==4321);
     assert(tooltip.spans.size()==2 && tooltip.spans[0].text=="Helmet\n" && tooltip.spans[1].text=="ЗЩТ 344 ~ 346\nСИЛ +1" && tooltip.spans[1].color==0xff0000ff);
     assert(!buildTradeTooltip(memory,f.layout,offer,1).available && richCreated==1);
+    TradeState cache;auto snapshot=readTrade(f.memory,f.layout);cache.replace(snapshot);
+    cache.tooltip=tooltip;cache.tooltipIndex=0;cache.tooltipGeneration=snapshot.generation;
+    ++snapshot.character;cache.replace(snapshot);
+    assert(!cache.tooltip.available && cache.tooltipIndex==TradeLimit);
+    cache.tooltip=tooltip;cache.tooltipIndex=0;++snapshot.offers[0].price;cache.replace(snapshot);
+    assert(!cache.tooltip.available && cache.tooltipIndex==TradeLimit);
     TradeTooltip bad;f.memory.put(0xc0000,0xd0010u);f.memory.put(0xd0004,8193);assert(!readTradeTooltip(f.memory,0xc0000,bad));
     f.memory.put(0xd0004,1);f.memory.put(0xc001c,0xe0000u);f.memory.put(0xc0020,0);f.memory.put(0xc0024,1);assert(!readTradeTooltip(f.memory,0xc0000,bad));
 }

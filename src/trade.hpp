@@ -98,7 +98,10 @@ struct TradeState {
     }
     void replace(TradeSnapshot next) {
         if(snapshot.character!=next.character || snapshot.world!=next.world) {favorites.clear();hasSelection=false;}
-        if(snapshot!=next) {snapshot=std::move(next);dirty=true;}
+        if(snapshot!=next) {
+            tooltip={};tooltipIndex=TradeLimit;tooltipGeneration=0;tooltipRetry=0;
+            snapshot=std::move(next);dirty=true;
+        }
         if(hasSelection && std::ranges::find(snapshot.offers,selected)==snapshot.offers.end()) hasSelection=false;
     }
     void observe(TradeSnapshot next,double time) {
