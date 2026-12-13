@@ -1,9 +1,14 @@
 #include "touch_store.hpp"
 #include <windows.h>
 #include <charconv>
+#include <condition_variable>
 #include <fstream>
+#include <list>
+#include <map>
+#include <mutex>
 #include <optional>
 #include <sstream>
+#include <thread>
 
 namespace ftools {
 namespace {
@@ -94,75 +99,186 @@ template<class Statistics> bool replace(const std::filesystem::path& path, const
     }
     return MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
 }
-}
-
-template<class Statistics> void OptionStore<Statistics>::setDirectory(const std::filesystem::path& directory) {
-    directory_ = std::filesystem::absolute(directory.empty() ? std::filesystem::path(L".") : directory).lexically_normal();
-    cachedPath_.clear();
-    loaded_ = false;
-}
-
-template<class Statistics> std::filesystem::path OptionStore<Statistics>::pathFor(std::uint32_t character) const {
-    return directory_ / (Prefix<Statistics> + std::to_string(character) + ".tsv");
-}
-
-template<class Statistics> bool OptionStore<Statistics>::save(typename Pending::iterator entry) {
-    const auto& path = entry->first;
+template<class Statistics,class Entries>
+std::optional<Statistics> save(const std::filesystem::path& path,const Entries& rolls) {
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
-    if(error) return false;
+    if(error) return std::nullopt;
     auto lockPath = path;
     lockPath += L".lock";
     const File lock{CreateFileW(lockPath.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)};
-    if(!lock.valid()) return false;
+    if(!lock.valid()) return std::nullopt;
 
     // Merge only unsaved rolls into the latest disk state while holding the writer lock.
     auto statistics = load<Statistics>(path);
-    if(!statistics) return false;
-    for(const auto& roll : entry->second) statistics->record(roll.item, roll.bonuses());
-    if(!replace(path, *statistics)) return false;
-    if(cachedPath_ == path) {
-        cached_ = *statistics;
-        loaded_ = true;
-    }
-    return true;
+    if(!statistics) return std::nullopt;
+    for(const auto& roll:rolls) statistics->record(roll.item, roll.bonuses());
+    if(!replace(path,*statistics)) return std::nullopt;
+    return statistics;
 }
 
-template<class Statistics> void OptionStore<Statistics>::record(std::uint32_t character,std::uint32_t item,std::span<const Roll> rolls) {
-    if(rolls.empty() || rolls.size()>Statistics::maxBonuses) return;
-    Entry result{item,{},rolls.size()};
-    std::copy(rolls.begin(),rolls.end(),result.rolls.begin());
-    const auto entry = pending_.try_emplace(pathFor(character)).first;
-    entry->second.push_back(result);
-    if(save(entry)) pending_.erase(entry);
+using Clock=std::chrono::steady_clock;
+using namespace std::chrono_literals;
+constexpr auto BatchWindow=20ms;
+constexpr auto RetryDelay=1s;
+
+template<class Statistics> struct OptionStore {
+    using Roll=typename Statistics::Roll;
+    struct Entry {
+        std::uint32_t item;
+        std::array<Roll,Statistics::maxBonuses> rolls;
+        std::size_t count;
+        auto bonuses() const { return std::span(rolls).first(count); }
+    };
+    struct State {
+        Statistics displayed;
+        std::list<Entry> pending;
+        Clock::time_point retryAt{};
+        std::uint64_t session=0;
+        bool reload=false,loaded=false,error=false;
+    };
+    std::map<std::filesystem::path,State> files;
+
+    State& stateFor(const std::filesystem::path& directory,std::uint32_t character,std::uint64_t session,bool& changed) {
+        auto& state=files[directory/(Prefix<Statistics>+std::to_string(character)+".tsv")];
+        if(state.session!=session) {
+            state.session=session;
+            state.reload=true;
+            state.retryAt={};
+            changed=true;
+        }
+        return state;
+    }
+
+    bool service(std::unique_lock<std::mutex>& lock,bool force) {
+        bool retry=false;
+        for(auto& [path,state]:files) {
+            if(!state.reload && state.pending.empty()) continue;
+            if(!force && Clock::now()<state.retryAt) { retry=true; continue; }
+            std::list<Entry> batch;
+            batch.splice(batch.end(),state.pending);
+            state.reload=false;
+            lock.unlock();
+            std::optional<Statistics> snapshot;
+            try { snapshot=batch.empty() ? load<Statistics>(path) : save<Statistics>(path,batch); }
+            catch(...) {}
+            if(snapshot) batch.clear();
+            lock.lock();
+            state.error=!snapshot;
+            if(!snapshot) {
+                state.pending.splice(state.pending.begin(),batch);
+                state.reload=true;
+                state.retryAt=Clock::now()+RetryDelay;
+                retry=true;
+                continue;
+            }
+            // Reconcile the new disk snapshot with rolls received during I/O.
+            // The hook sees its running total throughout this work.
+            while(!state.pending.empty()) {
+                const auto first=state.pending.begin();
+                batch.splice(batch.end(),state.pending);
+                lock.unlock();
+                for(auto roll=first;roll!=batch.end();++roll) snapshot->record(roll->item,roll->bonuses());
+                lock.lock();
+            }
+            state.pending.splice(state.pending.end(),batch);
+            state.displayed=*snapshot;
+            state.loaded=true;
+            state.retryAt={};
+        }
+        return retry;
+    }
+};
 }
 
-template<class Statistics> void OptionStore<Statistics>::flush() {
-    for(auto entry = pending_.begin(); entry != pending_.end();) {
-        if(save(entry)) entry = pending_.erase(entry);
-        else ++entry;
-    }
-}
+struct OptionStorage::Impl {
+    std::mutex mutex;
+    std::condition_variable wake;
+    std::filesystem::path directory;
+    std::uint64_t session=1,requested=0,completed=0;
+    bool changed=false,stopping=false;
+    OptionStore<TouchStatistics> touches;
+    OptionStore<AwakeningStatistics> awakenings;
+    std::thread worker;
 
-template<class Statistics> bool OptionStore<Statistics>::read(std::uint32_t character, Statistics& statistics) {
-    auto path = pathFor(character);
-    if(cachedPath_ != path) {
-        cachedPath_ = std::move(path);
-        cached_ = {};
-        loaded_ = false;
+    Impl():worker([this] {run();}) {}
+    ~Impl() {
+        {
+            std::lock_guard lock(mutex);
+            stopping=true;
+            wake.notify_all();
+        }
+        worker.join();
     }
-    if(!loaded_) {
-        if(const auto saved = load<Statistics>(cachedPath_)) {
-            cached_ = *saved;
-            loaded_ = true;
+
+    void run() {
+        std::unique_lock lock(mutex);
+        bool retry=false;
+        const auto force=[&] {return stopping || requested!=completed;};
+        const auto work=[&] {return changed || force();};
+        for(;;) {
+            if(retry) wake.wait_for(lock,RetryDelay,work);
+            else wake.wait(lock,work);
+            if(changed && !force()) wake.wait_for(lock,BatchWindow,force);
+            const auto request=requested;
+            const bool flush=force(),stop=stopping;
+            changed=false;
+            const bool retryTouches=touches.service(lock,flush);
+            const bool retryAwakenings=awakenings.service(lock,flush);
+            retry=retryTouches || retryAwakenings;
+            completed=request;
+            wake.notify_all();
+            if(stop) return;
         }
     }
-    statistics = cached_;
-    const auto pending = pending_.find(cachedPath_);
-    if(pending != pending_.end())
-        for(const auto& roll : pending->second) statistics.record(roll.item, roll.bonuses());
-    return loaded_ && pending == pending_.end();
+
+    template<class Statistics> void record(OptionStore<Statistics>& store,std::uint32_t character,std::uint32_t item,
+        std::span<const typename Statistics::Roll> rolls) {
+        if(rolls.empty() || rolls.size()>Statistics::maxBonuses) return;
+        typename OptionStore<Statistics>::Entry entry{item,{},rolls.size()};
+        std::copy(rolls.begin(),rolls.end(),entry.rolls.begin());
+        std::lock_guard lock(mutex);
+        auto& state=store.stateFor(directory,character,session,changed);
+        state.pending.push_back(entry);
+        state.displayed.record(item,rolls);
+        changed=true;
+        wake.notify_all();
+    }
+
+    template<class Statistics> OptionRead read(OptionStore<Statistics>& store,std::uint32_t character,Statistics& output) {
+        std::lock_guard lock(mutex);
+        auto& state=store.stateFor(directory,character,session,changed);
+        output=state.displayed;
+        if(changed) wake.notify_all();
+        if(state.error) return OptionRead::Error;
+        return state.loaded || output.total ? OptionRead::Ready : OptionRead::Loading;
+    }
+};
+
+OptionStorage::OptionStorage():impl_(std::make_unique<Impl>()) {}
+OptionStorage::~OptionStorage()=default;
+void OptionStorage::setDirectory(const std::filesystem::path& directory) {
+    auto path=std::filesystem::absolute(directory.empty() ? std::filesystem::path(L".") : directory).lexically_normal();
+    std::lock_guard lock(impl_->mutex);
+    impl_->directory=std::move(path);
+    ++impl_->session;
 }
-template class OptionStore<TouchStatistics>;
-template class OptionStore<AwakeningStatistics>;
+void OptionStorage::record(std::uint32_t character,std::uint32_t item,TouchRoll roll) {
+    impl_->record(impl_->touches,character,item,{&roll,1});
+}
+void OptionStorage::record(std::uint32_t character,std::uint32_t item,std::span<const AwakeningRoll> rolls) {
+    impl_->record(impl_->awakenings,character,item,rolls);
+}
+OptionRead OptionStorage::read(std::uint32_t character,TouchStatistics& output) {
+    return impl_->read(impl_->touches,character,output);
+}
+OptionRead OptionStorage::read(std::uint32_t character,AwakeningStatistics& output) {
+    return impl_->read(impl_->awakenings,character,output);
+}
+bool OptionStorage::flush(std::chrono::milliseconds timeout) {
+    std::unique_lock lock(impl_->mutex);
+    const auto request=++impl_->requested;
+    impl_->wake.notify_all();
+    return impl_->wake.wait_for(lock,timeout,[&] {return impl_->completed>=request;});
+}
 }

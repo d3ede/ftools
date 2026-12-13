@@ -11,7 +11,7 @@ int main() {
         io.DisplaySize=size;io.DeltaTime=1.f/60;io.IniFilename=io.LogFilename=nullptr;
         io.BackendFlags|=ImGuiBackendFlags_RendererHasTextures;io.Fonts->AddFontDefault();
         Settings s;s.language=language;s.animations=false;
-        UiState u;u.menu=true;u.page=4;u.menuSize={size.x-40,size.y-40};
+        UiState u;u.menu=true;u.page=4;u.settingsTab=1;u.menuSize={size.x-40,size.y-40};
         std::string renderedText;
         auto frame=[&](bool record=false){ImGui::NewFrame();if(record)ImGui::LogToBuffer();drawUi(s,u,io.DeltaTime);
             if(record){renderedText=ImGui::GetCurrentContext()->LogBuffer.c_str();ImGui::LogFinish();}

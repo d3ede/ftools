@@ -19,6 +19,22 @@ does not touch any installed game or neighboring repository.
 Keep portable toolchains in ignored `.tools/` or pass a compiler explicitly.
 No global environment/toolchain changes are necessary.
 
+The current FTools DLL also self-starts when loaded by `Neuz.exe` from `mods/`.
+`src/mod_startup.cpp` starts a worker; `src/startup_worker.hpp` shares window/world
+readiness and retry handling with the legacy `version.dll` loader. Neither path
+loads libraries or waits under the loader lock. The preview and explicit host
+API retain their existing initialization behavior. `mod-startup` tests load a
+fixture DLL directly from `mods/`, without `version.dll`, exercise not-ready
+retries and verify that the module stays pinned until exit. Both build entry
+points include this test. The separate `flyff-modloader` project builds its own
+proxy; it is not vendored, linked or built by FTools. Copy only `FTools.dll` and
+the required license notices to the modloader's `mods/`, not the legacy loader.
+The optional `FlyffMod_GetUpdateInfo` export enrolls release builds in the
+flyff-modloader f2 update ABI v1. The loader remains a separate runtime install,
+not a source dependency. It replaces only FTools.dll on a later launch when the
+user opts in. The panel checks a separate informational mod feed and never runs
+the legacy pair installer from `mods/`. See [UPDATES.md](UPDATES.md).
+
 ```powershell
 ./build.ps1 -Tests -Compiler '<toolchain>/bin/i686-w64-mingw32-clang++.exe'
 ```
@@ -35,7 +51,7 @@ these headers from the tracked assets. The update worker is embedded from
 generated header. Player packages are assembled by `release.ps1`, not by archiving
 the entire build output. The project is MIT licensed; client compatibility and
 server-policy limitations remain documented in the README.
-Every DLL build verifies the x86 PE architecture, exact fourteen ABI exports and
+Every DLL build verifies the x86 PE architecture, exact fifteen ABI exports and
 absence of external portable-toolchain C++ runtime dependencies.
 
 ## Preview
@@ -56,7 +72,7 @@ beside those preview settings. That file is local and ignored, not a portable
 default. Runtime icons in a real host fall back to its executable directory.
 
 Optional parameters: `--width 1280 --height 800`, `--settings <path>`,
-`--game-assets <client-folder>` (read-only currency images, no game data collection).
+`--game-assets <client-folder>` (read-only currency images, portraits and spawn resources; no game-process collection).
 `--source-pid <pid>` instead selects a real read-only source and disables every
 synthetic sample. It cannot be combined with `--smoke`. This mode supplies only
 the fields available to external reads, not in-process combat/loot events.
@@ -67,7 +83,184 @@ For reproducible automated checks use `--smoke --settings build/check/settings.i
 GUI executables must be waited on explicitly when testing from PowerShell;
 `build.ps1 -Tests` does this and checks their exit codes.
 
+## Local interface resources
+
+Original and Gold require local client artwork; public source and ordinary builds
+do not include it. Import an original client's `Theme/Default` directory or its
+`default.res` into an ignored build directory:
+
+```powershell
+node tools/import-game-skin.mjs original '<classic-client>/Theme/Default' build/local-skins/FTools-skins/original
+node tools/import-game-skin.mjs gold '<gold-client>/Theme/Default' build/local-skins/FTools-skins/gold '<gold-client>/Icon'
+```
+
+Directory input merges default.res with loose files. A loose file wins if both
+sources contain the same name. To use the packed artwork alone, pass the path
+to default.res directly. Both standard indexes and compact v0.01 indexes without
+timestamps are validated before output. Limits are 512 resources, 2 MiB per file
+and 24 MiB in total.
+
+The importer accepts plain/encrypted resource containers, copies only interface
+BMP/TGA families, the inventory trash DDS and allowlisted menu icons from the optional
+`Icon` directory, and records per-file SHA-256 in `provenance.json`. Image bytes are
+not decoded/re-encoded or recolored. Item and skill DDS files are excluded. Gold
+uses `ButtNormal00.tga` for four-state caption-button chrome and `slot03.tga` for
+the queue launch control. The Gold importer also accepts an optional 32×32 `RegisterMoney.tga`.
+Gold fits the bag into the 19×20 currency control. Mint and Gold packs without
+that image keep the built-in purse. Small quantity controls use a narrower bevel around
+the client glyphs. Inventory tools use pixel glyphs with transparent black padding
+inside the native frame dimensions. The item grid preserves native quantity
+outlines, while an overlapping tooltip still gets its own text contrast.
+Fixed window bitmaps register text bounds like tiled panels. The dark themes share text coverage for nested
+windows and use bounded shader passes for mixed glyph sheets and buffered
+edit and tooltip primitives. Click targets retain their native layout.
+`WndNewCharacter01.tga` supplies the Gold sheet palette for the client's separate
+character backing. Native attachment slots reuse the Gold taskbar cell artwork.
+Explicit `Icon_Hunter_*` menu resources and the 128 `Icon_CoolTime_*` masks are
+adapted locally; no world, item or ability artwork is recolored. Cooldown masks
+retain their coverage and timing, and are recognized at their native 16 × 16 size.
+Menu icons are accepted only in the original 32 × 32 A1R5G5B5 or DXT1 DDS formats, with the
+client's magenta color key. Other themes do not receive Gold menu icons.
+If the Gold system-button atlas is present,
+a separate `ftools-chatsystem-toggle.tga` duplicates its four original states into
+the client's six-state order, without scaling or changing any pixel.
+`adaptations.json` records its source hash, state mapping and output hash. Reimport
+into a new empty directory to prepare this native-chat dependency. Unsupported
+atlas formats abort before any output is written. The importer refuses nonempty output, oversized inputs,
+ambiguous names, malformed indexes and output outside ignored repository build
+directories. No executable files are copied or run. Keep imported client assets
+out of Git and public FTools packages. For an explicitly requested local install,
+the prepared `FTools-skins` directory belongs beside `mods/FTools.dll`; importing
+alone does not install anything or replace the game's `Theme/Default` files.
+Missing historical counterparts receive generated extensions; client-specific
+status sprites retain their native gauge/label layout. The imported files remain
+unchanged. Mint requires the Gold pack and uses the same adaptation pipeline and native layout.
+Warm accents are recolored only after Gold composition, retaining its alpha and
+geometry, including direct-loaded chat controls and client-specific extensions.
+Gold/Mint text contrast requires Pixel Shader 3.0 and the Windows system
+`d3dcompiler_47.dll`; native vertex-buffer-only windows still need a live check.
+
+### Optional reference chat controls
+
+A reference Gold atlas can supply the four original send-button states (46 × 23
+pixels each) and the thin 20 × 16 macro glyph. The separate extractor takes an
+already decoded local RGBA atlas and its original sprite metadata:
+
+```powershell
+node tools/import-chat-atlas.mjs '<base_v19 RGBA file>' '<sprites.json>' build/local-skins/FTools-skins/gold
+```
+
+It checks `ui/buttinput.png` and `ui/wndbuttmacrochat.png` against their original
+`ui/base_v19.png` texture, dimensions and untrimmed bounds, then copies the exact
+pixels to `ftools-chatsend.tga` and `ftools-chatmacro.tga`. The provenance manifest
+records input/output hashes and crop rectangles. Existing outputs are refused;
+no network access, image synthesis or resizing is performed. Keep these assets
+local too. The native macro canvas holds the first 15 of its 16 rows.
+
+The send control is enabled only with the separately verified native chat
+notification handler and the correctly sized atlas. A native button click is
+forwarded once to the edit control's existing Enter notification. Ordinary Enter,
+other controls, channel selection and client validation remain native. The input
+field reserves the full 46 × 23 button area, and the renderer changes its backdrop
+only while the native adapter reports that layout active. Disabling the theme
+restores the original control rectangles, artwork and visibility. Offline tests
+cover relocation, malformed bindings, actual x86 detours, resize/move restoration,
+nonoverlapping targets, exact atlas pixels and the rendered text/caret/arrow layers.
+They do not replace a live-game input and appearance check.
+
 ## Checks
+
+Game-appearance checks cover named settings round-trips, legacy/malformed defaults,
+language/position isolation, EN/RU selection and status text, native texture identity,
+full-image matching, padded textures, 16-bit input, alpha/color-key preservation,
+world-texture rejection, unchanged native UVs, binding restoration, reset and real DX9/Ex
+devices. Gold glyph tests render dark text across inside/outside panel boundaries
+and verify that constants, textures and shaders are restored afterward. Node tests
+verify unchanged imported bytes/hashes, plain/encrypted archives, binary exclusion,
+bounds, destination restrictions and preservation of existing output.
+Status regression checks compare literal Gold label-atlas pixels and their
+Mint hue transform after upload; both retain the same glyph coverage and alpha.
+Resource checks compare complete Gold/Mint output images, including composed
+pet slots, and exercise cache invalidation when switching between both themes.
+The importer also accepts the original `ButItem` purchase/calculator controls.
+Native surface-call tests cover scoped border, selection and caret colors before
+wrapper rendering. Text tests cover sibling panel scopes, native control origins,
+hover rows, exclusion outside the owner, and PM header palettes. Native owner
+lookups are bounded to 512 control origins per frame and eight child levels.
+Cooldown tests preserve quarter-mask order and UVs, remove
+the separate white wash only in a verified hotbar cell and align all four quarters
+with the fitted icon. The local mask sequence is not timing or gameplay logic.
+Rendered non-power-of-two sprites are compared against the installed appearance
+for natural, padded and scaled uploads, including square slot proportions.
+An optional read-only resource check is available after `-Tests`:
+`./build/FTools-game-skin-tests.exe build/game-skin-test-data '<client-folder>' '<prepared>/FTools-skins'`.
+Append an output directory such as `build/game-skin-captures` to save PNGs of
+the substituted inventory, character, chat and taskbar textures. These
+captures use the same substitution code as the game and run without logging in.
+It loads the installed allowlisted BMP/TGA images into test textures, verifies
+each theme and reports resources without counterparts. If the client D3DX DLL
+is present, the harness also replays triangle-filtered equipment, item-cell and
+action-bar uploads in 16- and 32-bit formats. The harness also checks composed
+inventory, character, chat, portal and vendor frames. A separate DX9 chat replay
+combines the backdrop, five channel controls, native macro button, a synthetic
+Tahoma sample in English/Russian, and an input caret. It checks glyph coverage
+and the input baseline and can save `gold-chat-input.png`. This completed frame
+is exported as opaque RGB with a PNG round-trip check, so a viewer cannot blend
+its already-composited scene a second time. Individual texture exports retain
+their alpha. This is a fixture, not an in-game screenshot or a verification of
+native input hit targets or Gold widget layout.
+The native chat adapter is separate from texture substitution. Its optional ABI
+binding cross-checks the chat constructor/destructor, vtable, resize/initialization
+methods, chat SetWndRect/OnDraw and native rectangle/texture setters; missing or ambiguous matches disable
+this adapter. Only Gold enables it. It retains native resize limits and puts a
+six-pixel non-client border outside the input/control rectangles. On activation
+only, overlapping chat is moved above the visible taskbar (native IDs 936–938);
+manual dragging is not repeatedly docked. Pure SetWndRect moves preserve control
+textures and relative rectangles, avoiding restore/reapply flicker. The native
+OnDraw resize-transition reset of history geometry and extra history-only shade
+are suppressed; the original Gold WndTile300–311 pixels supply one backdrop.
+The adapter changes the existing child controls through their own rectangle setters,
+and restores saved textures, rectangles and visibility when disabled. It does not
+construct replacement chat messages or forward clicks to synthetic widgets. The
+legacy lock, move-lock and help controls are hidden in this layout. A Gold send
+button and the full Gold taskbar/window layout are not implemented by this adapter.
+`FTools-game-skin-layout-tests.exe` exercises the adapter against native-ABI mock
+objects: bounds and nonoverlapping control rectangles, 70 viewport combinations
+from 300 × 60 to 8180 × 8180 (outer bounds up to 8192), original atlas dimensions, idempotence, theme restoration,
+resize callbacks, same-address recreation, last-error preservation and malformed
+objects, including real x86 detours in the isolated test process. It also checks
+non-client border hit routing, resize-direction transitions, 200 consecutive
+SetWndRect moves without texture reloads, initial docking, and free manual movement
+back across the taskbar. These are isolated ABI tests, not live mouse-input tests. The optional
+resource replay also exports `gold-native-chat-input.png`, using this shared layout
+and the original-size Gold channel atlases. It verifies EN/RU sample glyphs, the
+caret, and first-frame substitution of the macro icon after native Gold controls
+consume the ordinary texture probe budget. Up to four additional small-control
+probes are reserved per frame; full pixel matching still rejects unrelated images.
+These checks do not establish live-game click or visual correctness.
+
+Button tests preserve localized raster captions; taskbar tests reject a false
+slot beside the action arrow. The harness verifies both rejection
+of unrelated images and first-draw inventory skinning after eight item uploads.
+Live-game draw coverage remains a
+separate check. No assets are copied into tracked source or the distribution.
+
+Respawn checks cover bounded client resource decoding, giant and boss ranks, map
+portrait coordinates, server/channel binding cross-checks, coherent channel reads,
+per-channel deadlines through switching/loading, queued kills from another channel,
+cross-server isolation and background expiry, spawn ambiguity and missing data,
+kill attribution, duplicate
+deaths, early respawn/re-kill replacement by boss type and map, distant roaming,
+multiple spawn locations/populations, last-known interval fallback, stale-event
+rejection, countdowns, capacity, character isolation
+and persisted settings. UI checks
+cover EN/RU channel headers, background channel restoration, bounds, content-based
+boss overlay widths, right alignment, animated collapse/expansion,
+visibility and placement. Boss input checks cover header dragging, wheel and
+scrollbar interaction without Alt, first-press routing, held
+gestures, passive row clicks and hidden/collapsed hit regions. Live boss
+kills and server respawn timing still require in-game verification.
+
 
 Trade-search checks cover bounded native snapshots, UTF-8/CP1251 names, malformed
 rows and concurrent changes, native shop counts and the separate penya/perin price
@@ -84,6 +277,8 @@ tooltip singleton. Preview data is synthetic;
 server refresh, native receiver visibility, original item tooltips and seller
 conversations require a separate live-game check. Ordinary builds never install
 into a game folder.
+
+Trade window offsets are extracted and cross-checked against the constructor's three consecutive vector fields, its vtable/notification handler, the response reader and the class control inside that window's initializer. Unrelated constructors are ignored; conflicting valid candidates are rejected. Fixtures move both the fields and the receiver's vector access, and reject inconsistent layouts. Snapshot, tooltip and seller actions share the discovered offer offset. To validate a real local client before installing, run `./build.ps1 -Tests -ClientExecutable '<client>/Neuz.exe' -Compiler '<toolchain>/bin/i686-w64-mingw32-clang++.exe'` (or set CMake's `FTOOLS_CLIENT_EXECUTABLE`). The file check fails if trade or full native item details do not bind; it cannot silently count an unavailable trade adapter as a pass.
 
 Pulling checks cover hit-anchor updates, partial observations, combat retention,
 departure/re-admission, margins, shared-region geometry, settings round-trip and
@@ -155,6 +350,13 @@ format migration, overflow and failed saves. The independent event collector
 tests run separately. Client-source tests cover XP transitions, raw counters,
 native outcomes, money, loot limits and character/object changes; the hook test
 checks the x86 calling convention, forwarding and removal using its own function.
+Client-layout tests also cover the expanded-window client ABI, reject mixed or
+ambiguous hit-handler variants and validate its six-argument notification paths.
+Native forwarding and chat replay/scroll fixtures run separately for both ABI
+variants. Source fixtures check the shifted farm counters, gift state and vendor
+owner fields. The explicit local-file check requires every supported optional
+native adapter, including appearance, gift and shop hooks.
+
 Client-layout tests exercise moved code/data and rebased images, resource changes,
 ambiguous/patched signatures, conflicting references and invalid PE sections.
 Source tests also decode through moved globals. A separate event-binding test
@@ -191,16 +393,43 @@ source changes committed:
 ```
 
 The script builds and runs the full suite from that clean revision, then writes
-`dist/FTools-tN-win32.zip`, `dist/FTools-update.ini` and `dist/SHA256SUMS.txt`.
-Only the two DLLs, installation text and four license files enter the player ZIP.
-No preview executable, attach/probe tools, local settings, game images or build
-cache is included. Each archive entry is read back and hashed; source changes
-during the build cause an error. The native parser checks the generated manifest.
+a new `dist/release-tN-<revision>/` directory (or a new explicit
+`-OutputDirectory` below `dist/`). Its candidate assets are:
 
-Publication is separate: push the source, tag the tested revision as `tN`, and
-attach all three assets to a GitHub release with that tag. Keep version numbers
-continuous and never replace a published version with different binaries. Test
-the live channel using the built `FTools-release-probe.exe` after publication.
+- `FTools-tN-win32.zip`: extract directly into `mods/`. Contains `FTools.dll`, `FTools-INSTALL.txt` and four
+  license files under `FTools-notices/`;
+- `FTools-tN.dll`: the same DLL as the archive's mod, for loader downloads;
+- `FTools-modloader-update.ini`: raw-DLL build/size/URL/SHA-256;
+- `FTools-mod-update.ini`: panel version/notes and ZIP size/URL/SHA-256;
+- `SHA256SUMS.txt`, plus local review files `source-revision.txt` and `RELEASE.md`.
+
+No root proxy, legacy startup DLL, preview, attach/probe tool, user configuration,
+game artwork or opt-in marker enters the ZIP. Namespaced notices avoid replacing
+another mod's license files. Every archive entry is read back and hashed; source
+changes during the build cause an error. The native parser checks the panel feed.
+The release never generates the old `FTools-update.ini` pair-installer channel.
+
+For explicit interoperability verification, supply a separate loader checkout
+and an adapted graphics mod. These are optional test inputs, not dependencies of
+the ordinary FTools build; their source/installations are not modified:
+
+```powershell
+./tools/check-modloader.ps1 -Compiler '<toolchain>/bin/i686-w64-mingw32-clang++.exe' -ModloaderSource '<loader-checkout>' -GraphicsMod '<adapted-FENB.dll>' -FTools '<candidate>/FTools-tN.dll' -Manifest '<candidate>/FTools-modloader-update.ini'
+```
+
+The script compiles the loader's actual parser/updater, checks the generated
+FTools descriptor and feed, stages/replaces a DLL with injected local responses,
+checks preservation and opt-outs, runs loader recovery cases, then builds an
+isolated loader and verifies the combined FENB/FTools DX9/Ex chain. Outputs stay
+under FTools `build/`; no real game is used. It makes no network requests.
+
+Publication is separate. Publish the immutable versioned DLL and ZIP before
+making the two manifests discoverable, and include checksums. Only offer the
+DLL feed when required resources/notices are already compatible. Never reuse a
+public version/build for changed bytes. The local source revision and release
+notes are review inputs; packaging does not push, tag or publish. After actual
+publication, verify both live feeds/assets. The panel probe with no arguments
+checks the mod feed; an explicit local manifest path performs an offline check.
 
 ## Appearance verification
 
@@ -219,7 +448,7 @@ The metadata limit is 32,768 cosmetic entries; exceeding it reports a catalog er
 instead of silently presenting a complete list. The catalog covers items present
 in the client, independently of server shop availability.
 
-Before treating appearance support as verified, check all seven parts in the game,
+Before treating appearance support as verified, check all eight slots in the game,
 including initially empty slots, male/female items, real equipment changes, model
 recreation, world changes, reconnects, turning the feature off, and a second client
 observing the unchanged server appearance. Offline native fixtures and UI previews
@@ -246,7 +475,7 @@ This check runs only when either device changes.
 
 Empty equipment cells use small raster silhouettes cropped from the installed
 inventory artwork and recolored mint at load time. Wings use an installed item
-icon with the same tint. These seven textures are lazy, retained and independent
+icon with the same tint. These eight textures are lazy, retained and independent
 of item-cache eviction; no game artwork is bundled. Appearance edits request an
 immediate settings save. Saved enabled selections reapply after the login gap
 when a new local actor/model becomes ready, without reopening the page.
@@ -277,7 +506,7 @@ local `[HH:MM]` arrival times, without copying message bodies into a log. Format
 is restricted to the registered main chat's text object. Native message colors,
 formatting arguments and return values pass through unchanged; notification,
 speech and network text are not modified. The general parser hook is disabled
-while the option is off. Direct chat deliveries are distinguished from history
+while both chat display options are off. Direct chat deliveries are distinguished from history
 replay by their verified return address. Unobserved historical messages receive
 no invented timestamp.
 
@@ -287,6 +516,25 @@ at most four times per second while enabled. The `chat-timestamps` fixture check
 local formatting, live and replayed messages, byte-preserved Cyrillic text,
 non-chat exclusion, bounds, argument/last-error preservation, toggle restoration,
 scroll and saved settings. Relocation fixtures reject a changed parser ABI.
+
+### Guild chat contrast
+
+`contrastGuildChat` defaults to off; `guildChatColor` selects one of three saved
+opaque RGB presets (Mint, Sky blue, Golden sand), with Golden sand as the fallback for invalid
+indices. The UI shows a localized sample and waiting/unsupported/error states.
+It shares the registered main-chat parser with timestamps, but either option
+can be enabled independently. Native notification channel `0x10` identifies
+guild messages; history replay uses the parallel channel vector whose operands
+are checked against the discovered history manager. No text or color heuristics
+identify the channel. The expanded client's validated rich-message wrapper keeps
+the channel context across copied fragments around item links; native link
+metadata and rendering remain intact. Missing guild bindings do not disable
+timestamps. Changes replay retained history and preserve a scrolled-up position;
+disabling restores the native colors. The existing chat fixture checks all three
+presets, matching-color non-guild messages, non-chat exclusion, copied fragments,
+timestamps together/independently, restoration and settings validation on both
+window layouts. Live game rendering and item-link interaction still need
+verification in the supported client.
 
 ## Alternative camera
 
@@ -323,3 +571,84 @@ Settings distinguishes a missing world from waiting for the first camera frame,
 and shows a positive active status only after both native hooks have applied.
 EN/RU UI fixtures verify the actual status text, including the absence of the
 world-waiting message once initialized.
+
+### Weapon appearance
+
+The eighth saved slot (`appearance.item.7`) selects weapon mesh resources. Older
+settings keep this slot empty. Existing slot numbers, real inventory records and
+native look IDs are unchanged. The empty cell uses the installed inventory
+weapon raster, recolored by the existing silhouette loader.
+
+The optional weapon binding verifies the native model-name resolver and element
+loader through independent call sites, the preview model manager, model-table
+layout and x86 returns. A synchronous thread-local scope substitutes only the
+filename argument for parts 9/10 on the exact local model or independent preview
+model. Native attachment indices and the real weapon property remain intact; no
+attack animation, attack timing, damage, skill, upgrade, equipment or network
+state is replaced. No models or textures are bundled. Empty hands and shields
+receive no additional meshes. Missing model entries fail closed; load failure
+falls back to the original mesh. Scope nesting restores the previous context.
+
+Out-of-scope weapon loads on the watched local model invalidate its appearance
+revision. The existing 100 ms poll then restores the selection without continuous
+rebuilds. Other models and threads receive original filenames. The native fixture
+checks real item/look preservation across weapon-style sentinels, restoration,
+paired attachment parts, foreign models, nested scopes, last-error handling,
+missing models, saved settings and independent native refreshes. Preview fixtures
+exercise weapon selection with the world override off. In-game combat animation,
+resource compatibility and second-client visibility still require manual checks.
+
+Leveofan's Crossbow (item 5495) uses its right-hand grip, movement, shooting and
+skill animations during rendering. An owned skeleton loads visual motions from
+the client's bounded motion-name table. Running uses the ordinary bow's
+`AtkRun-13` while retaining the crossbow's right-hand weapon grip.
+Bow skills use their crossbow counterparts;
+other skill motions use the crossbow's generic skill animation. Emotes retain
+their resource, and flight/transformed models bypass the adapter. The preview
+uses the same right-hand grip.
+
+The adapter verifies the renderer, effect renderer, attachment helper, model-name
+resolver and the client's optimized `AnimateBone` ABI (current frame in `xmm3`,
+six stack arguments). Authentic bones are evaluated first. A synchronous scope
+borrows visual motion pointers, rescales visual frames to the real action phase,
+and changes only the rendered weapon attachment. Original motion/frame fields,
+bones and attachment transforms are restored before returning. Gameplay action
+IDs, motion events, inventory and real attack/cast duration are never replaced.
+The separate glow pass borrows the visual bones from that draw.
+The verified wing renderer borrows the same completed spine matrices for its
+synchronous attachment draw, then restores authentic bones even on exceptions.
+Stale motion/frame caches, other actors, flight and foreign threads pass through.
+
+Optional weapon glow saves `appearance.weaponGlow.element` (0 native, 1 fire,
+2 water, 3 wind, 4 lightning, 5 earth) and `appearance.weaponGlow.level` (1–20).
+The saved UI order is independent of native arcane types: water uses type 10
+and flag `0x20000`; lightning uses type 8 and flag `0x10000`. The executable
+fixture checks their native resource-switch destinations, and the pose fixture
+checks the selected water/lightning crossbow filenames.
+During the local owner's synchronous effects draw only, the right weapon mesh's
+element bits select the native arcane type, and its effect-level argument selects
+strength. Original mesh flags, regular upgrade level, actor and inventory remain
+authentic outside that draw. Levels 1–2 use the minimum visible native level 3;
+the native intensity thresholds are 3, 6, 11, 16 and 20. No selected mesh is needed.
+Glow changes do not rebuild the character or reload its motion catalog. Empty
+hands, hidden meshes, other actors/threads and unsupported clients pass through.
+
+Crossbow elemental and arcane effects keep native type/strength/upgrade inputs.
+Both use the `fly_wfx_*_crossbow_lv_*` files for all five elemental families;
+upgrade type does not switch them to the separate mixed-color resource set.
+The supported native helper emits bow resources 2225–2254; only that range is
+redirected to the crossbow file aliases 2195–2224. Discovery checks the native bow
+resource base, and the fixture exercises the IDs observed in the running client.
+Their model IDs are absent from this client's registry even though the SFX files
+exist. Thread-local factory/name scopes borrow the native SFX descriptor and load
+the crossbow files with distinct cache IDs; no global model entry is edited.
+Resetting the skin causes the native effect cache to reload its original resource.
+The native fixtures verify both sexes, shooting/casting/movement, exact ABI/frame
+restoration, original gameplay state, exceptions, grip and duplicate-weapon
+isolation, all effect families, scope exit and foreign threads/models. Passing a
+client folder to the pose fixture also checks the 30 selected native glow files. Live-game
+visual and second-client verification remain required.
+
+Motion-name catalogs are read in chunks no larger than the native reader's
+64 KiB limit. The pose fixture uses that same limit with a larger catalog and
+rejects an unreadable later chunk without retaining a partial visual model.

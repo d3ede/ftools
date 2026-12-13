@@ -1,0 +1,4 @@
+{
+  "en": "FTools t3: separate flyff-modloader package with opt-in DLL updates on the next launch; refreshed settings and UI, experimental local game themes, boss respawn timers, local weapon appearance/glow, bound-item outlines and expanded statistics. First migration is manual. Requires flyff-modloader f2. Live-game verification remains limited.",
+  "ru": "FTools t3: отдельный пакет для flyff-modloader с необязательным обновлением DLL при следующем запуске; обновлённые настройки и интерфейс, экспериментальные локальные темы игры, таймеры боссов, локальный облик и свечение оружия, обводка персональных предметов и расширенная статистика. Первый переход — вручную. Требуется flyff-modloader f2. Проверки в живой игре пока ограничены."
+}

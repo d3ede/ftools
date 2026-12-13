@@ -55,9 +55,29 @@ int main() {
             auto* menu=ImGui::FindWindowByName("###ftools-menu");assert(menu && menu->Active);
             assert(menu->Pos.x>=0 && menu->Pos.y>=0 && menu->Pos.x+menu->Size.x<=size.x+.1f && menu->Pos.y+menu->Size.y<=size.y+.1f);
             assert(!state.sessionCommand && !state.changed);
+            activate("trade-whisper");assert(t.whisper);t.whisper=false;
         }
         for(auto status:{TradeStatus::Closed,TradeStatus::Unavailable,TradeStatus::Error}) {t.snapshot.status=status;frame();frame();}
         t.snapshot.status=TradeStatus::Ready;t.dirty=true;t.tooltipIndex=TradeLimit;t.hasSelection=false;
+        io.DisplaySize={1280,800};state.menuSize={900,650};state.menu=true;frame();frame();
+        constexpr ImTextureID penya=0x7331,perin=0x7332,item=0x7333;
+        state.resolveItem=[](std::uint64_t id,std::string_view){UiState::ItemVisual visual;
+            visual.icon=id==TradePenyaItem ? penya:id==TradePerinItem ? perin:item;return visual;};
+        for(auto& offer:t.snapshot.offers)offer.perin=1;t.dirty=true;frame();
+        const auto checkIcons=[&](bool visible){std::array<bool,3> seen{};
+            const auto expected=static_cast<int>(std::lround(state.menuFade*255));
+            for(auto* list:ImGui::GetDrawData()->CmdLists)for(const auto& command:list->CmdBuffer){
+                const auto texture=command.GetTexID();if(texture!=penya && texture!=perin && texture!=item)continue;
+                seen[texture-penya]=command.ElemCount>0;
+                for(unsigned n=0;n<command.ElemCount;++n){const auto alpha=list->VtxBuffer[list->IdxBuffer[command.IdxOffset+n]+command.VtxOffset].col>>24;
+                    assert(std::abs(static_cast<int>(alpha)-expected)<=1);}
+            }
+            for(bool found:seen)assert(found==visible);
+        };
+        checkIcons(true);settings.animations=true;state.menu=false;
+        for(int i=0;i<8;++i){frame();assert(state.menuFade>0 && state.menuFade<1);checkIcons(true);}
+        for(int i=0;i<180;++i)frame();checkIcons(false);
+        settings.animations=false;state.menu=true;state.resolveItem={};for(auto& offer:t.snapshot.offers)offer.perin=0;t.dirty=true;
     }
-    ImGui::DestroyContext();std::cout<<"Trade EN/RU navigation, input, filters, refresh, seller actions, pending isolation and viewport bounds passed\n";
+    ImGui::DestroyContext();std::cout<<"Trade EN/RU controls, filters, refresh, seller actions and viewport bounds passed\n";
 }

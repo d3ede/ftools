@@ -5,6 +5,7 @@
 #include "world_boundary.hpp"
 #include "world_pass.hpp"
 #include "shop_tint.hpp"
+#include "game_skin_host.hpp"
 #include <MinHook.h>
 #include <commctrl.h>
 #include <array>
@@ -41,6 +42,7 @@ thread_local bool insidePresent = false;
 thread_local bool insideWorld = false;
 std::atomic<bool> worldWanted{false};
 std::atomic<bool> shopTintWanted{false};
+std::atomic<bool> skinWanted{false};
 std::atomic<DWORD> worldThread{0};
 ftools::WorldPass worldPass;
 SRWLOCK administration = SRWLOCK_INIT;
@@ -92,7 +94,7 @@ struct Diagnostics {
 } diagnostics;
 
 void shutdownOnWindowThread() {
-    worldWanted=false;shopTintWanted=false;worldPass.frame();
+    worldWanted=false;shopTintWanted=false;skinWanted=false;worldPass.frame();
     chainTable.restore(); deviceTable.restore();
     if(runtimeReady) { FTools_Shutdown(); runtimeReady = false; }
     const auto window=mainWindow.load();
@@ -222,6 +224,7 @@ void frame(IDirect3DDevice9* device,IDirect3DSwapChain9* chain,DWORD flags) {
     }
     backbuffer->Release();
     shopTintWanted.store(ftools::visitedShopTintWanted(),std::memory_order_relaxed);
+    skinWanted.store(ftools::gameSkinWanted(),std::memory_order_relaxed);
     worldWanted.store(ftools::worldBoundaryWanted(),std::memory_order_relaxed);worldPass.frame();
 }
 HRESULT WINAPI presentHook(IDirect3DDevice9* device,const RECT* src,const RECT* dst,HWND window,const RGNDATA* dirty) {
@@ -309,6 +312,9 @@ HRESULT WINAPI deviceResetEx(IDirect3DDevice9Ex* device,D3DPRESENT_PARAMETERS* p
 bool trackWorld() {
     return worldWanted.load(std::memory_order_relaxed) && !insidePresent && !insideWorld && GetCurrentThreadId()==worldThread.load(std::memory_order_relaxed);
 }
+bool trackSkin() {
+    return skinWanted.load(std::memory_order_relaxed) && !insidePresent && !insideWorld && GetCurrentThreadId()==worldThread.load(std::memory_order_relaxed);
+}
 void worldTransition(IDirect3DDevice9* device) {
     if(!trackWorld() || !worldPass.candidate())return;
     const auto error=GetLastError();D3DMATRIX projection{};++worldPass.attempts;
@@ -393,6 +399,8 @@ HRESULT WINAPI worldPrimitive(IDirect3DDevice9* device,D3DPRIMITIVETYPE type,UIN
         }
         tint=ftools::isVisitedShopDraw(origin);
     }
+    const unsigned skinVertices=count<=128 ? (type==D3DPT_TRIANGLELIST ? count*3:type==D3DPT_TRIANGLESTRIP ? count+2:type==D3DPT_LINESTRIP ? count+1:type==D3DPT_LINELIST ? count*2:0):0;
+    const ftools::GameSkinDraw skin(device,trackSkin(),nullptr,skinVertices,0,start);
     const auto draw=reinterpret_cast<Call>(deviceTable.original(81));
     HRESULT result;
     if(tint) {
@@ -406,15 +414,22 @@ HRESULT WINAPI worldPrimitive(IDirect3DDevice9* device,D3DPRIMITIVETYPE type,UIN
 #pragma optimize("", on)
 #endif
 HRESULT WINAPI worldIndexed(IDirect3DDevice9* device,D3DPRIMITIVETYPE type,INT base,UINT min,UINT vertices,UINT start,UINT count) {
+    const auto first=std::int64_t(base)+min;
+    const bool valid=first>=0 && first<=UINT_MAX && vertices<=384;
+    const ftools::GameSkinDraw skin(device,trackSkin(),nullptr,valid ? vertices:0,0,valid ? unsigned(first):0);
     using Call=HRESULT(WINAPI*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT);const auto result=reinterpret_cast<Call>(deviceTable.original(82))(device,type,base,min,vertices,start,count);
     if(SUCCEEDED(result) && trackWorld())worldPass.drawn();return result;
 }
 HRESULT WINAPI worldPrimitiveUp(IDirect3DDevice9* device,D3DPRIMITIVETYPE type,UINT count,const void* vertices,UINT stride) {
-    using Call=HRESULT(WINAPI*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,const void*,UINT);const auto result=reinterpret_cast<Call>(deviceTable.original(83))(device,type,count,vertices,stride);
+    using Call=HRESULT(WINAPI*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,const void*,UINT);
+    const unsigned skinVertices=count<=128 ? (type==D3DPT_TRIANGLELIST ? count*3:type==D3DPT_TRIANGLESTRIP ? count+2:type==D3DPT_LINESTRIP ? count+1:type==D3DPT_LINELIST ? count*2:0):0;
+    const ftools::GameSkinDraw skin(device,trackSkin(),vertices,skinVertices,stride);
+    const auto result=reinterpret_cast<Call>(deviceTable.original(83))(device,type,count,skin.vertices(vertices),stride);
     if(SUCCEEDED(result) && trackWorld())worldPass.drawn();return result;
 }
 HRESULT WINAPI worldIndexedUp(IDirect3DDevice9* device,D3DPRIMITIVETYPE type,UINT min,UINT vertices,UINT count,const void* indices,D3DFORMAT format,const void* data,UINT stride) {
-    using Call=HRESULT(WINAPI*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT,UINT,const void*,D3DFORMAT,const void*,UINT);const auto result=reinterpret_cast<Call>(deviceTable.original(84))(device,type,min,vertices,count,indices,format,data,stride);
+    const ftools::GameSkinDraw skin(device,trackSkin(),data,min ? 0:vertices,stride);
+    using Call=HRESULT(WINAPI*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT,UINT,const void*,D3DFORMAT,const void*,UINT);const auto result=reinterpret_cast<Call>(deviceTable.original(84))(device,type,min,vertices,count,indices,format,skin.vertices(data),stride);
     if(SUCCEEDED(result) && trackWorld())worldPass.drawn();return result;
 }
 bool installDevicePresentation(IDirect3DDevice9* device) {

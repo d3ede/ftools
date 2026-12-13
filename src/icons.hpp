@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <array>
 #include "item_cache_limits.hpp"
+#include "respawn.hpp"
 namespace ftools {
 class Icons {
 public:
@@ -19,6 +20,7 @@ public:
     // Returned textures stay valid through the current frame.
     IDirect3DTexture9* item(std::string_view filename);
     IDirect3DTexture9* appearanceSlot(unsigned slot);
+    IDirect3DTexture9* monster(const MonsterIcon& icon);
     ~Icons();
 private:
     IDirect3DDevice9* device_=nullptr;
@@ -26,7 +28,7 @@ private:
     std::uint64_t frame_=0;
     struct ItemTexture {IDirect3DTexture9* image=nullptr;std::uint64_t retryAfter=0,lastUsed=0;};
     std::unordered_map<std::string,ItemTexture> items_;
-    std::array<IDirect3DTexture9*,7> appearance_{};
-    std::array<bool,7> appearanceLoaded_{};
+    std::array<IDirect3DTexture9*,8> appearance_{};
+    std::array<bool,8> appearanceLoaded_{};
 };
 }

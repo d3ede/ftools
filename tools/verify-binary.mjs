@@ -28,6 +28,7 @@ const namesOffset=offset(bytes.readUInt32LE(exports+32));
 const names=[];
 for(let i=0;i<bytes.readUInt32LE(exports+24);i++) names.push(stringAt(bytes.readUInt32LE(namesOffset+i*4)));
 assert.deepEqual(names.sort(),[
+    'FlyffMod_GetUpdateInfo',
     'FTools_Initialize','FTools_Render','FTools_BeforeReset','FTools_AfterReset',
     'FTools_SubmitSnapshot','FTools_SubmitTelemetry','FTools_ControlSession','FTools_GetState','FTools_Shutdown',
     'FTools_SubmitGameplay','FTools_ConnectSource','FTools_DisconnectSource','FTools_AttachToGame','FTools_DetachFromGame'

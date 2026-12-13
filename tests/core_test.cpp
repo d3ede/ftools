@@ -14,13 +14,15 @@ int main(int argc,char** argv) {
     std::filesystem::create_directories(root);
     auto path=root/"settings.ini";
     ftools::Settings s;
-    assert(s.language==ftools::Language::English && !s.hideLootNotifications && !s.chatTimestamps);
+    assert(s.language==ftools::Language::English && !s.hideLootNotifications && !s.chatTimestamps && !s.quickCast);
     s.chatTimestamps=true;
+    s.quickCast=true;
     s.hideLootNotifications=true;
     assert(!s.onlineGiftNotifications);
     s.onlineGiftNotifications=true;
     assert(!s.markViewedShops && s.viewedShopResetMinutes==ftools::DefaultShopResetMinutes);
     s.markViewedShops=true; s.viewedShopResetMinutes=45;
+    assert(!s.personalItemFrame);s.personalItemFrame=true;
     assert(s.damage.expanded && s.experience.expanded);
     assert(s.loot.opacity==1 && s.timer.opacity==1 && s.autoLeft);
     s.language=ftools::Language::Russian; s.opacity=.27f; s.bodyOpacity=.42f;
@@ -28,7 +30,9 @@ int main(int argc,char** argv) {
     assert(ftools::saveSettings(path,s));
     auto loaded=ftools::loadSettings(path);
     assert(loaded.hideLootNotifications && loaded.onlineGiftNotifications && loaded.chatTimestamps);
+    assert(loaded.quickCast);
     assert(loaded.markViewedShops && loaded.viewedShopResetMinutes==45);
+    assert(loaded.personalItemFrame);
     assert(loaded.language==s.language && std::abs(loaded.opacity-.27f)<.0001f);
     assert(std::abs(loaded.bodyOpacity-.42f)<.0001f);
     assert(loaded.damage.expanded && !loaded.experience.visible && std::abs(loaded.damage.x-.72f)<.0001f);
@@ -39,13 +43,17 @@ int main(int argc,char** argv) {
     loaded=ftools::loadSettings(path);
     assert(!loaded.hideLootNotifications && !loaded.onlineGiftNotifications && !loaded.chatTimestamps);
     assert(!loaded.markViewedShops && loaded.viewedShopResetMinutes==ftools::MaxShopResetMinutes);
+    assert(!loaded.personalItemFrame && !loaded.quickCast);
     assert(loaded.damage.expanded && loaded.experience.expanded);
     assert(loaded.language==ftools::Language::Russian && std::abs(loaded.damage.x-.72f)<.0001f);
     for(const auto* value:{"0","1","garbage","2","-1"}) {
-        {std::ofstream out(path);out<<"language=ru\nhideLootNotifications="<<value<<"\nchatTimestamps="<<value<<'\n';}
+        {std::ofstream out(path);out<<"language=ru\nhideLootNotifications="<<value<<"\nchatTimestamps="<<value
+            <<"\npersonalItemFrame="<<value<<"\nquickCast="<<value<<'\n';}
         loaded=ftools::loadSettings(path);
         assert(loaded.hideLootNotifications==(std::string_view(value)=="1"));
         assert(loaded.chatTimestamps==(std::string_view(value)=="1"));
+        assert(loaded.personalItemFrame==(std::string_view(value)=="1"));
+        assert(loaded.quickCast==(std::string_view(value)=="1"));
         assert(loaded.language==ftools::Language::Russian);
     }
     loaded.hideLootNotifications=false;

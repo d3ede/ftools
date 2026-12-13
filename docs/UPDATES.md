@@ -1,125 +1,123 @@
 # Updates and recovery
 
-The mint update dialog opens from Settings → Updates or the version in the panel
-footer. English and Russian share stable widget IDs. It displays the installed
-and channel versions, release notes and check/download/ready/error states.
-Notifications appear only while the panel is open. Close/Later, Escape and F10
-leave the active farm session intact.
+The t3 package uses the separate **flyff-modloader f2** runtime and
+optional-update ABI v1. The loader owns root
+`d3d9.dll`; FTools is `mods/FTools.dll`. Loader sources are not a build dependency.
+See the loader's [releases](https://github.com/d3ede/flyff-modloader/releases) and
+[protocol](https://github.com/d3ede/flyff-modloader/blob/main/docs/UPDATES.md).
 
-Automatic checking is opt-in (`automaticUpdates=0` by default). When enabled it
-runs once on opening the panel during each game run; the standalone preview
-never checks automatically and does not offer installation. Downloads and
-rollback require an explicit action. There is no periodic request loop.
+## User controls
 
-## Release channel and verification
+Updates are off by default. After installing the complete mod package, create an
+empty `flyff-modloader.updates` beside `Neuz.exe` to opt in. To exclude only FTools,
+create `mods/FTools.dll.updates-disabled`. Removing the global marker also blocks
+installation of staged updates. No enabling marker is distributed in the ZIP.
 
-The trusted channel in `src/update_channel.hpp` is:
+The loader checks and downloads once per game launch on its background worker.
+The verified DLL is installed **on a subsequent launch, before mods are loaded**.
+The loaded DLL is never overwritten. There is no forced exit or hot reload.
+Only the existing FTools DLL is replaced: the loader, FENB, settings, language,
+profiles, farm checkpoints and local theme resources are outside the update.
+Changed resources, dependencies or licenses require a manual full-package update.
 
-`https://github.com/d3ede/ftools/releases/latest/download/FTools-update.ini`
+The FTools dialog (Settings → Updates or the lower-left version) checks a separate
+informational release feed and shows EN/RU notes. `automaticUpdates=0` remains the
+default. Enabling that setting checks once on opening the panel; it does not
+enable, disable or report the loader's independent background downloads. The
+standalone preview never checks automatically. Panel download/rollback controls
+remain disabled for `mods/`, so the old pair installer cannot run there.
 
-Public tags are `t1`, `t2`, … with no `v` prefix. The installed version is defined
-only in `src/version.hpp`. The checker follows up to five HTTPS redirects between
-the official repository's release paths and GitHub's `release-assets`/`objects`
-download hosts. Credentials, alternate ports, fragments, TLS downgrades, cookies
-and authentication are rejected. Windows certificate validation remains enabled.
-WinHTTP runs on one owned worker; destruction cancels and joins it before DLL
-unload. Individual operations have three-second timeouts and body reads check a
-15-second budget; this is not a hard whole-transaction deadline. An in-flight
-request may delay shutdown until its timeout. No networking runs in the frame loop.
+## Release channels and ABI
 
-`FTools-update.ini` is UTF-8 `key=value`, with LF or CRLF and an optional BOM. It
-requires each of these seven keys exactly once:
+The DLL exports the exact undecorated `FlyffMod_GetUpdateInfo` entry point. Its
+size/ABI-checked descriptor follows the public layout in
+`include/ftools/mod_updates.h`, is filled without networking or initialization,
+and supplies `ReleaseBuild` derived from the sole version string in
+`src/version.hpp`. Thus t3 has build 3, t4 has build 4, with no same-build update
+or downgrade. Unreleased development builds decline enrollment.
+
+The loader descriptor uses:
+
+`https://github.com/d3ede/ftools/releases/latest/download/FTools-modloader-update.ini`
+
+Its strict ASCII manifest describes the **raw DLL**, not the player ZIP:
 
 ```ini
-schema=1
-version=tN
-archive=https://github.com/d3ede/ftools/releases/download/tN/FTools-tN-win32.zip
-bytes=<exact ZIP byte length>
+format=1
+build=3
+size=<exact DLL byte count>
+url=https://github.com/d3ede/ftools/releases/download/t3/FTools-t3.dll
 sha256=<64 lowercase hexadecimal digits>
-notes.en=<single-line English notes>
-notes.ru=<single-line Russian notes>
 ```
 
-The example is a schema, not a valid manifest. Version numbers are positive
-uint32 values without leading zeroes and are compared numerically. Metadata is
-limited to 16 KiB; each nonempty language's notes are at most 4096 UTF-8 bytes.
-Invalid UTF-8, controls, duplicate/unknown keys and unexpected archive URLs are
-rejected. Archives are limited to 64 MiB. `tools/prepare-update.mjs` derives the
-size and SHA-256 from the final ZIP and notes from `docs/releases/tN.json`.
+The panel instead uses `FTools-mod-update.ini` at the same latest-download base.
+It retains the existing seven-field UTF-8 schema: `schema=1`, `version`, `archive`,
+`bytes`, `sha256`, `notes.en`, `notes.ru`. Here size and hash describe
+`FTools-tN-win32.zip`, and the URL is the exact versioned repository release path.
+The generated feeds are deliberately named differently from the legacy
+`FTools-update.ini`. A mod ZIP must never be published under that legacy feed.
 
-The trust boundary is the owner's GitHub release channel and HTTPS delivery.
-SHA-256 detects corrupted or mismatched downloads; it is not a separate author
-signature. Binaries are not Authenticode-signed.
-
-## Download, apply and rollback
-
-The embedded, locally generated PowerShell worker downloads the ZIP in the
-background. It never executes a script from the archive. It checks the exact
-byte length, SHA-256 and an exact seven-entry allowlist:
-
-- `FTools.dll` and `version.dll`;
-- `INSTALL.txt` and `LICENSE`;
-- `licenses/ImGui-LICENSE.txt`, `licenses/MinHook-LICENSE.txt` and
-  `licenses/Manrope-OFL.txt`.
-
-Duplicate entries, additional files, path traversal and oversized expanded
-payloads are rejected before extraction. DLLs must be x86 PE images with the
-expected main/loader roles. The startup loader includes an FTools identity
-marker; unrelated `version.dll` files cannot be used as a rollback baseline.
-
-After verification the panel prompts for exit. Settings and native farm
-checkpoints must save successfully before download/rollback or the close action.
-The worker waits for the original host PID and creation time, then waits for the
-DLL pair to become writable. Do not launch another client until the completion
-message. If another instance keeps files locked, the operation fails rather than
-forcing it to exit.
-
-The dedicated `FTools-update/` directory contains a lock, bounded status and error
-files, the local worker, staging data and **one** previous rollback snapshot.
-Status includes a controller token, so an old state cannot be mistaken for a
-new operation. Status readers allow atomic replacement, and writers retry brief
-sharing conflicts. All managed binaries and notices are copied and verified
-before the previous backup is superseded. A transaction journal precedes replacement.
-Failure attempts to restore the complete prior set. Rollback copies from its
-snapshot, so a failed restoration does not consume the backup. Settings, history,
-checkpoints, game assets and other mods are outside the managed file list.
-
-Windows PowerShell 5.1 or later, Internet access and write access to the install
-directory are required. No administrator privileges or global policy changes are
-requested. The child is hidden and can finish after the game exits.
+Both implementations validate HTTPS with Windows certificate checks. The loader
+also verifies exact size, SHA-256 and x86 PE shape before staging. The owner’s
+release endpoint is the trust boundary; SHA-256 detects corruption, not an
+independent publisher signature. Binaries are not Authenticode-signed. See the
+loader contract for bounded requests, locking and transaction details.
 
 ## Recovery
 
-If interrupted, close **all** game instances before doing anything else. Keep
-`FTools-update/`; it contains the verified prior files and journal. A later panel
-opening detects a pending transaction and schedules recovery after exit.
+The loader keeps one previous DLL under `mods/.updates/FTools.dll/previous.dll`.
+If the replacement fails `LoadLibrary`, it restores the previous binary and
+retries loading. This does not detect crashes or incorrect behavior inside a
+successfully loaded mod. A locked target is left for a later attempt.
 
-For manual recovery, open PowerShell in the game directory and run the retained
-local worker with the game closed:
+For manual rollback, close **all** clients, create
+`mods/FTools.dll.updates-disabled`, and copy that `previous.dll` over
+`mods/FTools.dll`. Keep user data and notices intact. A manual binary replacement
+invalidates a pending update based on the old binary. With all clients closed,
+a corrupt cache may be removed by deleting only `mods/.updates/FTools.dll/`.
+Do not remove the mod, configuration or another mod's state.
+
+## Migration and legacy t1/t2 recovery
+
+The first migration is manual. Install the separate loader and extract the full
+t3 ZIP directly into `mods/`, then remove only the old root `FTools.dll`
+and a `version.dll` confirmed to belong to FTools. Preserve other tools and
+`%LOCALAPPDATA%/FTools/`. Older local mod DLLs lacking enrollment also require one
+manual upgrade. Do not mix startup methods or rename an old graphics proxy into
+a mod. The legacy updater cannot migrate itself to the new layout. When a later
+mod release becomes latest, a legacy channel check can return a missing-asset
+error; it must not be redirected to a mod ZIP.
+
+For an interrupted **legacy root installation** transaction, close all clients
+and retain its root `FTools-update/`. From the game directory, its retained local
+worker can recover the verified old DLL pair and notices:
 
 ```powershell
 & ./FTools-update/worker.ps1 -Mode Recover -Root (Get-Location).Path
 ```
 
-This validates the rollback snapshot before restoring the DLL pair and notices.
-It needs no download. If the backup is damaged, it is rejected without using it;
-download the official ZIP and replace both DLLs and notices manually instead.
-Do not delete user data under `%LOCALAPPDATA%/FTools/`. A restrictive script policy
-may require the normal manual ZIP update rather than running recovery code.
+Do not run that worker against `mods/`. A damaged legacy backup must be replaced
+manually using an original matching t1/t2 package before migration. Never delete
+settings, history or checkpoints as an update-recovery step.
 
-## Packaging and checks
+## Packaging and publication preparation
 
-`release.ps1` requires a clean committed source revision and a released version,
-runs `build.ps1 -Tests`, packages only the allowlisted files, reads every ZIP
-entry back and checks its hash. It generates `FTools-update.ini` and
-`SHA256SUMS.txt`, then validates the manifest with the actual C++ parser.
-It does not push, publish, tag or install anything.
+`release.ps1` requires a clean committed revision and runs `build.ps1 -Tests`.
+The player ZIP contains exactly `FTools.dll`, `FTools-INSTALL.txt`, and four
+license files below `FTools-notices/`. Extract it directly into `mods/`. It includes no root proxy, legacy
+startup DLL, preview, game artwork, configuration or update-enabling marker.
+Each ZIP entry is read back and hashed against the build output.
 
-The tests use injected transports and disposable installations under ignored
-`build/`. They cover redirects/URL policy, metadata, numeric versions, preferences,
-single-worker checks, cancellation, every dialog state in EN/RU, disabled actions,
-ZIP validation, DLL roles, paired replacement, automatic rollback after an
-injected second-file failure, journal recovery and preservation of user/other-mod
-files. `FTools-release-probe.exe` checks a local manifest (one path argument) or
-the live official channel (no arguments). Live update delivery and actual game
-exit/restart remain separate from offline transaction tests.
+The candidate directory also holds the immutable `FTools-tN.dll`, the two
+separate manifests, checksums, source revision and release notes. The native
+panel parser checks its feed; `tools/check-modloader.ps1` validates the raw feed
+using the actual loader parser and exercises replacement in a disposable tree.
+The script does not publish, push, tag or install anything.
+
+Publication is a separate owner action: verify the source revision, publish
+the versioned raw DLL and player ZIP before making the manifests discoverable,
+and attach `SHA256SUMS.txt`. Do not reuse a released build counter for different
+bytes. Offer a DLL-only update only when its required resources and notices are
+already installed. Do not offer a DLL-only feed for a release requiring a manual
+package migration. After publication, validate both live feeds and asset hashes;
+offline tests cannot establish actual GitHub delivery or live-game behavior.

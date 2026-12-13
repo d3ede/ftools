@@ -58,7 +58,7 @@ or prove aggro ownership. See [PULLING.md](PULLING.md).
 | Per-mob damage | `mobDamage`, `mobId` and `mobDamageKnown` describe the most recently attacked confirmed non-player combat actor. Up to 128 recent actors are tracked separately, so returning to a retained target restores its observed total. A death retains its final total; subsequent reuse of that ID starts again. PvP or unknown classification makes this field unavailable. The counter runs independently of farm controls and is not the UI-selected target before an attack. Player object changes clear the recent-target cache while retaining lifetime damage. |
 | Hits/misses/criticals | Native attack flags. A death packet has no critical/block metadata. Recent combat retains confirmed criticals and counts unclassified finishing hits separately: critical bounds are confirmed criticals/hits through (confirmed criticals + unclassified hits)/hits. Missing flags never classify a finishing hit as ordinary. Session/history capability bits retain their existing completeness semantics. Damage, XP, kills and other fields remain independent. |
 | Incoming attempts | Landed incoming hits plus native misses. These misses are displayed as dodges; their combat cause is not distinguished. Dodge percentage = dodges/attempts. |
-| Blocks | Native block flag; a subset of landed hits. Recent outgoing blocks are separate from incoming session blocks. Outgoing bounds are confirmed blocks/attempts through (confirmed blocks + unclassified finishing hits)/attempts. Critical and block flags can overlap. Recent counts/ratios use the actual last 300 seconds, while DPS keeps time weighting; all continue before Start, during Pause and after Finish. A real block has not yet been observed in the manual client test. |
+| Blocks | Native full-parry (`0x200`) and partial-block (`0x1000`) flags; a subset of landed hits. Partial block can coexist with positive critical damage. Recent outgoing blocks are separate from incoming session blocks. Outgoing bounds are confirmed blocks/attempts through (confirmed blocks + unclassified finishing hits)/attempts. Critical and block flags can overlap. Recent counts/ratios use the actual last 300 seconds, while DPS keeps time weighting; all continue before Start, during Pause and after Finish. A live handler trace confirmed partial-block criticals, and the loaded native resource table maps their effect to `sfx_HITBLOCK01`; full parry maps to `sfx_HITPARRY01`. |
 | XP | In event mode, each native XP update produces its own signed change, using thresholds across level crossings. Positive amounts and percentages accumulate separately from losses. The latest gain is available without merging adjacent updates into a poll-wide reward. The packet has no monster ID or reward reason: quest and party XP can also appear. Read-only mode still observes net changes between polls. Positive thresholds and levels 1–199 are validated; unsupported/capped positions fail rather than inventing XP. |
 | Money | Positive currency-update deltas. Spending does not reduce earned penya; an exact 100,000,000 increase is excluded like the client's perin conversion. Sales/trades and other positive updates may be included; this is not net profit or a ground-drop-only total. Positive wallet notifications were observed live; conversion/spending still need a live check. |
 | Expenses | A separate cumulative `penyaSpent` counter with its own `MoneySpent` known bit records actual wallet decreases in event mode. It includes transfers and conversions, including an exact 100,000,000 decrease, because the update carries no spending reason. This is wallet cash flow, not a complete wealth/profit valuation. Read-only mode leaves expenses unknown. |
@@ -85,11 +85,17 @@ item record, checks the costume blessing category and validates the single
 rolled property and value. Each matching update counts once, including
 consecutive identical rolls. Removal and initial item deserialization do not
 count. The summary is collected independently of the farm event queue and groups
-up to 128 item types by ID. Each roll is merged into the character's on-disk
-totals beside the settings. The writer locks the file transaction and replaces
-the previous snapshot atomically. Failed writes remain pending for retry while
-the process is open. The tab reloads the character's totals after reconnecting
-or switching characters.
+up to 128 item types by ID. The native callback updates the in-memory totals.
+It also queues the latest three results for the passive on-screen notice. The
+renderer consumes the notice once, for the current character, without waiting
+for the save. Each line expires 3.5 seconds after capture.
+A shared background worker loads and saves Touch and awakening totals, grouping
+nearby rolls into one write. It merges each batch under the file transaction lock
+and replaces the previous snapshot atomically. The worker holds no gameplay lock
+during I/O. Failed writes remain pending for retry while the process is open.
+Normal FTools shutdown gives the worker a final save pass. After a crash, totals
+are restored from the last successful save. The tab reads the current character's
+totals after reconnecting or switching characters.
 All observed rolls still contribute to property counts and their denominator if
 the icon list reaches capacity.
 
@@ -103,6 +109,10 @@ The [Homesickness equipment guide](https://hflyff.ru/guide/upgrade) describes
 eligible equipment and values.
 
 Viewed shop marks use the seller's character ID and the exact native shop name.
+Native offline traders instead have a non-player marker and a `UINT32_MAX`
+character sentinel. Their validated actor ID uses a separate 64-bit identity
+namespace, scoped to the current world; it cannot collide with a character ID.
+Both sign lookup and confirmed closure use the same identity mapping.
 A successful inventory response and its visible vendor window confirm a visit.
 Glyph rendering resolves the live seller from the sign in the verified draw call.
 The client creates a fresh board timestamp when rebuilding a sign, so the mark

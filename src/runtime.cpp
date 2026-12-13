@@ -1,13 +1,19 @@
 #include <ftools/api.h>
+#include "mod_startup.hpp"
 #include "ui.hpp"
 #include "world_boundary.hpp"
 #include "shop_tint.hpp"
 #include "layout.hpp"
 #include "icons.hpp"
 #include "preview_data.hpp"
+#include "monster_resources.hpp"
+#include "game_skin_renderer.hpp"
+#include "game_skin_host.hpp"
 #include "receipt_feed.hpp"
 #include "checkpoint.hpp"
 #include "sources/client_source.hpp"
+#include "sources/game_skin_layout_native.hpp"
+#include "sources/event_tap.hpp"
 #include "mouse_ownership.hpp"
 #include "movement_keys.hpp"
 #include "generated/font.hpp"
@@ -96,9 +102,13 @@ public:
     ShopVisits shopVisits;
     ShopBrowse shopBrowse;
     ULONGLONG nextShopPoll=0;
+    MonsterResources monsterResources;
+    GameSkinRenderer gameSkin;
     uint64_t sourceGeneration=0;
     ReceiptFeed receiptFeed;
     uint32_t checkpointCharacter=0;
+    CheckpointSlot checkpointSlot;
+    bool farmSourceReady=false;
     bool checkpointLoaded=false;
     double lastCheckpoint=-1;
     std::optional<FarmCheckpoint> finishedCheckpoint;
@@ -112,9 +122,7 @@ public:
         return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count());
     }
-    std::filesystem::path activePath() const {
-        return settingsPath.parent_path()/("active-"+std::to_string(checkpointCharacter)+".tsv");
-    }
+    const std::filesystem::path& activePath() const { return checkpointSlot.path(); }
     bool flushFinished() {
         if(!finishedCheckpoint) return true;
         const bool journal=saveCheckpoint(activePath(),*finishedCheckpoint);
@@ -125,7 +133,7 @@ public:
         return cleared;
     }
     bool saveActive(bool force=false) {
-        if(!checkpointCharacter) return true;
+        if(!checkpointCharacter || !checkpointLoaded) return true;
         const double time=now();
         if(!force && lastCheckpoint>=0 && time-lastCheckpoint<5) return !ui.checkpointError;
         lastCheckpoint=time;
@@ -141,15 +149,18 @@ public:
         if(character==checkpointCharacter && checkpointLoaded) return true;
         if(character!=checkpointCharacter) {
             if(!saveActive(true)) return false;
-            ui.farm=FarmSession{}; ui.farm.rebaseClock(time); ui.statistics={}; ui.gains={}; clearFeed();
+            ui.farm=FarmSession{}; ui.farm.rebaseClock(time); ui.statistics={}; ui.mobEstimate={}; ui.gains={}; clearFeed();
             checkpointCharacter=character; checkpointLoaded=false; sourceGeneration=0;
+            checkpointSlot.release();
         }
+        if(!checkpointSlot.acquire(settingsPath,character)) { ui.checkpointError=true; return false; }
         const auto loaded=loadCheckpoint(activePath());
         if(!loaded.ok || (loaded.value && loaded.value->characterId!=character)) { ui.checkpointError=true; return false; }
-        checkpointLoaded=true; ui.checkpointError=false;
-        if(!loaded.value) return true;
+        ui.checkpointError=false;
+        if(!loaded.value) { checkpointLoaded=true; return true; }
         const auto& checkpoint=*loaded.value;
         if(checkpoint.phase==CheckpointPhase::Finished) {
+            checkpointLoaded=true;
             finishedCheckpoint=checkpoint; appendHistory(ui.history,checkpoint.record);
             return flushFinished();
         }
@@ -157,10 +168,11 @@ public:
         const bool completed=std::any_of(ui.history.begin(),ui.history.end(),[&](const FarmRecord& r) {
             return r.startedMs==checkpoint.record.startedMs && r.endedMs>=checkpoint.record.endedMs && r.activeSeconds>=checkpoint.record.activeSeconds;
         });
-        if(completed) { ui.checkpointError=!clearCheckpoint(activePath()); return !ui.checkpointError; }
+        if(completed) { checkpointLoaded=clearCheckpoint(activePath()); ui.checkpointError=!checkpointLoaded; return checkpointLoaded; }
         const auto phase=checkpoint.phase==CheckpointPhase::Paused ? FarmPhase::Paused : FarmPhase::Running;
-        ui.checkpointError=!ui.farm.restore(checkpoint.record,phase,time);
-        return !ui.checkpointError;
+        checkpointLoaded=ui.farm.restore(checkpoint.record,phase,time);
+        ui.checkpointError=!checkpointLoaded;
+        return checkpointLoaded;
     }
     struct ItemDescription {
         source::ItemMetadata metadata;
@@ -201,7 +213,7 @@ public:
         if(change.kind!=LootChangeKind::Item) return;
         ui.lootFeed.push(now(),change);
     }
-    void clearFeed() { receiptFeed.reset(); ui.lootFeed.clear(); ui.lootMotion={}; ui.lastExperience={}; ui.lastPenya={}; ui.feedAvailable=false; ui.feedError=false; ui.liveCombat={}; ui.liveFields=0; ui.liveAvailable=false; ui.mobDamageKnown=false; }
+    void clearFeed() { receiptFeed.reset(); ui.lootFeed.clear(); ui.lootMotion={}; ui.lastExperience={}; ui.lastPenya={}; ui.feedAvailable=false; ui.feedError=false; ui.liveCombat={}; ui.liveFields=0; ui.liveAvailable=false; ui.mobDamageKnown=false; ui.lastHitKnown=false; }
     void syncFarm() {
         const auto& data=ui.farm.totals();
         const auto before=ui.snapshot;
@@ -212,11 +224,16 @@ public:
         if(ui.farm.phase()==FarmPhase::Running) {
             if(data.stats.experience>before.experience) addGain(ui,false,data.stats.experience-before.experience);
             if(data.stats.penya>before.penya) addGain(ui,true,static_cast<double>(data.stats.penya-before.penya));
-            if(ui.hasData) ui.statistics.observe(ui.farm.seconds(),data.stats);
+            if(ui.hasData) {
+                ui.statistics.observe(ui.farm.seconds(),data.stats);
+                ui.mobEstimate.observe(ui.farm.seconds(),data.stats.experience,data.killedMobs,
+                    (data.knownFields&FarmTarget) ? data.stats.remainingExperience : -1,
+                    (data.knownFields&(FarmExperience|FarmKills))==(FarmExperience|FarmKills));
+            }
         }
         ui.statistics.update(ui.farm.seconds());
     }
-    bool submit(const FToolsTelemetry& data,const FToolsGameplayTelemetry* details=nullptr,bool notify=true,const uint64_t* spent=nullptr,const source::Sample* outcomes=nullptr) {
+    bool submit(const FToolsTelemetry& data,const FToolsGameplayTelemetry* details=nullptr,bool notify=true,const uint64_t* spent=nullptr,const source::Sample* outcomes=nullptr,bool collectFarm=true) {
         const auto fields=data.capabilities|(spent ? uint32_t(FarmMoneySpent) : 0u);
         const auto& s=data.snapshot;
         FarmSample input;
@@ -243,7 +260,7 @@ public:
                 std::memcpy(input.loot[i].name.data(),details->loot[i].name,128);
             }
         }
-        if(!ui.farm.advance(now()) || !ui.farm.observe(input)) return false;
+        if(collectFarm && (!ui.farm.advance(now()) || !ui.farm.observe(input))) return false;
         ui.liveFields=fields; ui.liveAvailable=fields!=0;
         auto combat=input.stats;
         combat.experience=0;combat.penya=0;combat.remainingExperience=-1;
@@ -275,9 +292,11 @@ public:
         source::Sample sample;
         liveStatus=live->poll(sample);
         if(liveStatus!=source::Status::Ok) {
+            if(liveStatus==source::Status::Waiting || liveStatus==source::Status::ProcessGone)ui.respawns.channel({});
+            if(liveStatus==source::Status::Waiting || liveStatus==source::Status::ProcessGone) ui.touchNotices={};
             if(liveStatus==source::Status::Unstable) return false;
             ui.sourceAvailable=false;
-            ui.liveAvailable=false; ui.mobDamageKnown=false;
+            ui.liveAvailable=false; ui.mobDamageKnown=false; ui.lastHitKnown=false;
             ui.feedError=true;
             // Invalidate completeness without subtracting already collected
             // totals. A later sample establishes new per-field baselines.
@@ -291,12 +310,25 @@ public:
                 (liveStatus==source::Status::Unsupported ? SourceState::Unsupported : SourceState::Error);
             return false;
         }
-        if(!bindCharacter(sample.characterId,time)) { ui.sourceAvailable=false; ui.liveAvailable=false; ui.mobDamageKnown=false; return false; }
+        ui.respawns.character(sample.characterId);
+        ui.respawns.channel(sample.channel);
+        for(std::uint32_t i=0;i<sample.monsterDeathCount;++i) {
+            if(!sample.monsterDeaths[i].channel.known())continue;
+            RespawnEntry entry;
+            if(monsterResources.resolve(sample.monsterDeaths[i],entry))ui.respawns.add(std::move(entry));
+            else ui.respawns.restart(sample.monsterDeaths[i]);
+        }
+        ui.touchNotices.keepCharacter(sample.characterId);
+        farmSourceReady=bindCharacter(sample.characterId,time);
+        // Journal failures must not disable appearance, trading or live combat.
+        // Keep new samples out of an unbound or previous character's farm.
+        if(!farmSourceReady) ui.farm.rebaseClock(time);
         if(sourceGeneration && sourceGeneration!=sample.generation) {
-            ui.farm.rebaseSource(); ui.statistics={}; ui.gains={}; clearFeed();
+            ui.farm.rebaseSource(); ui.statistics={}; ui.mobEstimate={}; ui.gains={}; clearFeed();
         }
         sourceGeneration=sample.generation;
         ui.mobDamage=sample.mobDamage; ui.mobDamageKnown=sample.mobDamageKnown;
+        ui.lastHitDamage=sample.lastHitDamage; ui.lastHitKnown=sample.lastHitKnown;
         ui.hud={static_cast<float>(sample.hud.width),static_cast<float>(sample.hud.height),
             static_cast<float>(sample.hud.leftTop),static_cast<float>(sample.hud.leftBottom),sample.hud.known};
         FToolsGameplayTelemetry data{};
@@ -324,11 +356,13 @@ public:
             data.loot[i].itemId=sample.loot[i].itemId; data.loot[i].quantity=sample.loot[i].quantity;
             if(validLootName(sample.loot[i].name)) std::memcpy(data.loot[i].name,sample.loot[i].name.data(),128);
         }
-        if(!validGameplay(&data) || !submit(base,&data,!sample.changesComplete,(sample.known&source::MoneySpent) ? &sample.penyaSpent : nullptr,&sample)) {
+        if(!validGameplay(&data) || !submit(base,&data,!sample.changesComplete,(sample.known&source::MoneySpent) ? &sample.penyaSpent : nullptr,&sample,farmSourceReady)) {
             FarmSample unknown; unknown.stats.remainingExperience=-1;
-            ui.farm.advance(time); ui.farm.observe(unknown); syncFarm();
+            if(farmSourceReady) { ui.farm.advance(time); ui.farm.observe(unknown); }
+            else ui.farm.rebaseClock(time);
+            syncFarm();
             liveStatus=source::Status::InvalidData; ui.sourceAvailable=false; ui.sourceState=SourceState::Error;
-            ui.liveAvailable=false; ui.mobDamageKnown=false;
+            ui.liveAvailable=false; ui.mobDamageKnown=false; ui.lastHitKnown=false;
             return false;
         }
         if(sample.changesComplete) {
@@ -363,12 +397,13 @@ public:
         if(live) pollLive(true);
         if(!saveActive(true)) return E_FAIL;
         if(!checkpointCharacter) if(const auto record=ui.farm.stop(now(),utcMs())) { appendHistory(ui.history,*record); saveFarmHistory(); }
-        if(checkpointCharacter) { ui.farm=FarmSession{}; checkpointCharacter=0; checkpointLoaded=false; ui.statistics={}; }
+        if(checkpointCharacter) { ui.farm=FarmSession{}; checkpointCharacter=0; checkpointLoaded=false; checkpointSlot.release(); ui.statistics={}; ui.mobEstimate={}; }
         live.reset(); ui.farm.rebaseSource(); sourceGeneration=0; lastSourcePoll=-1; clearFeed();
         giftNotice={}; onlineGift={}; nextGiftPoll=0;
         shopVisits={}; shopBrowse={}; nextShopPoll=0;
         itemDescriptions.clear();
         ui.touches={}; ui.touchesAvailable=false; ui.touchStorageError=false;
+        ui.touchNotices={};
         ui.awakenings={}; ui.awakeningsAvailable=false; ui.awakeningStorageError=false;
         auto next=std::make_unique<source::Reader>();
         liveStatus=next->connect(options.processId,(options.flags&FTOOLS_SOURCE_EVENTS) ? source::Mode::Events : source::Mode::ReadOnly,
@@ -383,16 +418,23 @@ public:
         if(live) pollLive(true);
         const bool saved=saveActive(true);
         if(!checkpointCharacter) if(const auto record=ui.farm.stop(now(),utcMs())) { appendHistory(ui.history,*record); saveFarmHistory(); }
-        if(checkpointCharacter && saved) { ui.farm=FarmSession{}; checkpointCharacter=0; checkpointLoaded=false; ui.statistics={}; }
+        if(checkpointCharacter && saved) { ui.farm=FarmSession{}; checkpointCharacter=0; checkpointLoaded=false; checkpointSlot.release(); ui.statistics={}; ui.mobEstimate={}; }
         live.reset(); ui.farm.rebaseSource(); ui.sourceAvailable=false; ui.sourceState=SourceState::None; clearFeed();
         giftNotice={}; onlineGift={}; nextGiftPoll=0;
         shopVisits={}; shopBrowse={}; nextShopPoll=0;
         itemDescriptions.clear();
         ui.touches={}; ui.touchesAvailable=false; ui.touchStorageError=false;
+        ui.touchNotices={};
         ui.awakenings={}; ui.awakeningsAvailable=false; ui.awakeningStorageError=false;
     }
     HRESULT control(uint32_t command) {
-        if(live && !pollLive(true) && (command==FTOOLS_SESSION_START || command==FTOOLS_SESSION_RESUME)) return S_FALSE;
+        if(live) {
+            const auto character=checkpointCharacter;
+            const bool available=pollLive(true);
+            if(character && character!=checkpointCharacter) return S_FALSE;
+            if(!available && (command==FTOOLS_SESSION_START || command==FTOOLS_SESSION_RESUME)) return S_FALSE;
+        }
+        if(live && !farmSourceReady) return E_FAIL;
         if(finishedCheckpoint && command==FTOOLS_SESSION_START && !flushFinished()) return E_FAIL;
         if(ui.preview) {
             ui.previewTime=846+now();
@@ -403,7 +445,7 @@ public:
         bool changed=false;
         if(command==FTOOLS_SESSION_START) {
             changed=ui.farm.start(time,utcMs());
-            if(changed) { ui.statistics={}; ui.gains={}; }
+            if(changed) { ui.statistics={}; ui.mobEstimate={}; ui.gains={}; }
         } else if(command==FTOOLS_SESSION_PAUSE) changed=ui.farm.pause(time);
         else if(command==FTOOLS_SESSION_RESUME) changed=ui.farm.resume(time);
         else if(command==FTOOLS_SESSION_STOP) {
@@ -441,15 +483,11 @@ public:
         }
     }
     bool foreground() const { return GetForegroundWindow()==window; }
-    bool mouseOwned() const {
+    bool mouseOwned(bool wheel=false) const {
         if(!foreground()) return false;
-        bool hit=ui.menu || ui.placement.active();
         POINT p{}; GetCursorPos(&p); ScreenToClient(window,&p);
-        for(const auto& r:ui.overlayControls) hit|=r.contains(static_cast<float>(p.x),static_cast<float>(p.y));
-        hit|=ui.farmDetailsControl.contains(static_cast<float>(p.x),static_cast<float>(p.y));
-        if(GetAsyncKeyState(VK_MENU)&0x8000)
-            for(const auto& r:ui.overlays) hit|=r.contains(static_cast<float>(p.x),static_cast<float>(p.y));
-        return mouseOwnership.pointer(hit);
+        return mouseOwnership.pointer(ui.overlayInputAt(static_cast<float>(p.x),static_cast<float>(p.y),
+            (GetAsyncKeyState(VK_MENU)&0x8000)!=0,wheel));
     }
     void cursor(bool own) {
         if(own) {
@@ -516,6 +554,20 @@ public:
             const auto assetRoot=init.gameAssetRoot ? std::filesystem::path(init.gameAssetRoot) : std::filesystem::path(executable).parent_path();
             terrainRoot=assetRoot;
             icons.load(device,assetRoot);
+            HMODULE module=nullptr;wchar_t moduleFile[32768]{};
+            GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,reinterpret_cast<LPCWSTR>(&FTools_Initialize),&module);
+            GetModuleFileNameW(module,moduleFile,32768);
+            gameSkin.root(assetRoot,std::filesystem::path(moduleFile).parent_path()/L"FTools-skins");
+            monsterResources.load(assetRoot);ui.respawnResources=monsterResources.available;
+            if(ui.preview) {
+                ui.respawns.character(1);ui.respawns.channel({1,1,1});const auto tick=GetTickCount64();
+                if(!monsterResources.available)ui.respawns.add({{1,23,1,10,10,tick,{1,1,1}},"Giant monster",{},2100,0});
+                for(auto death:{MonsterDeath{1,95,1,8280,1948,tick},MonsterDeath{2,1182,1,8147,8929,tick}}) {
+                    death.channel=ui.respawns.currentChannel();
+                    RespawnEntry entry;if(monsterResources.resolve(death,entry))ui.respawns.add(std::move(entry));
+                }
+            }
+            ui.resolveMonsterIcon=[this](const MonsterIcon& icon){return static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.monster(icon)));};
             ui.penyaIcon=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.penya));
             ui.lootPenyaIcon=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.lootPenya));
             ui.perinIcon=static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icons.perin));
@@ -682,6 +734,7 @@ public:
     }
     void updateTrade() {
         auto& t=ui.trade;
+        const double time=now();t.clock=time;
         const bool active=ui.menu && ui.page==12;
         if(ui.preview) {
             if(active && t.snapshot.status!=TradeStatus::Ready) {
@@ -692,16 +745,15 @@ public:
                 for(int i=0;i<48;++i) sample.offers.push_back({ids[i%6],static_cast<std::uint32_t>(100+i%5),names[i%6],
                     i%2 ? "Фехто":"Merchant",i%2 ? "предлы в чат":"Scrolls & tickets",static_cast<std::uint64_t>(4000000+(i%11)*3000000),
                     1+i%37,1+i%4,i%3-1,i%5});
-                t.replace(std::move(sample));t.updatedAt=ImGui::GetTime();
+                t.replace(std::move(sample));t.updatedAt=time;
             }
-            if(t.refresh) {t.refresh=false;t.updatedAt=ImGui::GetTime();t.actionError=false;}
+            if(t.refresh) {t.refresh=false;t.updatedAt=time;t.actionError=false;}
             t.openNative=t.whisper=false;t.wasOpen=active;return;
         }
         if(!live || !ui.sourceAvailable) {
             t.replace({});t.loading=t.wasOpen=t.refresh=t.openNative=t.whisper=false;t.updatedAt=-1;t.requestedAt=0;return;
         }
         if(!active) {t.wasOpen=false;return;}
-        const double time=ImGui::GetTime();
         if(!t.wasOpen) t.refresh=true;
         t.wasOpen=true;
         if(time>=t.nextPoll || t.refresh || t.openNative || t.whisper) {
@@ -709,6 +761,10 @@ public:
                 t.observe(live->tradeSnapshot(),time);
             } catch(...) {TradeSnapshot failed;failed.status=TradeStatus::Error;t.replace(std::move(failed));}
             t.nextPoll=time+.75;
+        }
+        if(t.snapshot.status==TradeStatus::Unavailable) {
+            t.refresh=t.openNative=t.whisper=t.loading=t.actionError=false;t.requestedAt=0;
+            return;
         }
         if(t.loading && time-t.requestedAt>=10) t.loading=false;
         if(std::exchange(t.refresh,false) && !t.loading && (t.requestedAt<=0 || time-t.requestedAt>=2)) {
@@ -726,6 +782,10 @@ public:
         }
     }
     void render() {
+        source::setNativeGameTextInk(&nativeGameTextInk);
+        source::setNativeGameSurfaceInk(&nativeGameSurfaceInk);
+        gameSkin.select(settings.gameSkin);
+        ui.gameSkinAvailable=gameSkin.available();ui.gameSkinMatched=gameSkin.matched()!=0;
         if(live) pollLive();
         if(lost || !window || !IsWindow(window)) return;
         ContextScope scope(context);
@@ -733,13 +793,16 @@ public:
         const double elapsed=std::max(0.,static_cast<double>(now.QuadPart-previous.QuadPart)/frequency.QuadPart);
         float dt=std::clamp(static_cast<float>(elapsed),.001f,.1f);
         previous=now;
+        ui.respawnNowMs=GetTickCount64();
+        if(ui.clearRespawns){ui.respawns.entries.clear();ui.clearRespawns=false;}
+        ui.respawns.expire(ui.respawnNowMs,settings.bossesHideExpired);
         if(ui.preview) advancePreview(elapsed);
         prepareBoundary();
         ui.leashSurfaceReady=ui.preview || boundaryWorldReady;
         boundaryWorldReady=false;
         ui.lootFeed.advance(this->now());
         ui.liveCombat.update(this->now());
-        if((live && !ui.sourceAvailable) || (!live && checkpointCharacter)) ui.farm.rebaseClock(this->now());
+        if((live && (!ui.sourceAvailable || !farmSourceReady)) || (!live && checkpointCharacter)) ui.farm.rebaseClock(this->now());
         else ui.farm.advance(this->now());
         syncFarm(); saveActive();
         ImGui_ImplDX9_NewFrame();
@@ -751,12 +814,25 @@ public:
         icons.beginFrame();
         updateGiftNotification(ImGui::GetIO().DisplaySize);
         updateAppearancePreview();
+        if(live) live->drainTouchNotices(ui.touchNotices);
+        if(!ui.touchNotices.entries().empty()) ui.touchNotices.advance(GetTickCount64());
         drawUi(settings,ui,dt);
         ui.cameraStatus=ui.preview ? (settings.alternativeCamera ? CameraStatus::Waiting:CameraStatus::Off):
             live ? live->alternativeCamera(settings.alternativeCamera):(settings.alternativeCamera ? CameraStatus::Waiting:CameraStatus::Off);
+        ui.quickCastUnavailable=live && !live->quickCast(settings.quickCast,settings.quickCast && !mouseOwned() ? window:nullptr);
         updateTrade();
-        ui.chatTimestampStatus=ui.preview ? (settings.chatTimestamps ? ChatTimestampStatus::Active:ChatTimestampStatus::Off):
-            live ? live->chatTimestamps(settings.chatTimestamps):(settings.chatTimestamps ? ChatTimestampStatus::Waiting:ChatTimestampStatus::Off);
+        const bool darkGameSkin=skinUsesGoldLayout(settings.gameSkin) && gameSkin.available();
+        const auto notice=darkGameSkin ?
+            (settings.gameSkin==GameSkin::Mint ? 0xff8fe4c6u:0xffffcf69u):0u;
+        const auto chat=live ? live->chatDisplay(settings.chatTimestamps,settings.contrastGuildChat,settings.guildChatColor,notice):
+            ChatDisplayStatus{settings.chatTimestamps ? ChatTimestampStatus::Waiting:ChatTimestampStatus::Off,
+                settings.contrastGuildChat ? ChatTimestampStatus::Waiting:ChatTimestampStatus::Off};
+        if(live)live->gameLayout(darkGameSkin,device,gameSkin.resources(),settings.gameSkin==GameSkin::Original && gameSkin.available());
+        gameSkin.nativeChatSend(source::nativeChatSendActive());
+        ui.chatTimestampStatus=ui.preview ? (settings.chatTimestamps ? ChatTimestampStatus::Active:ChatTimestampStatus::Off):chat.timestamps;
+        ui.guildChatStatus=chat.guildColor;
+        ui.personalItemFrameStatus=live ? live->personalItemFrame(settings.personalItemFrame,darkGameSkin):
+            settings.personalItemFrame ? PersonalItemFrameStatus::Waiting:PersonalItemFrameStatus::Off;
         updateAppearance();
         updateShopVisits();
         if(ui.checkUpdates) { ui.checkUpdates=false; updater.check(); }
@@ -864,7 +940,7 @@ public:
             self->mouseOwnership.reset(); self->ui.overlayMouseCapture=false;
         }
         bool mouse=(msg>=WM_MOUSEFIRST && msg<=WM_MOUSELAST) || msg==WM_INPUT;
-        bool takeMouse=self->mouseOwned();
+        bool takeMouse=self->mouseOwned(msg==WM_MOUSEWHEEL || msg==WM_MOUSEHWHEEL);
         unsigned mouseButton=0;
         bool mouseDown=false,mouseUp=false;
         switch(msg) {
@@ -916,7 +992,48 @@ bool visitedShopTintWanted() noexcept {
     return runtime && runtime->onThread() && runtime->settings.markViewedShops && runtime->shopVisits.tintWanted();
 }
 bool isVisitedShopDraw(const source::ShopDrawOrigin& origin) noexcept {
-    return runtime && runtime->live && runtime->live->viewedShopDraw(runtime->shopVisits,origin);
+    return visitedShopTintWanted() && runtime->live && runtime->live->viewedShopDraw(runtime->shopVisits,origin);
+}
+bool gameSkinWanted() noexcept {return runtime && runtime->onThread() && runtime->gameSkin.wanted();}
+bool nativeGamePanelBounds(IDirect3DBaseTexture9* texture,std::array<float,4>& bounds,NativeItemGrids* grids) noexcept {
+    return runtime && runtime->onThread() && source::nativeGamePanelBounds(texture,bounds,grids);
+}
+bool nativeGameMessageBounds(IDirect3DBaseTexture9* texture,std::array<float,4>& bounds) noexcept {
+    return runtime && runtime->onThread() && source::nativeGameMessageBounds(texture,bounds);
+}
+bool nativeGameFocusedEdit(IDirect3DBaseTexture9* texture,std::array<float,4>& bounds) noexcept {
+    return runtime && runtime->onThread() && source::nativeGameFocusedEdit(texture,bounds);
+}
+bool nativeGameActionOrigin(std::array<float,2>& origin) noexcept {
+    return runtime && runtime->onThread() && source::nativeGameActionOrigin(origin);
+}
+bool nativeGameSurface(IDirect3DDevice9* device,NativeSkinSurface& surface) noexcept {
+    return runtime && runtime->onThread() && source::nativeGameSurface(device,surface);
+}
+bool nativeGameHotkeyText(IDirect3DDevice9* device) noexcept {
+    return runtime && runtime->onThread() && source::nativeGameHotkeyText(device);
+}
+unsigned nativeGameTextInk(IDirect3DDevice9* device,int x,int y,unsigned color,const char* text) noexcept {
+    return runtime && runtime->onThread() ? runtime->gameSkin.textInk(device,x,y,color,text):color;
+}
+bool nativeGamePenyaText(IDirect3DDevice9* device) noexcept {
+    return runtime && runtime->onThread() && source::nativeGamePenyaText(device);
+}
+bool nativeGameMessageText(IDirect3DDevice9* device,std::array<float,4>& box) noexcept {
+    return runtime && runtime->onThread() && source::nativeGameMessageText(device,box);
+}
+bool nativeGameTextPanel(IDirect3DDevice9* device,NativeSkinTextPanel& panel) noexcept {
+    return runtime && runtime->onThread() && source::nativeGameTextPanel(device,panel);
+}
+bool nativeGameActionButton(IDirect3DBaseTexture9* texture) noexcept {
+    return runtime && runtime->onThread() && source::nativeGameActionButton(texture);
+}
+void applyNativeGameSkin(IDirect3DDevice9* device,GameSkinDrawState& state,const void* vertices,unsigned count,unsigned stride) noexcept {
+    if(!runtime || !runtime->onThread())return;
+    try{runtime->gameSkin.begin(device,state,vertices,count,stride);}catch(...){}
+}
+void nativeGameSurfaceInk(IDirect3DDevice9*,NativeSkinSurface& surface) noexcept {
+    if(runtime && runtime->onThread())runtime->gameSkin.surfaceInk(surface);
 }
 bool renderNativeWorldBoundary(IDirect3DDevice9* device,const D3DMATRIX& projection) noexcept {
     if(!runtime || !runtime->onThread())return false;
@@ -945,6 +1062,7 @@ void __cdecl FTools_BeforeReset() {
     if(runtime && runtime->onThread()) {
         ContextScope scope(runtime->context);
         runtime->cursor(false); runtime->lost=true;
+        runtime->gameSkin.reset();
         if(runtime->live)runtime->live->clearAppearancePreview();runtime->ui.appearance.previewTexture=0;
         ImGui_ImplDX9_InvalidateDeviceObjects();
     }
@@ -1003,9 +1121,15 @@ uint32_t __cdecl FTools_GetState() {
         (runtime->ui.sourceState==SourceState::Error || runtime->ui.sourceState==SourceState::Unsupported ? FTOOLS_STATE_SOURCE_ERROR : 0);
 }
 void __cdecl FTools_Shutdown() {
-    if(runtime && runtime->onThread()) runtime.reset();
+    if(runtime && runtime->onThread()) {
+        runtime.reset();
+        source::flushOptionStatistics(std::chrono::seconds(1));
+    }
 }
 BOOL WINAPI DllMain(HINSTANCE module,DWORD reason,LPVOID) {
-    if(reason==DLL_PROCESS_ATTACH) DisableThreadLibraryCalls(module);
+    if(reason==DLL_PROCESS_ATTACH) {
+        DisableThreadLibraryCalls(module);
+        return ftools::startModLoader(module) ? TRUE : FALSE;
+    }
     return TRUE;
 }

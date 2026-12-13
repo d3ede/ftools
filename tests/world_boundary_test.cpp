@@ -21,6 +21,8 @@ bool armed=true;
 bool visitedShop=false;
 }
 namespace ftools {
+bool gameSkinWanted() noexcept{return false;}
+void applyNativeGameSkin(IDirect3DDevice9*,GameSkinDrawState&,const void*,unsigned,unsigned) noexcept{}
 bool worldBoundaryWanted() noexcept{return armed;}
 bool visitedShopTintWanted() noexcept{return visitedShop;}
 bool isVisitedShopDraw(const source::ShopDrawOrigin& origin) noexcept {

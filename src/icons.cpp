@@ -14,7 +14,7 @@
 namespace ftools {
 namespace {
 IDirect3DTexture9* texture(IDirect3DDevice9* device,unsigned width,unsigned height,const std::vector<uint32_t>& pixels) {
-    if(!width || !height || width>512 || height>512 || pixels.size()!=width*height) return nullptr;
+    if(!width || !height || width>2048 || height>2048 || pixels.size()!=width*height) return nullptr;
     IDirect3DTexture9* result=nullptr;
     if(FAILED(device->CreateTexture(width,height,1,0,D3DFMT_A8R8G8B8,D3DPOOL_MANAGED,&result,nullptr))) return nullptr;
     D3DLOCKED_RECT locked{};
@@ -172,12 +172,49 @@ IDirect3DTexture9* Icons::appearanceSlot(unsigned slot) {
             appearance_[slot]=texture(device_,image->width,image->height,image->pixels);break;
         }
     } else {
-        // Native equipment cells: cloak/mask on the left, fashion on the right.
-        const int row=slot<2 ? static_cast<int>(slot)+3:static_cast<int>(slot)-3;
+        const bool left=slot<2 || slot==7;
+        const int row=slot==7 ? 0:slot<2 ? static_cast<int>(slot)+3:static_cast<int>(slot)-3;
         const RECT crop{5,5+row*48,41,42+row*48};
-        appearance_[slot]=tga(device_,root_/L"Theme"/L"Default"/(slot<2 ? L"InvLeft.tga":L"InvRight.tga"),false,&crop);
+        appearance_[slot]=tga(device_,root_/L"Theme"/L"Default"/(left ? L"InvLeft.tga":L"InvRight.tga"),false,&crop);
     }
     return appearance_[slot];
+}
+IDirect3DTexture9* Icons::monster(const MonsterIcon& icon) {
+    if(!device_ || root_.empty() || icon.file.empty() || icon.file.size()>96 ||
+       icon.file.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.")!=std::string::npos ||
+       icon.file.find("..")!=std::string::npos || !icon.width || !icon.height || icon.width>128 || icon.height>128 ||
+       icon.x>2048 || icon.y>2048)return nullptr;
+    const auto key="monster/"+icon.file+"/"+std::to_string(icon.x)+"/"+std::to_string(icon.y)+"/"+
+        std::to_string(icon.width)+"/"+std::to_string(icon.height);
+    auto found=items_.find(key);
+    if(found==items_.end()) {
+        if(items_.size()>=ItemCacheCapacity) {
+            const auto oldest=std::min_element(items_.begin(),items_.end(),[](const auto& a,const auto& b){return a.second.lastUsed<b.second.lastUsed;});
+            if(oldest->second.lastUsed==frame_)return nullptr;
+            if(oldest->second.image)oldest->second.image->Release();items_.erase(oldest);
+        }
+        found=items_.try_emplace(key).first;
+    }
+    auto& entry=found->second;entry.lastUsed=frame_;if(entry.image)return entry.image;
+    const auto now=GetTickCount64();if(now<entry.retryAfter)return nullptr;entry.retryAfter=now+1000;
+    Gdiplus::GdiplusStartupInput input;ULONG_PTR token=0;
+    if(Gdiplus::GdiplusStartup(&token,&input,nullptr)!=Gdiplus::Ok)return nullptr;
+    {
+        Gdiplus::Bitmap bitmap((root_/L"Theme"/L"Default"/icon.file).c_str());
+        if(bitmap.GetLastStatus()==Gdiplus::Ok && bitmap.GetWidth()<=2048 && bitmap.GetHeight()<=2048 &&
+           icon.x+icon.width<=bitmap.GetWidth() && icon.y+icon.height<=bitmap.GetHeight()) {
+            Gdiplus::Rect crop(icon.x,icon.y,icon.width,icon.height);Gdiplus::BitmapData data{};
+            if(bitmap.LockBits(&crop,Gdiplus::ImageLockModeRead,PixelFormat32bppARGB,&data)==Gdiplus::Ok) {
+                std::vector<std::uint32_t> pixels(icon.width*icon.height);
+                for(unsigned y=0;y<icon.height;++y)for(unsigned x=0;x<icon.width;++x) {
+                    std::uint32_t pixel=0;std::memcpy(&pixel,static_cast<char*>(data.Scan0)+static_cast<ptrdiff_t>(y)*data.Stride+x*4,4);
+                    pixels[y*icon.width+x]=(pixel&0xffffff)==0xff00ff ? 0:pixel;
+                }
+                bitmap.UnlockBits(&data);entry.image=texture(device_,icon.width,icon.height,pixels);
+            }
+        }
+    }
+    Gdiplus::GdiplusShutdown(token);return entry.image;
 }
 Icons::~Icons() {
     for(auto* image:appearance_)if(image)image->Release();

@@ -1,7 +1,111 @@
 # Host integration contract
 
+## Native game appearance
+
+The saved `gameSkin` key accepts `homesickness` (default), `original`, `gold` or
+`mint`. Missing, unknown and malformed values preserve the installed appearance.
+The native host applies theme textures around pretransformed and verified 2D draw calls and
+restores stage zero immediately afterward. FTools' own rendering is excluded.
+The host ABI, loader factory chain and COM identities are unchanged. No game files
+are replaced and no client artwork is embedded in the DLL or tracked source.
+
+Only explicit interface resource families under the host's `Theme/Default` are
+considered. Full pixel comparisons against those local images identify textures;
+addresses, dimensions or a blue tint alone do not identify interface content.
+Natural and power-of-two padded/scaled images and common 16/24/32-bit RGB formats
+are accepted. If needed, the renderer uses the client's already loaded D3DX
+library to reproduce its triangle-filtered upload in system memory before
+matching pixels. References are bounded to 96 variants/8 MiB with at most four
+new conversions per frame. Compressed, unreadable, oversized and unrecognized
+textures are skipped.
+Eight uncached texture probes are allowed per frame; resource data is capped at
+20 MiB per source/style set and replacement data at 24 MiB/192 textures. The
+least recently used replacement is evicted as needed. Resource private-data tags
+cache positive/negative results without retaining original textures. Switching themes
+and device reset invalidate tags and release replacements. Homesickness bypasses
+resource loading and draw-time texture work when no other preset has been selected.
+
+Original and Gold read byte-preserved local assets from `FTools-skins/original/`
+and `FTools-skins/gold/` beside the loaded DLL. Their image colors and alpha bypass
+the Mint transform. Replacement uploads retain the native texture dimensions and
+occupied rectangle, including native padding. Their UVs remain unchanged: XYZRHW
+draws ignore fixed-function texture transforms. Different source atlas sizes are
+mapped into that same native rectangle without changing window positions. This
+preserves square equipment slots and the proportions of baked lettering.
+Shared window and edit-box frames may arrive as a single texture assembled from
+tiles. The adapter verifies its corners and full pixel footprint against known
+tile sets before substituting the corresponding frame at the same dimensions.
+It also locates the actual right and bottom corners when the upload has opaque
+pixels outside the occupied rectangle.
+Individual window backgrounds require a same-sized resource in the selected pack.
+Identical installed images with several legacy names use canonical window tiles
+before legacy aliases/control tiles, then sorted names. Additional client widgets
+without an original counterpart use generated extensions. The Homesickness status
+sprites also use extensions because their native field/gauge positions differ
+from historical clients. These transformations retain sprite geometry and baked
+labels; they never modify the imported Original/Gold files.
+The supported status panel reuses Original's untouched atlas, or Gold's original
+frame, empty gauges and four label patches aligned with the existing native
+fields. Original RGB/alpha antialiasing is copied directly, including in Mint;
+labels are neither hue-transformed nor redrawn with a replacement font. If the
+required atlas cannot be identified, installed lettering is preserved. Its
+abbreviations and language follow the supplied original resource pack.
+Mint uses Gold's frames, controls and translucent surfaces with mint accents;
+its extensions follow the same visual structure.
+When a theme lacks artwork for the known Homesickness inventory slots, the
+adapter styles the existing slot bounds, outlines and empty equipment
+silhouettes separately. Gold and Mint use translucent wells and subdued
+silhouettes. Item icons are drawn by the game as before. Other inventory layouts
+and existing pack assets bypass this slot treatment.
+Original and Gold can use `WndInventory3D.tga` as a source of equipment wells
+and the watermark. The watermark blends into the live panel material. The
+inventory search uses the theme's square close glyph in its native button states.
+Gold uses the imported channel, filter and system icons and chat field, `ButtMainMenu.tga` for the
+menu button, and the slot outline from `WndNewTaskBar.tga`. The client retains
+its input hitboxes and draws labels, item icons and equipped objects. The menu
+button atlas is applied only to the 20-pixel bottom-bar draw of the shared
+bitmap, so windows that reuse it keep their own captions.
+The action bar and chat field use translucent fills. Their draws, and recognized
+composed dark frames, use source alpha even when a legacy draw would bypass it.
+The previous blending and texture-stage state is restored immediately.
+Navigator buttons use compatible imported artwork while retaining their native
+placements. Fitting the Start menu preserves the top and bottom artwork.
+Scrollbar arrows, rail, caps and thumb are centered on the native axis. Their
+sprites keep their existing antialiasing and click targets.
+
+Gold and Mint restore light ordinary text on their dark panels. A bounded list of 32
+screen regions is collected from matched pretransformed draws. The Start menu
+also supports readable vertex buffers and a bounded scissor or viewport fallback. A
+monochrome glyph texture, including alpha-only font masks, and fixed-function
+texture/diffuse state must also be verified.
+A small pixel shader lightens dark neutral letters inside those regions. Gold
+also warms blue penny digits within the recognized inventory's currency strip.
+A new panel frame resets the previous panel's text region, including when its
+original texture is left in place. The shader requires
+Pixel Shader 3.0 and Windows' `d3dcompiler_47.dll`; compilation is local, once per
+theme/device lifetime. Constants and shader state are restored after each draw.
+Unsupported draw formats or shader states are skipped, so text coverage must be
+checked in the actual game, including vertex-buffer-only window rendering.
+
+For local texture diagnostics, create `FTools-theme-diagnostics.enable` inside
+`FTools-skins/` before starting the game. The renderer writes at most 128 probe
+entries to `theme-render.log` in that directory. The log contains texture
+dimensions, formats, match outcomes and small pixel samples. For unmatched
+16-bit composite textures with a native frame or chat signature, the renderer
+saves up to eight local TGA files in the same folder. Remove the marker
+before the next launch to disable it.
+
+These presets do not import v19 panel layouts. Verify live
+resource upload formats, complete window coverage, readability and graphics-wrapper
+behavior before claiming game compatibility.
+
+## Host lifecycle
+
 `include/ftools/api.h` defines a versioned C ABI for embedding hosts. `DllMain`
-only disables thread notices. Ordinary initialization neither connects a source
+disables thread notices and, only in `Neuz.exe` when loaded from `mods/`, starts
+a worker for native-host attachment. The worker waits for window/world readiness
+outside the loader lock. Other hosts retain explicit initialization.
+Ordinary initialization neither connects a source
 nor installs native hooks. Explicit source/native-host entry points are optional;
 see [SOURCES.md](SOURCES.md) for their exact-build checks and current limitations.
 

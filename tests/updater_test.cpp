@@ -22,11 +22,32 @@ void finish(Updater& updater) {
 }
 int main(int argc,char** argv) {
     assert(argc==2);
+    {
+        Updater updater("https://releases.example/manifest",[](auto,const auto&){return UpdateResponse{UpdateError::None,manifest("t4294967295")};});
+        const auto root=std::filesystem::absolute(std::filesystem::path(argv[1])/"mods");
+        updater.enableInstallation(root,true);
+        assert(updater.status().modLayout && !updater.status().canInstall && !updater.status().rollback);
+        updater.check(); finish(updater);
+        assert(updater.status().state==UpdateState::Available && updater.status().modLayout && !updater.status().canInstall);
+        updater.install(Language::Russian); updater.rollback(Language::English); updater.poll();
+        assert(updater.status().state==UpdateState::Available && !std::filesystem::exists(root/"FTools-update"));
+    }
     assert(updateVersion("t1")==1 && updateVersion("t10")==10 && updateVersion("t4294967295")==UINT32_MAX);
     assert(*updateVersion("t10")>*updateVersion("t2"));
     for(auto version:{"", "t", "t0", "t01", "T1", "t-1", "t1.1", "t2a", "t4294967296", "t1 "}) assert(!updateVersion(version));
     assert(updateHttpsUrl("https://releases.example/a%20b.zip?download=1"));
     assert(updateDownloadUrl(UpdateManifestUrl));
+    assert(updateDownloadUrl(ModUpdateManifestUrl));
+    {
+        unsigned requests=0;
+        Updater updater(std::string(UpdateManifestUrl),[&](std::string_view url,const auto&) {
+            assert(url==ModUpdateManifestUrl); ++requests;
+            return UpdateResponse{UpdateError::None,manifest(std::string(Version))};
+        });
+        updater.enableInstallation(std::filesystem::absolute(std::filesystem::path(argv[1])/"MODS"),true);
+        updater.check(); finish(updater);
+        assert(requests==1 && updater.status().state==UpdateState::Current && !updater.status().canInstall);
+    }
     assert(updateDownloadUrl("https://release-assets.githubusercontent.com/github-production-release-asset/123/abc?token=1"));
     for(auto url:{"https://evil.example/a","https://github.com/other/repo/releases/a", "https://github.com.evil/d3ede/ftools/releases/a",
         "http://release-assets.githubusercontent.com/a", "https://release-assets.githubusercontent.com.evil/a"}) assert(!updateDownloadUrl(url));

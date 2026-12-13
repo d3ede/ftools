@@ -19,6 +19,7 @@ struct RawSample {
     std::uint32_t characterId = 0;
 };
 Status readRaw(const Memory& memory, const ClientLayout& layout, RawSample& output) noexcept;
+ServerChannel readServerChannel(const Memory&,const ClientLayout&) noexcept;
 bool readAppearanceItem(const Memory&,const ClientLayout&,std::uint32_t id,AppearanceItem&) noexcept;
 bool readItemMetadata(const Memory&,const ClientLayout& layout,std::uint64_t itemId,ItemMetadata&) noexcept;
 bool readHudLayout(const Memory&,const ClientLayout& layout,HudLayout&) noexcept;
@@ -29,6 +30,7 @@ TradeSnapshot readTrade(const Memory&,const ClientLayout&);
 bool readTradeTooltip(const Memory&,std::uint32_t rich,TradeTooltip&);
 bool tradeItem(const Memory&,const ClientLayout&,const TradeOffer&,std::size_t index,std::uint32_t& item,std::uint32_t& property) noexcept;
 ShopSign readShopSign(const Memory&,std::uint32_t owner,const ShopVisits* visited=nullptr) noexcept;
+std::uint64_t shopSellerIdentity(const Memory&,std::uint32_t owner) noexcept;
 ShopSign readShopBoard(const Memory&,std::uint32_t address,const ShopVisits* visited=nullptr) noexcept;
 std::uint32_t shopBoardForDraw(const Memory&,const ClientLayout::Shops&,const ShopDrawOrigin&) noexcept;
 bool experienceDifference(const Memory&,const ClientLayout& layout,std::uint32_t beforeLevel,std::uint64_t beforeXp,
@@ -64,13 +66,15 @@ private:
     double percent_ = 0;
 };
 // Native attack flags identified from this client's hit-handler branches.
-inline constexpr std::uint32_t AttackMiss = 0x2, AttackBlock = 0x200, AttackCritical = 0xc0;
+inline constexpr std::uint32_t AttackMiss = 0x2, AttackParry = 0x200, AttackPartialBlock = 0x1000,
+    AttackBlock = AttackParry | AttackPartialBlock, AttackCritical = 0xc0;
 struct Attack {
     std::uint32_t victim = 0, attacker = 0;
     std::int32_t damage = 0;
     std::uint32_t flags = 0;
     bool killedMonster = false, criticalKnown = true;
     bool victimKindKnown = false, victimIsNpc = false;
+    MonsterDeath death{};
 };
 class EventTotals {
 public:
@@ -83,6 +87,7 @@ public:
     void switchObjectId(std::uint32_t id) noexcept;
     void clearPeak() noexcept { sample_.peakHit = 0; }
     void clearChanges() noexcept { sample_.changeCount=0; }
+    void clearMonsterDeaths() noexcept {sample_.monsterDeathCount=0;}
     const Sample& sample() const noexcept { return sample_; }
 private:
     std::uint32_t playerId_ = 0;

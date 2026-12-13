@@ -3,6 +3,9 @@
 #include <cstdio>
 namespace ftools {
 enum class ChatTimestampStatus { Off, Active, Waiting, Unsupported, Error };
+struct ChatDisplayStatus {
+    ChatTimestampStatus timestamps=ChatTimestampStatus::Off,guildColor=ChatTimestampStatus::Off;
+};
 inline constexpr unsigned ChatTimestampLength=8;
 using ChatTimestamp=std::array<char,ChatTimestampLength+1>;
 inline ChatTimestamp chatTimestamp(unsigned hour,unsigned minute) {

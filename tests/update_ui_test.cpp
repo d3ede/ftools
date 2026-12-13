@@ -56,6 +56,15 @@ int main() {
     state.saveError=false; frame(); activate("download-update"); assert(state.installUpdate); state.installUpdate=false;
     state.update.state=UpdateState::Ready; frame(); frame(); activate("exit-for-update"); assert(state.exitForUpdate); state.exitForUpdate=false;
     state.update.state=UpdateState::Current; state.update.rollback=true; frame(); activate("rollback-update"); assert(state.rollbackUpdate);
+    state.rollbackUpdate=false;
+    for(auto language:{Language::English,Language::Russian}) {
+        settings.language=language; state.update.modLayout=true; state.update.canInstall=false;
+        state.update.state=UpdateState::Available; state.openUpdates=true; frame(); frame();
+        activate("download-update"); activate("rollback-update");
+        assert(!state.installUpdate && !state.rollbackUpdate);
+        activate("check-updates"); assert(state.checkUpdates); state.checkUpdates=false;
+        escape();
+    }
     ImGui::DestroyContext();
     std::cout<<"Update dialog states, languages, viewport bounds, dismissal and gameplay isolation passed\n";
 }

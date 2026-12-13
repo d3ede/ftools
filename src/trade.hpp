@@ -81,7 +81,7 @@ struct TradeState {
     bool hasSelection=false,dirty=true,refresh=false,openNative=false,whisper=false,actionError=false;
     bool wasOpen=false,loading=false;
     std::uint64_t requestedGeneration=0;
-    double nextPoll=0;
+    double nextPoll=0,clock=0;
     double requestedAt=0,updatedAt=-1;
     std::size_t tooltipIndex=TradeLimit;
     std::uint64_t tooltipGeneration=0;
@@ -105,6 +105,7 @@ struct TradeState {
         if(hasSelection && std::ranges::find(snapshot.offers,selected)==snapshot.offers.end()) hasSelection=false;
     }
     void observe(TradeSnapshot next,double time) {
+        clock=time;
         if(next.character!=snapshot.character || next.world!=snapshot.world) {updatedAt=-1;requestedAt=0;loading=false;}
         const bool confirmed=requestedAt>0 && next.generation!=requestedGeneration;
         if(next.status==TradeStatus::Ready) {

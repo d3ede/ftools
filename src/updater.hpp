@@ -15,6 +15,7 @@ struct UpdateStatus {
     UpdateError error=UpdateError::None;
     UpdateManifest release;
     bool canInstall=false, rollback=false;
+    bool modLayout=false;
 };
 struct UpdateResponse { UpdateError error=UpdateError::None; std::string body; };
 using UpdateFetch=std::function<UpdateResponse(std::string_view,const std::atomic_bool&)>;

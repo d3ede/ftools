@@ -18,6 +18,55 @@ void gain(StatisticsSample& s) {
 bool close(double a,double b,double epsilon=.001) { return std::abs(a-b)<epsilon; }
 }
 int main() {
+    {
+        MobLevelEstimate mobs;
+        assert(!mobs.remainingMobs());
+        assert(mobs.observe(0,1000,10,10000,true));
+        assert(!mobs.remainingMobs()); // Baseline is not an observed reward.
+        assert(mobs.observe(1,1100,11,9900,true));
+        assert(mobs.remainingMobs()==99);
+        assert(mobs.observe(2,1300,13,9701,true));
+        assert(mobs.remainingMobs()==98); // Always round up, even by one XP.
+        assert(mobs.observe(3,1300,13,50000,true));
+        assert(mobs.remainingMobs()==500); // New level target, same XP per mob.
+        assert(mobs.observe(4,1300,13,0,true));
+        assert(mobs.remainingMobs()==0);
+        assert(mobs.observe(5,1300,13,-1,true));
+        assert(!mobs.remainingMobs());
+        assert(!mobs.observe(4,1400,14,100,true)); // Rejected time cannot alter state.
+        assert(!mobs.observe(6,std::numeric_limits<double>::infinity(),14,100,true));
+        assert(mobs.observe(301,1300,13,9700,true));
+        assert(mobs.remainingMobs()==97); // Only the later two mobs remain.
+        assert(mobs.observe(302,1300,13,9700,true));
+        assert(!mobs.remainingMobs()); // Stale pace does not invent a result.
+        assert(mobs.observe(303,1800,14,9200,true));
+        assert(mobs.remainingMobs()==19); // Adapts to a new mob/XP bonus.
+        assert(mobs.observe(304,1800,14,9200,false));
+        assert(!mobs.remainingMobs());
+        assert(mobs.observe(305,2000,20,9000,true));
+        assert(!mobs.remainingMobs()); // Missing capabilities establish a fresh baseline.
+        assert(mobs.observe(306,2100,21,8900,true));
+        assert(mobs.remainingMobs()==89);
+        assert(mobs.observe(307,0,0,10000,true));
+        assert(!mobs.remainingMobs()); // Counter/session reset.
+        assert(mobs.observe(308,100,0,9900,true));
+        assert(!mobs.remainingMobs()); // XP alone is insufficient.
+        assert(mobs.observe(309,100,1,9900,true));
+        assert(mobs.remainingMobs()==99); // Separate XP/death polls still pair.
+        assert(mobs.observe(610,100,1,9900,true));
+        assert(!mobs.remainingMobs());
+        assert(mobs.observe(611,100,2,9900,true));
+        assert(!mobs.remainingMobs()); // Kills without XP are insufficient.
+        MobLevelEstimate huge;
+        assert(huge.observe(0,0,0,1e300,true));
+        assert(huge.observe(1,1,UINT64_MAX,1e300,true));
+        assert(!huge.remainingMobs()); // Never cast an overflowing estimate.
+        MobLevelEstimate paused;
+        assert(paused.observe(0,0,0,1000,true));
+        assert(paused.observe(10,100,1,900,true));
+        assert(paused.observe(10,100,1,900,true)); // Paused active clock remains stable.
+        assert(paused.remainingMobs()==9);
+    }
     RollingStatistics stats;
     auto s=sample(); assert(stats.observe(0,s)); stats.update(0);
     for(int t=1;t<=120;++t) { gain(s); assert(stats.observe(t,s)); stats.update(t); }
@@ -89,6 +138,12 @@ int main() {
     assert(!partial.update(10).criticalAvailable); // absent capability is not 0% crits
 
     RollingStatistics outcomes;
+    {
+        RollingStatistics overlap;StatisticsSample both;both.knowsOutcomes=both.knowsMisses=true;
+        assert(overlap.observe(0,both));both.hits=both.criticalHits=both.blockedHits=100;
+        assert(overlap.observe(1,both));const auto view=overlap.update(1,true);
+        assert(view.criticalPercent==100 && view.blockPercent==100 && view.hitPercent==100);
+    }
     s=sample(); s.knowsOutcomes=true;
     assert(outcomes.observe(0,s)); outcomes.update(0);
     s.hits=10; s.misses=2; s.criticalHits=3; s.blockedHits=2;

@@ -11,13 +11,13 @@ namespace ftools {
 struct IconPixels { uint32_t width=0,height=0; std::vector<uint32_t> pixels; };
 // Bounded legacy DDS subset used by client item icons; first mip only.
 // https://learn.microsoft.com/windows/win32/direct3ddds/dx-graphics-dds-pguide
-inline std::optional<IconPixels> decodeDds(std::span<const unsigned char> data) {
-    if(data.size()<128 || data.size()>2*1024*1024) return std::nullopt;
+inline std::optional<IconPixels> decodeDds(std::span<const unsigned char> data,unsigned limit=512,bool clean=true) {
+    if(!limit || limit>2048 || data.size()<128 || data.size()>(limit>512?16u:2u)*1024*1024) return std::nullopt;
     auto u32=[&](size_t p) { return uint32_t(data[p])|(uint32_t(data[p+1])<<8)|(uint32_t(data[p+2])<<16)|(uint32_t(data[p+3])<<24); };
     auto u16=[&](size_t p) { return uint16_t(data[p]|(uint16_t(data[p+1])<<8)); };
     if(u32(0)!=0x20534444 || u32(4)!=124 || u32(76)!=32 || u32(112)!=0 || u32(24)>1) return std::nullopt;
     const uint32_t width=u32(16),height=u32(12),flags=u32(80),format=u32(84);
-    if(!width || !height || width>512 || height>512) return std::nullopt;
+    if(!width || !height || width>limit || height>limit) return std::nullopt;
     IconPixels result{width,height,std::vector<uint32_t>(width*height)};
     if(flags&4) {
         const bool dxt1=format==0x31545844,dxt3=format==0x33545844,dxt5=format==0x35545844;
@@ -80,7 +80,7 @@ inline std::optional<IconPixels> decodeDds(std::span<const unsigned char> data) 
             result.pixels[y*width+x]=(a<<24)|(r<<16)|(g<<8)|b;
         }
     }
-    cleanItemIcon(result.pixels,width,height);
+    if(clean)cleanItemIcon(result.pixels,width,height);
     return result;
 }
 }

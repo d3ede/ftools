@@ -134,6 +134,8 @@ function Test-Dll([string]$Path,[string]$Role) {
         $expected=@('FTools_Initialize','FTools_Render','FTools_BeforeReset','FTools_AfterReset','FTools_SubmitSnapshot',
             'FTools_SubmitTelemetry','FTools_SubmitGameplay','FTools_ConnectSource','FTools_DisconnectSource','FTools_AttachToGame',
             'FTools_DetachFromGame','FTools_ControlSession','FTools_GetState','FTools_Shutdown')
+        # Preserve old rollback snapshots and accept the optional loader update ABI.
+        if($names -contains 'FlyffMod_GetUpdateInfo'){$expected+=@('FlyffMod_GetUpdateInfo')}
         if($names.Count -ne $expected.Count){throw 'Unexpected FTools API'}
         foreach($name in $expected){if($name -cnotin $names){throw 'Missing FTools API'}}
     } else {

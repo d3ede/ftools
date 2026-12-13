@@ -9,10 +9,12 @@
 #include "calculator.hpp"
 #include "leash_world.hpp"
 #include "terrain.hpp"
-#include "touch_statistics.hpp"
+#include "touch_notices.hpp"
 #include "trade.hpp"
 #include "chat_timestamps.hpp"
+#include "personal_item_frame.hpp"
 #include "camera.hpp"
+#include "respawn.hpp"
 #include <ftools/api.h>
 #include <array>
 #include <functional>
@@ -30,13 +32,23 @@ struct UiState {
     bool exitForUpdate=false;
     std::string notifiedUpdate;
     bool menu = false, preview = false;
+    bool gameSkinAvailable=false,gameSkinMatched=false;
     OverlayPlacement placement;
     bool saveSettingsNow=false;
     bool hasData = false, sourceAvailable=false, changed = false, saveError = false;
     SourceState sourceState=SourceState::None;
     ChatTimestampStatus chatTimestampStatus=ChatTimestampStatus::Off;
+    ChatTimestampStatus guildChatStatus=ChatTimestampStatus::Off;
+    PersonalItemFrameStatus personalItemFrameStatus=PersonalItemFrameStatus::Off;
     CameraStatus cameraStatus=CameraStatus::Off;
+    bool quickCastUnavailable=false;
+    RespawnTimers respawns;
+    std::uint64_t respawnNowMs=0;
+    bool respawnResources=false,clearRespawns=false;
+    std::function<ImTextureID(const MonsterIcon&)> resolveMonsterIcon;
     int page = 0;
+    int settingsTab = 0;
+    bool settingsTabChanged = false;
     Calculator calculator;
     TradeState trade;
     std::function<TradeTooltip(const TradeOffer&,std::size_t,std::uint64_t)> resolveTradeTooltip;
@@ -47,7 +59,7 @@ struct UiState {
     bool leashSurfaceReady=false;
     bool clearLeash=false;
     bool calculatorWasOpen=false;
-    float menuFade = 0, damageExpand = 0, experienceExpand = 0;
+    float menuFade = 0, damageExpand = 0, experienceExpand = 0, bossExpand = 0;
     ImVec2 menuPosition{}, menuSize{};
     bool menuWasOpen=false;
     bool restoreMenuSize=false;
@@ -59,10 +71,13 @@ struct UiState {
     bool checkpointError=false,retryCheckpoint=false;
     uint32_t knownFields=0;
     RollingStatistics statistics;
+    MobLevelEstimate mobEstimate;
     RollingStatistics liveCombat;
     uint32_t liveFields=0;
     bool liveAvailable=false,mobDamageKnown=false;
     uint64_t mobDamage=0;
+    uint64_t lastHitDamage=0;
+    bool lastHitKnown=false;
     float damageReduction=0,stackTolerance=0;
     struct Gain { bool coins=false; double amount=0; float age=0; };
     std::array<Gain, 5> gains{};
@@ -78,6 +93,7 @@ struct UiState {
     Rect onlineGiftOutline;
     bool resetViewedShops=false;
     TouchStatistics touches;
+    TouchNotices touchNotices;
     bool touchesAvailable=false,touchStorageError=false;
     AwakeningStatistics awakenings;
     bool awakeningsAvailable=false,awakeningStorageError=false;
@@ -86,6 +102,7 @@ struct UiState {
     bool farmDetails=false;
     float farmDetailsFade=0;
     Rect farmDetailsControl;
+    Rect bossHeaderControl,bossScrollbarControl,bossScrollArea;
     HudBounds hud;
     AutoLeftLayout autoLayout;
     std::array<OverlayPosition,2> effectiveLeft{};
@@ -93,10 +110,18 @@ struct UiState {
     FToolsSnapshot snapshot{};
     uint64_t killedMobs=0;
     bool knowsKilledMobs=false;
-    std::array<Rect,4> overlayControls{};
+    std::array<Rect,5> overlayControls{};
     bool overlayMouseCapture=false;
-    std::array<Rect, 4> overlays{};
+    std::array<Rect, 5> overlays{};
     bool interactive = false;
+    bool overlayInputAt(float x,float y,bool alt,bool wheel=false) const {
+        if(menu || placement.active())return true;
+        for(const auto& control:overlayControls)if(control.contains(x,y))return true;
+        if(farmDetailsControl.contains(x,y) || bossHeaderControl.contains(x,y) || bossScrollbarControl.contains(x,y))return true;
+        if(wheel && bossScrollArea.contains(x,y))return true;
+        if(alt)for(const auto& area:overlays)if(area.contains(x,y))return true;
+        return false;
+    }
 };
 void style();
 void drawUi(Settings& settings, UiState& state, float dt);

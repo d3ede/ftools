@@ -2,6 +2,7 @@
 #include "layout.hpp"
 #include "version.hpp"
 #include "currency.hpp"
+#include "guild_chat.hpp"
 #include <imgui_internal.h>
 #include <algorithm>
 #include <cmath>
@@ -19,7 +20,10 @@ constexpr ImU32 DamageInk = IM_COL32(246, 137, 126, 255);
 constexpr ImU32 DpsInk = IM_COL32(245, 177, 112, 255);
 constexpr ImU32 IncomingInk = IM_COL32(241, 119, 119, 255);
 constexpr ImU32 CriticalInk = IM_COL32(241, 205, 122, 255);
-constexpr ImU32 Border = IM_COL32(58, 72, 65, 255);
+constexpr ImU32 BlockInk = IM_COL32(132, 189, 232, 255);
+constexpr float DamageBodyHeight = 209;
+constexpr float ExperienceBodyHeight = 185;
+constexpr ImU32 Border = IM_COL32(58, 64, 71, 255);
 constexpr const char* Dash = "—";
 float S = 1;
 const char* T(const Settings& s, Text text) { return tr(s.language, text); }
@@ -80,6 +84,11 @@ std::string retained(bool available,uint32_t knownFields,uint32_t field,double a
 }
 std::string retained(const UiState& u,uint32_t field,double amount,const std::string& formatted) {
     return retained(u.hasData,u.knownFields,field,amount,formatted);
+}
+std::string mobsToLevel(const UiState& u) {
+    if(!u.hasData || !liveKnown(u,FarmExperience|FarmKills|FarmTarget)) return Dash;
+    const auto count=u.mobEstimate.remainingMobs();
+    return count ? "≈ "+grouped(*count) : Dash;
 }
 enum class SessionIcon { Play, Pause, Stop };
 bool sessionButton(const char* id,const char* label,ImVec2 size,SessionIcon icon,bool accent=false) {
@@ -273,6 +282,7 @@ void resetPlacement(const Settings& s,UiState& u) {
     u.placement.reset();
     u.placement.move(0,u.autoLayout.positions[0]);
     u.placement.move(1,u.autoLayout.positions[1]);
+    u.placement.move(4,{Settings{}.bosses.x,u.autoLayout.positions[0].y});
     {
         auto point=u.autoLayout.positions[2]; point.x+=timerChipWidth(s,u)/(2*ImGui::GetIO().DisplaySize.x);
         u.placement.move(3,point);
@@ -283,6 +293,7 @@ void beginPlacement(const Settings& s,UiState& u) {
     if(s.damage.visible) u.placement.move(0,u.effectiveLeft[0]);
     if(s.experience.visible) u.placement.move(1,u.effectiveLeft[1]);
     if(s.autoLeft && s.timer.visible) u.placement.move(3,u.effectiveTimer);
+    if(s.bossesFollowDamage)u.placement.move(4,{s.bosses.x,u.effectiveLeft[0].y});
 }
 void overlay(Settings& s, UiState& u, OverlaySettings& o, bool damage, float dt) {
     const int index = damage ? 0 : 1;
@@ -296,7 +307,7 @@ void overlay(Settings& s, UiState& u, OverlaySettings& o, bool damage, float dt)
     auto& expansion = damage ? u.damageExpand : u.experienceExpand;
     expansion = approach(expansion,o.expanded ? 1.f : 0.f,dt,s.animations);
     float width = std::min(286*S,display.x-16);
-    float height = (29+(damage ? 161 : 161+48*u.farmDetailsFade)*expansion)*S;
+    float height = (29+(damage ? DamageBodyHeight : ExperienceBodyHeight+48*u.farmDetailsFade)*expansion)*S;
     height = std::min(height,display.y-16);
     const bool automatic=s.autoLeft && !arranging;
     if(automatic) {
@@ -307,7 +318,7 @@ void overlay(Settings& s, UiState& u, OverlaySettings& o, bool damage, float dt)
     u.placement.constrain(index,display.x,display.y,width,height);
     auto desired=u.placement.position(index,o);
     if(!damage && !arranging && !automatic && farmFollowsDamage(s,u.stackTolerance)) {
-        const float gap=std::max(8*S,(s.experience.y-s.damage.y)*display.y-190*S);
+        const float gap=std::max(8*S,(s.experience.y-s.damage.y)*display.y-(29+DamageBodyHeight)*S);
         desired.y=(u.overlays[0].max.y+gap)/display.y;
     }
     const auto coordinates=automatic ? u.autoLayout.positions[index] : fitOverlayPosition(desired,display.x,display.y,width,height);
@@ -382,12 +393,16 @@ void overlay(Settings& s, UiState& u, OverlaySettings& o, bool damage, float dt)
     if(damage) {
         const auto& recent=u.liveCombat.view();
         hudRow(Text::Dps,liveKnown(u,FarmDamage) ? number(dps(u),true,s.language) : Dash,0,DpsInk);
-        hudRow(Text::Damage,u.mobDamageKnown ? compactCurrency(u.mobDamage) : Dash,1,DamageInk);
-        ImGui::SetCursorPos({10*S,60*S}); ImGui::Dummy({width-20*S,24*S}); hint(T(s,Text::MobDamageHint));
-        hudRow(Text::OverlayTotalDamage,retained(u,FarmDamage,u.snapshot.damage,number(u.snapshot.damage,true,s.language)),2,DamageInk);
-        hudRow(Text::HitRate,percentage(recent.hitPercent,recent.accuracyAvailable),3,Mint);
-        hudRow(Text::MissRate,percentage(recent.missPercent,recent.accuracyAvailable),4,IncomingInk);
-        hudRow(Text::Critical,outcomePercentage(recent.criticalPercent,recent.criticalMaxPercent,recent.criticalAvailable),5,CriticalInk);
+        hudRow(Text::Damage,u.lastHitKnown ? compactCurrency(u.lastHitDamage) : Dash,1,DamageInk);
+        ImGui::SetCursorPos({10*S,60*S}); ImGui::Dummy({width-20*S,24*S}); hint(T(s,Text::LastHitHint));
+        hudRow(Text::MobDamage,u.mobDamageKnown ? compactCurrency(u.mobDamage) : Dash,2,DamageInk);
+        ImGui::SetCursorPos({10*S,84*S}); ImGui::Dummy({width-20*S,24*S}); hint(T(s,Text::MobDamageHint));
+        hudRow(Text::OverlayTotalDamage,retained(u,FarmDamage,u.snapshot.damage,number(u.snapshot.damage,true,s.language)),3,DamageInk);
+        hudRow(Text::HitRate,percentage(recent.hitPercent,recent.accuracyAvailable),4,Mint);
+        hudRow(Text::OverlayBlocked,outcomePercentage(recent.blockPercent,recent.blockMaxPercent,recent.blockAvailable),5,BlockInk);
+        ImGui::SetCursorPos({10*S,156*S}); ImGui::Dummy({width-20*S,24*S}); hint(T(s,Text::OutgoingBlockHint));
+        hudRow(Text::MissRate,percentage(recent.missPercent,recent.accuracyAvailable),6,IncomingInk);
+        hudRow(Text::Critical,outcomePercentage(recent.criticalPercent,recent.criticalMaxPercent,recent.criticalAvailable),7,CriticalInk);
     } else {
         hudRow(Text::Xp,latestXp(s,u),0,u.lastExperience.gain ? IM_COL32(104,204,242,255) : IM_COL32(239,145,145,255));
         ImGui::SetCursorPos({10*S,36*S}); ImGui::Dummy({width-20*S,24*S}); hint(T(s,Text::LatestXpHint));
@@ -416,13 +431,15 @@ void overlay(Settings& s, UiState& u, OverlaySettings& o, bool damage, float dt)
         ImGui::SetCursorPos({10*S,(84+shift)*S}); ImGui::Dummy({width-20*S,24*S});
         hint((std::string(T(s,Text::WalletDebitsHint))+"\n"+netPenya(u.snapshot.penya,spent)).c_str());
         hudRow(Text::KilledMobs,retained(u,FarmKills,u.killedMobs,grouped(u.killedMobs)),4);
-        hudRow(Text::NextLevel,eta(s,u),5,Mint);
+        hudRow(Text::MobsToLevel,mobsToLevel(u),5,IM_COL32(166,203,235,255));
+        ImGui::SetCursorPos({10*S,156*S}); ImGui::Dummy({width-20*S,24*S}); hint(T(s,Text::MobsToLevelHint));
+        hudRow(Text::NextLevel,eta(s,u),6,Mint);
         if(u.farmDetailsFade>.02f) {
             ImGui::PushStyleVar(ImGuiStyleVar_Alpha,ImGui::GetStyle().Alpha*u.farmDetailsFade);
-            hudRow(Text::ExperienceWithoutBonuses,Dash,6);
-            ImGui::SetCursorPos({10*S,180*S}); ImGui::Dummy({width-20*S,24*S});
+            hudRow(Text::ExperienceWithoutBonuses,Dash,7);
+            ImGui::SetCursorPos({10*S,204*S}); ImGui::Dummy({width-20*S,24*S});
             hint(T(s,Text::ExperienceBonusesUnknown));
-            hudRow(Text::PenyaHour,u.hasData && liveKnown(u,FarmMoney) ? "≈ "+number(u.statistics.view().penyaPerHour,true,s.language) : Dash,7);
+            hudRow(Text::PenyaHour,u.hasData && liveKnown(u,FarmMoney) ? "≈ "+number(u.statistics.view().penyaPerHour,true,s.language) : Dash,8);
             ImGui::PopStyleVar();
         }
     }
@@ -669,6 +686,123 @@ void lootOverlay(Settings& s,UiState& u,float dt) {
     }
     draw->PopClipRect(); ImGui::PopID(); ImGui::End(); ImGui::PopStyleVar(4);
 }
+std::string bossOverlayTitle(const Settings& s,const UiState& u) {
+    std::string title=T(s,Text::BossRespawns);const auto channel=u.respawns.currentChannel();
+    if(channel.known()) {char text[64];std::snprintf(text,sizeof text,T(s,Text::BossChannel),channel.number);title+=" · ";title+=text;}
+    return title;
+}
+Text bossOverlayEmptyText(const UiState& u) {
+    if(!u.respawnResources)return Text::BossResourcesMissing;
+    return u.respawns.currentChannel().known()?Text::BossEmpty:Text::BossChannelWaiting;
+}
+float bossOverlayWidth(const Settings& s,const UiState& u) {
+    const auto measure=[](const char* value,float size){return ImGui::GetFont()->CalcTextSizeA(size*S,10000,0,value).x;};
+    float width=std::max(286*S,measure(bossOverlayTitle(s,u).c_str(),14)+48*S);
+    const float minimum=width;
+    if(s.bosses.expanded || u.bossExpand>0 || u.placement.active()) {
+        const float rowHeight=34*S;
+        const float maxBody=std::max(rowHeight,std::min(272*S,ImGui::GetIO().DisplaySize.y-80*S));
+        const float scrollbar=u.respawns.entries.size()*rowHeight>maxBody ? ImGui::GetStyle().ScrollbarSize:0;
+        const float padding=(s.bossesIcons ? 34*S:0)+34*S+scrollbar;
+        for(const auto& entry:u.respawns.entries) {
+            const auto time=respawnTime(entry.dueMs,u.respawnNowMs);
+            const float timer=std::max(measure(time.c_str(),13),measure(T(s,Text::BossReady),13));
+            width=std::max(width,measure(entry.name.c_str(),13)+timer+padding);
+        }
+        if(u.respawns.entries.empty())width=std::max(width,measure(T(s,bossOverlayEmptyText(u)),12)+20*S);
+    }
+    if(!u.placement.active())width=minimum+(width-minimum)*u.bossExpand;
+    return std::ceil(std::min(width,ImGui::GetIO().DisplaySize.x-16));
+}
+void bossOverlay(Settings& s,UiState& u,float dt) {
+    constexpr int index=4;auto& o=s.bosses;const bool arranging=u.placement.active();
+    u.overlays[index]={};u.overlayControls[index]={};
+    u.bossHeaderControl={};u.bossScrollbarControl={};u.bossScrollArea={};
+    if((!o.visible || o.opacity<=0) && !arranging)return;
+    if(u.respawns.entries.empty() && !arranging && !u.menu)return;
+    const auto display=ImGui::GetIO().DisplaySize;
+    u.bossExpand=arranging?1.f:approach(u.bossExpand,o.expanded?1.f:0.f,dt,s.animations);
+    if(u.bossExpand<.001f)u.bossExpand=0;else if(u.bossExpand>.999f)u.bossExpand=1;
+    const float width=bossOverlayWidth(s,u);
+    const float body=std::max(34*S,std::min(float(u.respawns.entries.size())*34*S,std::min(272*S,display.y-80*S)))*u.bossExpand;
+    const float height=29*S+body;
+    auto desired=u.placement.position(index,o);
+    if(s.bossesFollowDamage && !arranging)desired.y=u.effectiveLeft[0].y;
+    u.placement.constrain(index,display.x,display.y,width,height,OverlayAnchor::TopRight);
+    const auto anchor=fitOverlayPosition(desired,display.x,display.y,width,height,OverlayAnchor::TopRight);
+    ImGui::SetNextWindowPos({anchor.x*display.x-width,anchor.y*display.y});ImGui::SetNextWindowSize({width,height});ImGui::SetNextWindowBgAlpha(0);
+    auto flags=ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoMove|
+        ImGuiWindowFlags_NoNav|ImGuiWindowFlags_NoScrollbar|ImGuiWindowFlags_NoScrollWithMouse|
+        ImGuiWindowFlags_NoFocusOnAppearing|ImGuiWindowFlags_NoBringToFrontOnFocus;
+    // Keep input flags stable so the first press on the header or scrollbar works.
+    // The host routes ordinary clicks only to those controls, and wheels to the list.
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha,ImGui::GetStyle().Alpha*(arranging ? std::max(.5f,o.opacity):o.opacity));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{0,0});ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize,0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize,{0,0});
+    ImGui::Begin("###boss-overlay",nullptr,flags);ImGui::PushID(arranging ? "placement":"normal");
+    const auto p=ImGui::GetWindowPos();
+    auto* draw=ImGui::GetWindowDrawList();u.overlays[index]={p,{p.x+width,p.y+height}};
+    draw->AddRectFilled(p,{p.x+width,p.y+29*S},color(IM_COL32(15,21,19,255),arranging ? std::max(.45f,s.opacity):s.opacity));
+    draw->AddRectFilled({p.x,p.y+29*S},{p.x+width,p.y+height},color(IM_COL32(15,21,19,255),s.bodyOpacity));
+    draw->AddRectFilled(p,{p.x+2*S,p.y+29*S},color(Mint,.8f));
+    hudText(draw,{p.x+11*S,p.y+7*S},bossOverlayTitle(s,u).c_str(),14);
+    const float cx=p.x+width-15*S,cy=p.y+14*S,dir=o.expanded ? -1.f:1.f;
+    if(arranging)draw->AddRect(p,{p.x+width,p.y+height},color(Mint,.6f));
+    else {
+        draw->AddLine({cx-4*S,cy-2*S*dir},{cx,cy+2*S*dir},color(Mint),1.6f*S);
+        draw->AddLine({cx,cy+2*S*dir},{cx+4*S,cy-2*S*dir},color(Mint),1.6f*S);
+        u.overlayControls[index]={{p.x+width-29*S,p.y},{p.x+width,p.y+29*S}};
+    }
+    if(!arranging)u.bossHeaderControl={{p.x+3*S,p.y},{p.x+width-31*S,p.y+29*S}};
+    ImGui::SetCursorPos({3*S,0});
+    ImGui::InvisibleButton("drag",{width-34*S,arranging ? height:29*S});
+    if(ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) {
+        const auto delta=ImGui::GetIO().MouseDelta;
+        const auto moved=fitOverlayPosition({anchor.x+delta.x/display.x,anchor.y+delta.y/display.y},display.x,display.y,width,height,OverlayAnchor::TopRight);
+        if(arranging)u.placement.move(index,moved);
+        else {o.x=moved.x;o.y=moved.y;s.bossesFollowDamage=false;u.changed=true;}
+    }
+    hint(T(s,arranging ? Text::PlacementHint:Text::BossControlsHint));
+    if(body>0 && !arranging) {
+        ImGui::SetCursorPos({0,29*S});
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,{ImGui::GetStyle().ItemSpacing.x,0});
+        ImGui::BeginChild("rows",{width,body},ImGuiChildFlags_None,ImGuiWindowFlags_NoBackground|ImGuiWindowFlags_NoNav);
+        const auto* rows=ImGui::GetCurrentWindow();
+        if(rows->ScrollMax.y>0)u.bossScrollArea={rows->Pos,{rows->Pos.x+rows->Size.x,rows->Pos.y+rows->Size.y}};
+        if(rows->ScrollbarY) {
+            const auto bar=ImGui::GetWindowScrollbarRect(ImGui::GetCurrentWindow(),ImGuiAxis_Y);
+            u.bossScrollbarControl={bar.Min,bar.Max};
+        }
+        if(u.respawns.entries.empty()) {
+            hudText(ImGui::GetWindowDrawList(),{p.x+10*S,p.y+39*S},T(s,bossOverlayEmptyText(u)),12,Muted);
+        }
+        for(std::size_t i=0;i<u.respawns.entries.size();++i) {
+            const auto& entry=u.respawns.entries[i];const auto row=ImGui::GetCursorScreenPos();
+            if(ImGui::IsRectVisible({width,34*S})) {
+                auto* d=ImGui::GetWindowDrawList();float x=row.x+10*S;
+                if(s.bossesIcons) {
+                    const auto icon=u.resolveMonsterIcon ? u.resolveMonsterIcon(entry.icon):0;
+                    if(icon)d->AddImage(icon,{x,row.y+4*S},{x+26*S,row.y+30*S},{0,0},{1,1},color(IM_COL32_WHITE));
+                    else d->AddCircle({x+13*S,row.y+17*S},8*S,color(Mint,.7f),12,1.5f*S);
+                    x+=34*S;
+                }
+                const bool ready=entry.dueMs<=u.respawnNowMs;
+                const auto time=ready ? std::string(T(s,Text::BossReady)):respawnTime(entry.dueMs,u.respawnNowMs);
+                const auto tw=ImGui::GetFont()->CalcTextSizeA(13*S,10000,0,time.c_str()).x;
+                const float right=row.x+ImGui::GetContentRegionAvail().x-10*S;
+                d->PushClipRect({x,row.y},{std::max(x,right-tw-12*S),row.y+34*S},true);
+                hudText(d,{x,row.y+10*S},entry.name.c_str(),13);d->PopClipRect();
+                hudText(d,{right-tw,row.y+10*S},time.c_str(),13,ready ? Mint:White);
+            }
+            ImGui::PushID(static_cast<int>(i));ImGui::InvisibleButton("boss",{std::max(1.f,ImGui::GetContentRegionAvail().x),34*S});
+            if(u.interactive && ImGui::IsItemHovered()) {ImGui::BeginTooltip();ImGui::TextUnformatted(entry.name.c_str());ImGui::TextUnformatted(respawnTime(entry.dueMs,u.respawnNowMs).c_str());ImGui::EndTooltip();}
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+    } else if(arranging)hudText(draw,{p.x+10*S,p.y+39*S},T(s,Text::BossEmpty),12,Muted);
+    ImGui::PopID();ImGui::End();ImGui::PopStyleVar(4);
+}
 void overlayControls(const Settings& s,UiState& u,OverlaySettings& overlay,int index,bool details=false) {
     const auto& area=details ? u.farmDetailsControl : u.overlayControls[index];
     if(u.placement.active() || area.max.x<=area.min.x || area.max.y<=area.min.y) return;
@@ -815,6 +949,7 @@ void farmExperience(const Settings& s,const UiState& u) {
         ImGui::PopStyleVar();
     },[&] {
         row(T(s,Text::KilledMobs),retained(u,FarmKills,u.killedMobs,grouped(u.killedMobs)).c_str());
+        row(T(s,Text::MobsToLevel),mobsToLevel(u).c_str()); hint(T(s,Text::MobsToLevelHint));
         moneyRow(s,u);
         row(T(s,Text::PenyaHour),u.hasData && liveKnown(u,FarmMoney) ? number(u.statistics.view().penyaPerHour,true,s.language).c_str() : Dash);
     });
@@ -946,6 +1081,47 @@ void touchPage(const Settings& s,const UiState& u) {
     optionPage(s,u,u.touches,u.touchesAvailable,u.touchStorageError,labels,TouchBonuses,
         {Text::NoTouches,Text::TouchesUnavailable,Text::TouchStorageError,Text::TouchShareHint});
 }
+void drawTouchNotices(const Settings& s,const TouchNotices& notices,ImVec2 display) {
+    const auto entries=notices.entries();
+    if(entries.empty()) return;
+    constexpr std::array tierColors{IM_COL32(249,247,237,255),IM_COL32(129,214,255,255),IM_COL32(255,216,112,255)};
+    auto* draw=ImGui::GetForegroundDrawList();
+    auto* font=ImGui::GetFont();
+    const float center=std::floor(display.x*.5f);
+    const float edge=std::max(1.f,std::round(1.25f*S));
+    const auto caption=[&](const char* value,float top,float size,ImU32 ink,float alpha) {
+        auto width=font->CalcTextSizeA(size,FLT_MAX,0,value).x;
+        size*=std::min(1.f,(display.x-24*S)/std::max(1.f,width));
+        width=font->CalcTextSizeA(size,FLT_MAX,0,value).x;
+        const float left=std::floor(center-width*.5f);
+        const auto outline=color(IM_COL32(19,13,9,242),alpha);
+        for(const auto offset:std::array<ImVec2,8>{{{-edge,-edge},{0,-edge},{edge,-edge},{-edge,0},
+            {edge,0},{-edge,edge},{0,edge},{edge,edge}}})
+            draw->AddText(font,size,{left+offset.x,top+offset.y},outline,value);
+        draw->AddText(font,size,{left,top},color(ink,alpha),value);
+        return width;
+    };
+
+    float y=std::floor(display.y*.16f);
+    const float headingAlpha=notices.alpha(entries.back(),s.animations);
+    const float headingWidth=caption(T(s,Text::GoddessTouch),y,16*S,IM_COL32(255,232,181,255),headingAlpha);
+    const float gap=headingWidth*.5f+10*S;
+    for(const float side:{-1.f,1.f}) {
+        const float x=center+side*gap,mid=y+7.5f*S;
+        const auto ornament=color(IM_COL32(227,178,94,255),headingAlpha);
+        draw->AddQuadFilled({x,mid-3*S},{x+2.5f*S,mid},{x,mid+3*S},{x-2.5f*S,mid},ornament);
+    }
+    y+=22*S;
+    for(auto it=entries.rbegin();it!=entries.rend();++it) {
+        const auto property=static_cast<std::size_t>(it->roll.property);
+        const auto& bonus=TouchBonuses[property];
+        const auto label=static_cast<Text>(static_cast<std::size_t>(Text::TouchStrength)+property);
+        char result[160];
+        std::snprintf(result,sizeof result,"%s +%d%s",T(s,label),bonus.values[it->roll.tier],bonus.percent ? "%" : "");
+        caption(result,y,27*S,tierColors[it->roll.tier],notices.alpha(*it,s.animations));
+        y+=32*S;
+    }
+}
 void awakeningPage(const Settings& s,const UiState& u) {
     constexpr std::array labels{Text::TouchStrength,Text::TouchDexterity,Text::TouchIntelligence,Text::TouchStamina,
         Text::TouchCriticalChance,Text::TouchCriticalDamage,Text::TouchSpeed,Text::TouchAttackSpeed,Text::AwakeningDefense,
@@ -1043,6 +1219,12 @@ void overlayPage(Settings& s, UiState& u) {
     overlayOption(s,u,"xp-visible",Text::OverlayExperience,s.experience,Text::OverlayHint);
     overlayOption(s,u,"loot-visible",Text::OverlayLoot,s.loot,Text::FeedHint);
     overlayOption(s,u,"timer-visible",Text::OverlayTimer,s.timer,Text::OverlayHint);
+    overlayOption(s,u,"bosses-visible",Text::BossRespawns,s.bosses,Text::BossRespawnsHint);
+    u.changed|=toggle(s,"bosses-align",Text::BossFollowDamage,s.bossesFollowDamage,Text::BossFollowDamageHint);
+    u.changed|=toggle(s,"bosses-icons",Text::BossIcons,s.bossesIcons,Text::BossRespawnsHint);
+    u.changed|=toggle(s,"bosses-expired",Text::BossHideExpired,s.bossesHideExpired,Text::BossHideExpiredHint);
+    if(button("clear-bosses",T(s,Text::BossClear),{std::min(245*S,ImGui::GetContentRegionAvail().x),30*S}))u.clearRespawns=true;
+    if(!u.respawnResources)ImGui::TextWrapped("%s",T(s,Text::BossResourcesMissing));
     bool automatic=s.autoLeft;
     if(toggle(s,"auto-left",Text::AutoLeft,automatic,Text::AutoLeftHint)) {
         if(!automatic) manualLeft(s,u); else s.autoLeft=true;
@@ -1058,6 +1240,7 @@ void overlayPage(Settings& s, UiState& u) {
         auto reset=[](OverlaySettings& widget,const OverlaySettings& base){widget.x=base.x;widget.y=base.y;};
         reset(s.damage,defaults.damage); reset(s.experience,defaults.experience);
         reset(s.loot,defaults.loot); reset(s.timer,defaults.timer);
+        reset(s.bosses,defaults.bosses);s.bossesFollowDamage=true;
         s.autoLeft=defaults.autoLeft; u.changed=true; u.saveSettingsNow=true;
     }
     hint(T(s,Text::ResetPositionsNowHint));
@@ -1280,94 +1463,64 @@ void leashOverlay(const Settings& s,const UiState& u) {
     }
     ImGui::End();ImGui::PopStyleVar(4);
 }
+#include "settings_ui.inl"
 void settingsPage(Settings& s, UiState& u) {
-    section(T(s,Text::Interface));
-    ImGui::TextUnformatted(T(s,Text::LanguageLabel));
-    ImGui::SetNextItemWidth(std::min(220*S,ImGui::GetContentRegionAvail().x));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{10*S,8*S});
-    if(ImGui::BeginCombo("###language",T(s,s.language==Language::English ? Text::English : Text::Russian),ImGuiComboFlags_HeightSmall)) {
-        if(ImGui::Selectable("English",s.language==Language::English)) { s.language=Language::English; u.changed=true; }
-        if(ImGui::Selectable("Русский",s.language==Language::Russian)) { s.language=Language::Russian; u.changed=true; }
-        ImGui::EndCombo();
+    settingsHintRequest={};
+    ImGui::PushFont(nullptr,18*S);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,{8*S,5*S});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,{8*S,0});
+    if(u.settingsTab==1) settingsGame(s,u);
+    else if(u.settingsTab==2) settingsChat(s,u);
+    else if(u.settingsTab==3) settingsUpdates(s,u);
+    else {
+    settingsHeading(s,Text::SettingsWindow,true);
+    settingsField(s,Text::LanguageLabel);
+    if(settingsCombo(s,"###language",T(s,s.language==Language::English ? Text::English : Text::Russian),2)) {
+        if(ImGui::Selectable("English###english",s.language==Language::English)) {s.language=Language::English;u.changed=true;}
+        if(s.language==Language::English)ImGui::SetItemDefaultFocus();
+        if(ImGui::Selectable("Русский###russian",s.language==Language::Russian)) {s.language=Language::Russian;u.changed=true;}
+        if(s.language==Language::Russian)ImGui::SetItemDefaultFocus();
+        settingsComboEnd();
     }
-    ImGui::PopStyleVar();
-    ImGui::Spacing(); ImGui::Spacing();
-    ImGui::TextUnformatted(T(s,Text::Scale));
-    ImGui::SetNextItemWidth(-1);
-    u.changed |= ImGui::SliderFloat("###scale",&s.scale,.8f,1.4f,"%.2f");
-    ImGui::Spacing();
-    if(button("window-size",T(s,Text::ResetWindowSize),{std::min(260*S,ImGui::GetContentRegionAvail().x),30*S})) u.restoreMenuSize=true;
-    hint(T(s,Text::ResetWindowSizeHint));
-    ImGui::Spacing(); ImGui::Spacing();
-    u.changed |= toggle(s,"animate",Text::Animation,s.animations,Text::AnimationHint);
-    ImGui::Spacing();
-    u.changed |= toggle(s,"cursor",Text::Cursor,s.cursor,Text::CursorHint);
-    ImGui::Spacing();
-    if(toggle(s,"alternative-camera",Text::AlternativeCamera,s.alternativeCamera,Text::AlternativeCameraHint)) {
-        u.changed=true;u.saveSettingsNow=true;
-    }
-    if(s.alternativeCamera) {
-        ImGui::PushTextWrapPos(0);
-        const auto ink=u.cameraStatus==CameraStatus::Active ? ImGui::ColorConvertU32ToFloat4(Mint):ImVec4{.95f,.7f,.35f,1};
-        ImGui::TextColored(ink,"%s",T(s,
-            u.cameraStatus==CameraStatus::Active ? Text::AlternativeCameraActive:
-            u.cameraStatus==CameraStatus::Initializing ? Text::AlternativeCameraInitializing:
-            u.cameraStatus==CameraStatus::Unsupported ? Text::AlternativeCameraUnavailable:
-            u.cameraStatus==CameraStatus::Error ? Text::AlternativeCameraError:Text::AlternativeCameraWaiting));
-        ImGui::PopTextWrapPos();
-    }
-    ImGui::Spacing(); ImGui::Spacing();
-    u.changed |= toggle(s,"hide-loot-notifications",Text::HideLootNotifications,s.hideLootNotifications,Text::HideLootNotificationsHint);
-    ImGui::Spacing();
-    u.changed |= toggle(s,"chat-timestamps",Text::ChatTimestamps,s.chatTimestamps,Text::ChatTimestampsHint);
-    if(s.chatTimestamps && (u.chatTimestampStatus==ChatTimestampStatus::Unsupported || u.chatTimestampStatus==ChatTimestampStatus::Error)) {
-        ImGui::PushTextWrapPos(0);
-        ImGui::TextColored({.95f,.7f,.35f,1},"%s",T(s,Text::ChatTimestampsUnavailable));
-        ImGui::PopTextWrapPos();
-    }
-    ImGui::Spacing();
-    u.changed |= toggle(s,"online-gift-notifications",Text::OnlineGiftNotifications,s.onlineGiftNotifications,Text::OnlineGiftNotificationsHint);
-    ImGui::Spacing();
-    const char* markShops=T(s,Text::MarkViewedShops);
-    const auto& style=ImGui::GetStyle();
-    const float available=ImGui::GetContentRegionAvail().x;
-    const float resetSize=ImGui::GetFrameHeight();
-    const float resetGap=4*S;
-    const float toggleWidth=resetSize+style.ItemInnerSpacing.x+ImGui::CalcTextSize(markShops).x;
-    u.changed |= toggle(s,"mark-viewed-shops",Text::MarkViewedShops,s.markViewedShops,Text::MarkViewedShopsHint);
-    if(available>=toggleWidth+resetGap+resetSize) ImGui::SameLine(0,resetGap);
-    ImGui::BeginDisabled(!s.markViewedShops);
-    if(button("reset-viewed-shops","",{resetSize,resetSize})) u.resetViewedShops=true;
-    if(ImGui::IsItemVisible()) {
-        const auto p=ImGui::GetItemRectMin();
-        const ImVec2 center{p.x+resetSize*.5f,p.y+resetSize*.5f};
-        const auto ink=ImGui::GetColorU32(ImGuiCol_Text);
-        auto* draw=ImGui::GetWindowDrawList();
-        draw->PathArcTo(center,5.75f*S,.15f,2*IM_PI-.39f,18);
-        draw->PathStroke(ink,1.5f*S);
-        const ImVec2 tip{center.x+6.1f*S,center.y-1.8f*S};
-        draw->AddTriangleFilled(tip,{tip.x-4.6f*S,tip.y-.8f*S},{tip.x-.3f*S,tip.y-4.5f*S},ink);
-    }
-    hint(T(s,Text::ResetViewedShopsHint));
-    if(s.markViewedShops) {
-        const char* interval=T(s,Text::ShopResetInterval);
-        const float fieldWidth=std::min(120*S,available);
-        ImGui::TextUnformatted(interval);
-        if(available>=ImGui::CalcTextSize(interval).x+style.ItemSpacing.x+fieldWidth) ImGui::SameLine();
-        ImGui::SetNextItemWidth(fieldWidth);
-        if(ImGui::InputInt("###shop-reset-minutes",&s.viewedShopResetMinutes,1,5)) {
-            s.viewedShopResetMinutes=shopResetMinutes(s.viewedShopResetMinutes);
-            u.changed=true;
+    settingsFieldEnd();
+    settingsField(s,Text::Scale);
+    u.changed|=ImGui::SliderFloat("###scale",&s.scale,.8f,1.4f,"%.2f");
+    ImGui::Dummy({0,4*S});
+    const auto resetWidth=std::min(ImGui::CalcTextSize(T(s,Text::ResetWindowSize)).x+16*S,ImGui::GetContentRegionAvail().x);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX()+ImGui::GetContentRegionAvail().x-resetWidth-8*S);
+    if(button("window-size",T(s,Text::ResetWindowSize),{resetWidth,28*S}))u.restoreMenuSize=true;
+    settingsHint(T(s,Text::ResetWindowSizeHint));
+    settingsHeading(s,Text::SettingsAppearance);
+    u.changed|=settingsToggle(s,"animate",Text::Animation,s.animations,Text::AnimationHint);
+    u.changed|=settingsToggle(s,"cursor",Text::Cursor,s.cursor,Text::CursorHint);
+    settingsField(s,Text::GameSkin);
+    constexpr std::array skinChoices{GameSkin::Original,GameSkin::Gold,GameSkin::Homesickness,GameSkin::Mint};
+    constexpr std::array skinLabels{Text::GameSkinOriginal,Text::GameSkinGold,Text::GameSkinHomesickness,Text::GameSkinMint};
+    s.gameSkin=validGameSkin(static_cast<int>(s.gameSkin));
+    auto skinLabel=Text::GameSkinHomesickness;
+    for(unsigned i=0;i<skinChoices.size();++i)if(s.gameSkin==skinChoices[i])skinLabel=skinLabels[i];
+    if(settingsCombo(s,"###game-skin",T(s,skinLabel),4)) {
+        for(unsigned i=0;i<skinChoices.size();++i) {
+            ImGui::PushID(static_cast<int>(i));
+            const auto label=std::string(T(s,skinLabels[i]))+"###skin";
+            if(ImGui::Selectable(label.c_str(),s.gameSkin==skinChoices[i])) {
+                s.gameSkin=skinChoices[i];u.changed=true;u.saveSettingsNow=true;
+            }
+            if(s.gameSkin==skinChoices[i])ImGui::SetItemDefaultFocus();
+            ImGui::PopID();
         }
-        hint(T(s,Text::ShopResetIntervalHint));
+        settingsComboEnd();
     }
-    ImGui::EndDisabled();
-    ImGui::Spacing(); ImGui::Spacing();
-    section(T(s,Text::Updates));
-    u.changed |= toggle(s,"automatic-updates",Text::AutomaticUpdates,s.automaticUpdates,Text::AutomaticUpdatesHint);
-    ImGui::Spacing();
-    if(button("open-updates",T(s,Text::OpenUpdates),{std::min(260*S,ImGui::GetContentRegionAvail().x),30*S})) u.openUpdates=true;
-    hint(T(s,Text::UpdateCheckOnlyHint));
+    settingsHint(T(s,Text::GameSkinHint));
+    if(s.gameSkin!=GameSkin::Homesickness && !u.preview && (!u.gameSkinAvailable || !u.gameSkinMatched)) {
+        settingsStatus(s,u.gameSkinAvailable ? Text::GameSkinWaiting:Text::GameSkinUnavailable);
+        settingsHintExtend(T(s,Text::GameSkinHint));
+    }
+    settingsFieldEnd();
+    }
+    if(!u.openUpdates)settingsHelp();
+    ImGui::PopStyleVar(2);
+    ImGui::PopFont();
 }
 void updateDialog(const Settings& s,UiState& u) {
     const bool ready=u.update.state==UpdateState::Ready || u.update.state==UpdateState::RollbackReady;
@@ -1426,7 +1579,7 @@ void updateDialog(const Settings& s,UiState& u) {
         }
         ImGui::Separator();
         ImGui::PushStyleColor(ImGuiCol_Text,ImGui::ColorConvertU32ToFloat4(Muted));
-        ImGui::TextWrapped("%s",T(s,Text::UpdateFoundation));
+        ImGui::TextWrapped("%s",T(s,u.update.modLayout ? Text::ModUpdateHint : Text::UpdateFoundation));
         ImGui::PopStyleColor();
         const bool busy=u.update.state==UpdateState::Checking || u.update.state==UpdateState::Downloading || ready || u.update.state==UpdateState::Installing;
         const bool saveFailure=u.saveError || u.historyError || u.checkpointError;
@@ -1640,7 +1793,7 @@ void calculatorPage(const Settings& s,UiState& u) {
     ImGui::PopFont();hint(T(s,Text::CalculatorEquals));ImGui::PopStyleVar();
 }
 constexpr Text AppearanceLabels[]={Text::AppearanceCape,Text::AppearanceMask,Text::AppearanceWings,
-    Text::AppearanceHead,Text::AppearanceBody,Text::AppearanceHands,Text::AppearanceFeet};
+    Text::AppearanceHead,Text::AppearanceBody,Text::AppearanceHands,Text::AppearanceFeet,Text::AppearanceWeapon};
 bool appearanceAction(const Settings& s,const char* id,Text label,int kind,bool active=false) {
     const bool clicked=button(id,"",{27*S,27*S},active);const auto p=ImGui::GetItemRectMin();
     auto* d=ImGui::GetWindowDrawList();const auto ink=color(active ? Mint:Muted);const ImVec2 c{p.x+13.5f*S,p.y+13.5f*S};
@@ -1664,7 +1817,7 @@ void appearancePage(Settings& s,UiState& u) {
         u.changed|=ImGui::Checkbox((std::string(T(s,Text::AppearanceEnabled))+"###appearance-enable").c_str(),&options.enabled);
         hint(T(s,Text::AppearanceHint));
         ImGui::SameLine(std::max(105*S,dollWidth-27*S));
-        if(appearanceAction(s,"appearance-reset-all",Text::AppearanceResetAll,1)) {options.items={};u.changed=true;}
+        if(appearanceAction(s,"appearance-reset-all",Text::AppearanceResetAll,1)) {options.items={};options.weaponGlow={};u.changed=true;}
         if(options.enabled && (a.applied==AppearanceApply::Waiting || a.applied==AppearanceApply::Error || a.applied==AppearanceApply::Unsupported)) {
             ImGui::SameLine(110*S);ImGui::TextColored({.95f,.7f,.35f,1},"!");
             hint(T(s,a.applied==AppearanceApply::Error ? Text::AppearanceApplyError:a.applied==AppearanceApply::Unsupported ? Text::AppearanceUnsupported:Text::AppearanceWaiting));
@@ -1684,9 +1837,9 @@ void appearancePage(Settings& s,UiState& u) {
             a.previewStatus==AppearancePreviewStatus::Unsupported ? Text::AppearancePreviewUnavailable:
             a.previewStatus==AppearancePreviewStatus::Error ? Text::AppearancePreviewError:Text::AppearanceWaiting));
         // Fashion pieces keep the game's right-hand order; accessories sit on the left.
-        constexpr std::array<int,7> rows={0,1,3,0,1,2,3};
-        for(int slot=0;slot<7;++slot) {
-            const ImVec2 p{slot<3 ? origin.x:origin.x+dollWidth-tile,origin.y+rows[slot]*(tile+gap)};
+        constexpr std::array<int,8> rows={0,1,3,0,1,2,3,2};
+        for(int slot=0;slot<static_cast<int>(AppearanceParts.size());++slot) {
+            const ImVec2 p{slot<3 || slot==AppearanceWeaponSlot ? origin.x:origin.x+dollWidth-tile,origin.y+rows[slot]*(tile+gap)};
             ImGui::SetCursorScreenPos(p);ImGui::PushID(slot);
             const bool clicked=ImGui::InvisibleButton("###appearance-slot",{tile,tile});
             const bool hover=ImGui::IsItemHovered();
@@ -1703,7 +1856,9 @@ void appearancePage(Settings& s,UiState& u) {
             }
             if(hover) {ImGui::BeginTooltip();ImGui::TextUnformatted(T(s,AppearanceLabels[slot]));
                 ImGui::PushTextWrapPos(300*S);ImGui::TextUnformatted(item ? item->name.c_str():T(s,Text::AppearanceOriginal));
-                ImGui::TextDisabled("%s",T(s,Text::AppearanceSlotHint));ImGui::PopTextWrapPos();ImGui::EndTooltip();}
+                ImGui::TextDisabled("%s",T(s,Text::AppearanceSlotHint));
+                if(slot==AppearanceWeaponSlot)ImGui::TextUnformatted(T(s,Text::AppearanceWeaponHint));
+                ImGui::PopTextWrapPos();ImGui::EndTooltip();}
             ImGui::PopID();
         }
         ImGui::SetCursorScreenPos({origin.x,origin.y+4*(tile+gap)});ImGui::Dummy({dollWidth,1});
@@ -1716,6 +1871,27 @@ void appearancePage(Settings& s,UiState& u) {
         ImGui::SameLine();
         if(appearanceAction(s,"appearance-compatible",Text::AppearanceCompatible,2,a.compatibleOnly)) {a.compatibleOnly=!a.compatibleOnly;a.dirty=true;}
         ImGui::SameLine();if(appearanceAction(s,"appearance-reload",Text::AppearanceReload,1)) a.reload=true;
+        if(a.slot==AppearanceWeaponSlot) {
+            constexpr std::array glowNames={Text::AppearanceGlowNative,Text::AppearanceGlowFire,Text::AppearanceGlowWater,
+                Text::AppearanceGlowWind,Text::AppearanceGlowLightning,Text::AppearanceGlowEarth};
+            ImGui::TextUnformatted(T(s,Text::AppearanceGlow));hint(T(s,Text::AppearanceGlowHint));
+            ImGui::SetNextItemWidth(-1);
+            const auto element=std::clamp(options.weaponGlow.element,0,5);
+            if(ImGui::BeginCombo("###appearance-glow-element",T(s,glowNames[element]))) {
+                for(int i=0;i<static_cast<int>(glowNames.size());++i) {
+                    ImGui::PushID(i);
+                    if(ImGui::Selectable(T(s,glowNames[i]),element==i)){options.weaponGlow.element=i;u.changed=true;}
+                    if(element==i)ImGui::SetItemDefaultFocus();
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+            hint(T(s,Text::AppearanceGlowHint));
+            ImGui::BeginDisabled(!options.weaponGlow.active());
+            ImGui::TextUnformatted(T(s,Text::AppearanceGlowLevel));ImGui::SetNextItemWidth(-1);
+            u.changed|=ImGui::SliderInt("###appearance-glow-level",&options.weaponGlow.level,1,20,"+%d",ImGuiSliderFlags_AlwaysClamp);
+            hint(T(s,Text::AppearanceGlowHint));ImGui::EndDisabled();
+        }
         ImGui::SetNextItemWidth(-1);a.dirty|=ImGui::InputTextWithHint("###appearance-search",T(s,Text::AppearanceSearchShort),a.search.data(),a.search.size());
         if(!a.catalog || a.catalog->status==AppearanceStatus::Unavailable || a.catalog->status==AppearanceStatus::Error) {
             ImGui::TextDisabled("%s",T(s,Text::AppearanceNoData));hint(T(s,a.catalog && a.catalog->status==AppearanceStatus::Error ? Text::AppearanceError:Text::AppearanceUnavailable));return;
@@ -1809,6 +1985,22 @@ void tradeItemTooltip(const Settings& s,const TradeTooltip& tooltip) {
     for(const auto& chunk:chunks)draw->AddText(font,fontSize,{p.x+chunk.at.x,p.y+chunk.at.y},chunk.color,chunk.text.data(),chunk.text.data()+chunk.text.size());
     ImGui::Dummy({width,height});ImGui::EndChild();ImGui::EndTooltip();ImGui::PopStyleVar();ImGui::PopStyleColor(2);
 }
+bool tradeAction(const char* id,const char* label,ImVec2 size) {
+    const bool clicked=button(id,"",size);
+    const auto a=ImGui::GetItemRectMin(),b=ImGui::GetItemRectMax();
+    auto* font=ImGui::GetFont();auto* baked=ImGui::GetFontBaked();
+    float low=FLT_MAX,high=-FLT_MAX;
+    for(auto* at=label;*at;) {
+        unsigned cp=0;const int n=ImTextCharFromUtf8(&cp,at,nullptr);if(n<=0)break;at+=n;
+        if(const auto* glyph=baked->FindGlyph(static_cast<ImWchar>(cp));glyph && glyph->Visible){low=std::min(low,glyph->Y0);high=std::max(high,glyph->Y1);}
+    }
+    if(low==FLT_MAX){low=0;high=ImGui::GetFontSize();}
+    const auto extent=ImGui::CalcTextSize(label);
+    const ImVec4 clip{a.x,a.y,b.x,b.y};
+    ImGui::GetWindowDrawList()->AddText(font,ImGui::GetFontSize(),
+        {std::round((a.x+b.x-extent.x)*.5f),std::round((a.y+b.y-low-high)*.5f)},ImGui::GetColorU32(ImGuiCol_Text),label,nullptr,0,&clip);
+    return clicked;
+}
 void tradePage(const Settings& s,UiState& u) {
     auto& t=u.trade;auto& f=t.filter;bool resetFilters=false;
     ImGui::PushFont(nullptr,16*S);ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,{6*S,3*S});
@@ -1877,7 +2069,15 @@ void tradePage(const Settings& s,UiState& u) {
     const auto flags=ImGuiTableFlags_Sortable|ImGuiTableFlags_SortMulti|ImGuiTableFlags_Resizable|ImGuiTableFlags_Reorderable|
         ImGuiTableFlags_Hideable|ImGuiTableFlags_RowBg|ImGuiTableFlags_ScrollY|ImGuiTableFlags_BordersInnerH|
         (compact ? ImGuiTableFlags_ScrollX|ImGuiTableFlags_SizingFixedFit:ImGuiTableFlags_SizingStretchProp);
-    const float footer=27*S;
+    const float gap=ImGui::GetStyle().ItemSpacing.x;
+    const float whisperWidth=ImGui::CalcTextSize(T(s,Text::TradeWhisper)).x+20*S;
+    const float copyWidth=ImGui::CalcTextSize(T(s,Text::TradeCopy)).x+20*S;
+    const float actionsWidth=whisperWidth+gap+copyWidth;
+    const bool stackActions=ImGui::GetContentRegionAvail().x<actionsWidth;
+    char count[96]{};std::snprintf(count,sizeof count,T(s,Text::TradeCount),t.visible.size(),t.snapshot.offers.size());
+    const bool countInline=ImGui::GetContentRegionAvail().x>=actionsWidth+gap+ImGui::CalcTextSize(count).x;
+    const float actionHeight=36*S;
+    const float footer=(t.hasSelection ? actionHeight+(stackActions ? actionHeight+ImGui::GetStyle().ItemSpacing.y:0)+(!countInline ? ImGui::GetTextLineHeightWithSpacing():0):ImGui::GetTextLineHeight())+gap;
     if(t.visible.empty())ImGui::TextWrapped("%s",T(s,Text::TradeEmpty));
     if(ImGui::BeginTable("trade-results-v2",8,flags,{0,std::max(65*S,ImGui::GetContentRegionAvail().y-footer)})) {
         ImGui::TableSetupScrollFreeze(compact ? 0:2,1);
@@ -1890,7 +2090,7 @@ void tradePage(const Settings& s,UiState& u) {
         for(int i=0;i<8;++i)if(ImGui::TableSetColumnIndex(i)) {
             const auto* label=i==0 ? "":T(s,headers[i]);
             const auto width=ImGui::GetContentRegionAvail().x;
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX()+std::max(0.f,(width-ImGui::CalcTextSize(label).x-12*S)*.5f));
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX()+std::max(0.f,(width-ImGui::CalcTextSize(label).x)*.5f));
             ImGui::TableHeader(label);if(i==0){const auto r=ImGui::GetItemRectMin(),v=ImGui::GetItemRectMax();tradeStar(ImGui::GetWindowDrawList(),{(r.x+v.x)*.5f,(r.y+v.y)*.5f},6*S,color(Muted));hint(T(s,Text::TradeFavorite));}
         }
         if(auto* specs=ImGui::TableGetSortSpecs();specs && specs->SpecsDirty){t.sorting.clear();
@@ -1910,7 +2110,7 @@ void tradePage(const Settings& s,UiState& u) {
             auto p=ImGui::GetCursorScreenPos();p.x+=std::max(0.f,(ImGui::GetContentRegionAvail().x-width)*.5f);
             auto* d=ImGui::GetWindowDrawList();
             auto part=[&](const std::string& label,ImTextureID icon,bool perin){
-                if(icon)d->AddImage(icon,{p.x,p.y+2*S},{p.x+image,p.y+image+2*S});
+                if(icon)d->AddImage(icon,{p.x,p.y+2*S},{p.x+image,p.y+image+2*S},{0,0},{1,1},color(IM_COL32_WHITE));
                 else if(perin){const ImVec2 gem[]={{p.x+8*S,p.y+2*S},{p.x+14*S,p.y+7*S},{p.x+12*S,p.y+15*S},{p.x+3*S,p.y+14*S},{p.x+2*S,p.y+8*S}};
                     d->AddConvexPolyFilled(gem,5,color(IM_COL32(105,190,236,255)));d->AddPolyline(gem,5,color(IM_COL32(177,225,255,255)),ImDrawFlags_Closed,S);}
                 else for(int i=0;i<2;++i){const ImVec2 at{p.x+(6+i*3)*S,p.y+(11-i*4)*S};d->AddEllipseFilled(at,{5*S,3*S},color(IM_COL32(226,174,48,255)));d->AddEllipse(at,{5*S,3*S},color(IM_COL32(255,225,120,255)),0,12,S);}
@@ -1949,21 +2149,26 @@ void tradePage(const Settings& s,UiState& u) {
             if(ImGui::TableSetColumnIndex(2))price(o,false);
             if(ImGui::TableSetColumnIndex(3))centered(std::to_string(o.quantity));
             if(ImGui::TableSetColumnIndex(4))centered(std::to_string(o.level));
-            if(ImGui::TableSetColumnIndex(5)){centered(o.seller);hint(o.seller.c_str());}
+            if(ImGui::TableSetColumnIndex(5))centered(o.seller);
             if(ImGui::TableSetColumnIndex(6)){centered(o.shop);hint(o.shop.c_str());}
             if(ImGui::TableSetColumnIndex(7))price(o,true);
             ImGui::PopID();
         }
         ImGui::EndTable();
     }
-    if(t.hasSelection && ImGui::GetContentRegionAvail().x>=530*S){ImGui::BeginDisabled(pending || u.preview);
-        if(button("trade-whisper",T(s,Text::TradeWhisper),{0,22*S}))t.whisper=true;
-        ImGui::EndDisabled();ImGui::SameLine();if(button("trade-copy",T(s,Text::TradeCopy),{0,22*S}))copy(t.selected);
-        if(ImGui::GetCurrentWindow()->WorkRect.Max.x-ImGui::GetItemRectMax().x>130*S)ImGui::SameLine();
+    if(t.hasSelection){
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,0);
+        ImGui::BeginDisabled(pending || u.preview);
+        if(tradeAction("trade-whisper",T(s,Text::TradeWhisper),{whisperWidth,actionHeight}))t.whisper=true;
+        ImGui::EndDisabled();
+        if(!stackActions)ImGui::SameLine();
+        if(tradeAction("trade-copy",T(s,Text::TradeCopy),{copyWidth,actionHeight}))copy(t.selected);
+        ImGui::PopStyleVar();
+        if(countInline)ImGui::SameLine();
     }
     ImGui::TextDisabled(T(s,Text::TradeCount),t.visible.size(),t.snapshot.offers.size());
     if(ImGui::IsItemHovered()){ImGui::BeginTooltip();ImGui::TextWrapped("%s",T(s,Text::TradeSortHint));
-        ImGui::TextWrapped("%s",T(s,Text::TradeSessionHint));if(t.updatedAt>=0)ImGui::Text(T(s,Text::TradeAge),std::max(0.,ImGui::GetTime()-t.updatedAt));ImGui::EndTooltip();}
+        ImGui::TextWrapped("%s",T(s,Text::TradeSessionHint));if(t.updatedAt>=0)ImGui::Text(T(s,Text::TradeAge),std::max(0.,t.clock-t.updatedAt));ImGui::EndTooltip();}
     };drawPage();ImGui::PopStyleVar(3);ImGui::PopFont();
 }
 void icon(ImDrawList* d, ImVec2 p, int index, ImU32 ink) {
@@ -2031,18 +2236,18 @@ void style() {
     s.ScrollbarSize=6; s.GrabMinSize=12; s.GrabRounding=2;
     s.Colors[ImGuiCol_Text]={.90f,.95f,.93f,1};
     s.Colors[ImGuiCol_TextDisabled]={.40f,.52f,.47f,1};
-    s.Colors[ImGuiCol_WindowBg]={.115f,.145f,.132f,1};
+    s.Colors[ImGuiCol_WindowBg]={35.f/255,38.f/255,43.f/255,1};
     s.Colors[ImGuiCol_ChildBg]={0,0,0,0};
-    s.Colors[ImGuiCol_PopupBg]={.105f,.14f,.12f,.99f};
-    s.Colors[ImGuiCol_Border]={.23f,.28f,.25f,1};
-    s.Colors[ImGuiCol_FrameBg]={.16f,.20f,.18f,1};
+    s.Colors[ImGuiCol_PopupBg]={30.f/255,33.f/255,38.f/255,.99f};
+    s.Colors[ImGuiCol_Border]={58.f/255,64.f/255,71.f/255,1};
+    s.Colors[ImGuiCol_FrameBg]={46.f/255,51.f/255,57.f/255,1};
     s.Colors[ImGuiCol_FrameBgHovered]={.15f,.24f,.20f,1};
     s.Colors[ImGuiCol_FrameBgActive]={.18f,.30f,.24f,1};
     s.Colors[ImGuiCol_CheckboxSelectedBg]={.13f,.25f,.20f,1};
-    s.Colors[ImGuiCol_Button]={.19f,.24f,.21f,1};
+    s.Colors[ImGuiCol_Button]={52.f/255,57.f/255,64.f/255,1};
     s.Colors[ImGuiCol_ButtonHovered]={.18f,.31f,.25f,1};
     s.Colors[ImGuiCol_ButtonActive]={.24f,.40f,.32f,1};
-    s.Colors[ImGuiCol_Header]={.18f,.23f,.20f,1};
+    s.Colors[ImGuiCol_Header]={48.f/255,53.f/255,59.f/255,1};
     s.Colors[ImGuiCol_HeaderHovered]={.20f,.36f,.29f,1};
     s.Colors[ImGuiCol_HeaderActive]={.25f,.44f,.34f,1};
     s.Colors[ImGuiCol_CheckMark]={.65f,.93f,.82f,1};
@@ -2056,8 +2261,8 @@ void style() {
     s.Colors[ImGuiCol_ResizeGripHovered]={.65f,.93f,.82f,.35f};
     s.Colors[ImGuiCol_ResizeGripActive]={.65f,.93f,.82f,.65f};
     s.Colors[ImGuiCol_TextSelectedBg]={.40f,.75f,.60f,.25f};
-    s.Colors[ImGuiCol_TableHeaderBg]={.13f,.17f,.15f,1};
-    s.Colors[ImGuiCol_TableBorderLight]={.20f,.25f,.22f,1};
+    s.Colors[ImGuiCol_TableHeaderBg]={37.f/255,42.f/255,48.f/255,1};
+    s.Colors[ImGuiCol_TableBorderLight]={53.f/255,59.f/255,66.f/255,1};
     s.Colors[ImGuiCol_ModalWindowDimBg]={0,.02f,.01f,.55f};
 }
 void drawUi(Settings& s, UiState& u, float dt) {
@@ -2077,11 +2282,12 @@ void drawUi(Settings& s, UiState& u, float dt) {
     S=fit.scale;
     style(); ImGui::GetStyle().ScaleAllSizes(S);
     ImGui::PushFont(nullptr,18*S);
+    drawTouchNotices(s,u.touchNotices,display);
     u.interactive=u.placement.active() || ImGui::GetIO().KeyAlt;
     u.stackTolerance=12*S/display.x;
     u.farmDetailsFade=approach(u.farmDetailsFade,u.farmDetails ? 1.f : 0.f,dt,s.animations);
     const bool arranging=u.placement.active();
-    u.autoLayout=autoLeftLayout(display.x,display.y,S,{(29+161*u.damageExpand)*S,(29+(161+48*u.farmDetailsFade)*u.experienceExpand)*S,28*S},
+    u.autoLayout=autoLeftLayout(display.x,display.y,S,{(29+DamageBodyHeight*u.damageExpand)*S,(29+(ExperienceBodyHeight+48*u.farmDetailsFade)*u.experienceExpand)*S,28*S},
         {arranging || (s.damage.visible && s.damage.opacity>0),arranging || (s.experience.visible && s.experience.opacity>0),
          arranging || (s.timer.visible && s.timer.opacity>0 && (u.farm.phase()!=FarmPhase::Idle || u.farm.seconds()>0))},u.hud);
     if(s.autoLeft && !u.placement.active()) {
@@ -2090,11 +2296,13 @@ void drawUi(Settings& s, UiState& u, float dt) {
     if(s.autoLeft && !u.placement.active()) u.effectiveLeft={u.autoLayout.positions[0],u.autoLayout.positions[1]};
     for(auto& gain:u.gains) gain.age+=dt;
     overlay(s,u,s.damage,true,dt);
-    u.damageReduction=u.overlays[0].max.y>u.overlays[0].min.y ? std::max(0.f,190*S-(u.overlays[0].max.y-u.overlays[0].min.y))/display.y : 0;
+    u.damageReduction=u.overlays[0].max.y>u.overlays[0].min.y ? std::max(0.f,(29+DamageBodyHeight)*S-(u.overlays[0].max.y-u.overlays[0].min.y))/display.y : 0;
     overlay(s,u,s.experience,false,dt);
     lootOverlay(s,u,dt);
     timerOverlay(s,u);
+    bossOverlay(s,u,dt);
     leashOverlay(s,u);
+    overlayControls(s,u,s.bosses,4);
     overlayControls(s,u,s.damage,0);
     overlayControls(s,u,s.experience,1);
     overlayControls(s,u,s.experience,1,true);
@@ -2148,7 +2356,7 @@ void drawUi(Settings& s, UiState& u, float dt) {
         bool narrow=size.x/S<720;
         float nav=narrow ? 46*S : 132*S;
         auto* d=ImGui::GetWindowDrawList();
-        d->AddRectFilled(p,{p.x+nav,p.y+size.y},color(IM_COL32(25,33,29,255)),2*S,ImDrawFlags_RoundCornersLeft);
+        d->AddRectFilled(p,{p.x+nav,p.y+size.y},color(IM_COL32(28,31,35,255)),2*S,ImDrawFlags_RoundCornersLeft);
         d->AddLine({p.x+nav,p.y+16*S},{p.x+nav,p.y+size.y-16*S},color(Border,.55f));
         if(u.logo) {
             // The compact sidebar uses the emblem from the same horizontal artwork.
@@ -2264,10 +2472,15 @@ void drawUi(Settings& s, UiState& u, float dt) {
             jump=farmNavigation(s,std::max(1.f,contentWidth),contentWidth<250*S);
             header=ImGui::GetCursorPosY()/S+3;
         }
+        if(u.page==4) {
+            settingsNavigation(s,u,contentWidth);
+            header=ImGui::GetCursorPosY()/S;
+        }
         d->AddLine({p.x+left,p.y+header*S},{p.x+size.x-22*S,p.y+header*S},color(Border,.7f));
         ImGui::SetCursorPos({left,(header+10)*S});
         ImGui::PushID(u.page);
         ImGui::BeginChild("content",{contentWidth,std::max(1.f,size.y-(header+46)*S)},ImGuiChildFlags_None);
+        if(u.page==4 && u.settingsTabChanged) {ImGui::SetScrollY(0);u.settingsTabChanged=false;}
         switch(u.page) {
         case 0: farmPage(s,u,jump); break;
         case 3: overlayPage(s,u); break;

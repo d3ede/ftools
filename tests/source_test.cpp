@@ -72,10 +72,18 @@ void rawReads() {
     Fixture tooMany; tooMany.memory.put(0xd1d368, std::int32_t{257});
     assert(readRaw(tooMany.memory, TestLayout, raw) == Status::InvalidData);
 }
-void viewedShops() {
+void expandedRawReads() {
+    Fixture f;f.farm();auto layout=TestLayout;layout.expandedWindows=true;
+    f.memory.put(Fixture::Farm+0x10a0,std::array<std::uint32_t,10>{1,9,888,0,234,0,777,0,678,0});
+    RawSample raw;
+    assert(readRaw(f.memory,layout,raw)==Status::Ok && raw.farmKnown && raw.kills==9 && raw.damage==234 && raw.penya==678);
+    f.memory.unstableAt=Fixture::Farm+0x10a0;
+    assert(readRaw(f.memory,layout,raw)==Status::Unstable);
+}
+void viewedShops(bool expanded=false) {
     using namespace ftools;
     Fixture f;
-    auto layout=TestLayout;
+    auto layout=TestLayout;layout.expandedWindows=expanded;
     constexpr std::uint32_t vendor=0x210000,owner=0x110000,world=0x120000,board=0x220000;
     constexpr std::uint32_t boards=0x230000,active=0x240000,vtable=0xbb0000,actor=83,seller=84;
     layout.shops={boards,vtable,active,0x700001,0x700002,{0x700003,0x700004}};
@@ -86,7 +94,7 @@ void viewedShops() {
     f.memory.put(vendor,vtable);
     f.memory.put(vendor+0x30,0x24fu);
     f.memory.put(vendor+0x34,std::uint8_t{1});
-    f.memory.put(vendor+0x11a4,owner);
+    f.memory.put(vendor+(expanded ? 0x11c4:0x11a4),owner);
     f.memory.put(owner+4,0u);
     f.memory.put(owner+0x16c,world);
     f.memory.put(owner+0x170,5u);
@@ -206,6 +214,36 @@ void viewedShops() {
     f.memory.put(textFrame+4,0u);
     assert(!shopBoardForDraw(f.memory,layout.shops,{layout.shops.drawReturns[0],fontFrame}));
     assert(!shopBoardForDraw(f.memory,layout.shops,forwarded));
+    // Observed native offline trader: NPC marker, no character ID, valid actor.
+    f.memory.put(owner+0x320,UINT32_MAX);
+    f.memory.put(owner+0x31c,0u);
+    const ShopSign offline{ShopActorSellerTag|actor,world,ShopTitle{"Shop"}};
+    const auto offlineBrowse=readShopBrowse(f.memory,layout);
+    assert(offlineBrowse.window==vendor && offlineBrowse.actor==actor && offlineBrowse.sign==offline);
+    ShopVisits offlineVisits;
+    const ShopSign sameNumberOnline{actor,world,ShopTitle{"Shop"}};
+    offlineVisits.update(70000,1,false,{1234,world,1,actor+1,sameNumberOnline});
+    offlineVisits.update(70001,1,false,offlineBrowse);
+    assert(offlineVisits.contains(sameNumberOnline));
+    assert(offlineVisits.contains(readShopBoard(f.memory,board,&offlineVisits)));
+    offlineVisits.close(1234,world,offline.seller,actor);
+    assert(!offlineVisits.contains(offline) && offlineVisits.contains(sameNumberOnline));
+    offlineVisits.update(70002,1,false,offlineBrowse);
+    assert(offlineVisits.contains(offline));
+    f.memory.put(owner+0xc38,std::array<char,16>{"Changed"});
+    f.memory.put(owner+0xc48,std::array{7u,15u});
+    assert(!offlineVisits.contains(readShopBoard(f.memory,board,&offlineVisits)));
+    f.memory.put(owner+0x31c,1u);
+    assert(!readShopSign(f.memory,owner)); // Pending player identity is not an offline shop.
+    f.memory.put(owner+0x31c,0u);
+    f.memory.put(owner+0x2d4,0u);
+    assert(!readShopSign(f.memory,owner));
+    f.memory.put(owner+0x2d4,UINT32_MAX);
+    assert(!readShopSign(f.memory,owner));
+    f.memory.put(owner+0x2d4,actor);
+    f.memory.put(owner+0x320,0u);
+    assert(readShopSign(f.memory,owner));
+    f.memory.put(owner+0x31c,1u);assert(!readShopSign(f.memory,owner));
 }
 void movedGlobals() {
     Fixture f;f.farm();
@@ -222,11 +260,11 @@ void movedGlobals() {
     raw.level=67;raw.xp=10;raw.requiredXp=200;
     assert(tracker.observe(f.memory,layout,raw,sample)==Status::Ok && sample.experience==85);
 }
-void onlineGift() {
+void onlineGift(bool expanded=false) {
     using ftools::OnlineGift;
     using State=OnlineGift::State;
     Fixture f;
-    auto layout=TestLayout;
+    auto layout=TestLayout;layout.expandedWindows=expanded;
     assert(readOnlineGift(f.memory,layout).state==State::Unknown);
     layout.onlineGiftWorld=0xc50000;layout.onlineGiftWorldVtable=0xb51000;
     constexpr std::uint32_t world=0x350000,entries=0x360000,icon=0x370000;
@@ -236,17 +274,17 @@ void onlineGift() {
     f.memory.put(world+0x34,std::uint8_t{1});
     f.memory.put(world+0x78,std::array<std::int32_t,4>{0,0,1024,768});
     f.memory.put(world+0x88,std::array<std::int32_t,2>{5,7});
-    f.memory.put(world+0x109c,std::array<std::uint32_t,2>{entries,entries+16});
+    f.memory.put(world+(expanded ? 0x10bc:0x109c),std::array<std::uint32_t,2>{entries,entries+16});
     f.memory.put(entries,std::array<std::uint32_t,4>{0,0x3c8,icon,0x7fff0001});
     f.memory.put(icon+0x18,world);
     f.memory.put(icon+0x34,std::uint8_t{1});
     f.memory.put(icon+0x40,std::uint32_t{0x220010});
     f.memory.put(icon+0x78,std::array<std::int32_t,4>{43,135,75,167});
-    f.memory.put(world+0x10a8,std::array<std::uint32_t,4>{0,0,4310,1});
+    f.memory.put(world+(expanded ? 0x10c8:0x10a8),std::array<std::uint32_t,4>{0,0,4310,1});
     ftools::OnlineGiftNotice notice;
     const auto waiting=readOnlineGift(f.memory,layout);
     assert(waiting.state==State::Waiting && !notice.observe(waiting)); // A zero timer still awaits client confirmation.
-    f.memory.put(world+0x10a8,std::array<std::uint32_t,4>{1,0,4310,1});
+    f.memory.put(world+(expanded ? 0x10c8:0x10a8),std::array<std::uint32_t,4>{1,0,4310,1});
     const auto ready=readOnlineGift(f.memory,layout);
     assert(ready.state==State::Ready && ready.character==1234 && ready.item==4310 && ready.quantity==1);
     assert((ready.bounds==std::array<std::int32_t,4>{48,142,80,174}));
@@ -261,7 +299,7 @@ void onlineGift() {
     assert(!notice.observe(waiting) && notice.observe(ready));
     auto otherCharacter=ready;++otherCharacter.character;
     assert(notice.observe(otherCharacter));
-    f.memory.put(world+0x109c,std::array<std::uint32_t,2>{entries,entries+88});
+    f.memory.put(world+(expanded ? 0x10bc:0x109c),std::array<std::uint32_t,2>{entries,entries+88});
     assert(readOnlineGift(f.memory,layout).state==State::Unknown);
 }
 void progression() {
@@ -336,10 +374,26 @@ void nativeEvents() {
     assert(sample.damage == 0 && sample.incomingDamage == 0 && sample.lootItems == 0 && sample.penyaSpent==0 && (sample.known&MoneySpent));
 }
 void outgoingOutcomes() {
+    // Literal wire flags captured from the supported client. Partial block
+    // (0x1000) accompanies positive-damage critical hits; PARRY is 0x200.
+    {
+        EventTotals live;live.reset(77);
+        for(int i=0;i<100;++i)assert(live.attack({2,77,1000,0x50c1}));
+        assert(live.sample().hits==100 && live.sample().criticalHits==100 && live.sample().blockedHits==100 && live.sample().damage==100000);
+        assert(live.attack({2,77,200,0x5001}));
+        assert(live.attack({2,77,5000,0x40c1}));
+        assert(live.sample().hits==102 && live.sample().criticalHits==101 && live.sample().blockedHits==101);
+        assert(live.attack({2,77,0,0x1002})); // Partial-block effect does not override miss.
+        assert(live.sample().missedHits==1 && live.sample().blockedHits==101);
+        assert(live.attack({2,77,0,0x202})); // Full parry still wins over miss.
+        assert(live.sample().hits==103 && live.sample().blockedHits==102);
+        assert(live.attack({77,2,371,0x10c1}));
+        assert(live.sample().incomingHits==1 && live.sample().blocks==1 && live.sample().blockedHits==102);
+    }
     EventTotals totals; totals.reset(77);
     const auto& s=totals.sample();
     assert(totals.attack({2,77,100,AttackCritical}));
-    assert(totals.attack({2,77,20,AttackBlock|AttackMiss})); // block wins over miss
+    assert(totals.attack({2,77,20,AttackParry|AttackMiss})); // block wins over miss
     assert(totals.attack({2,77,0,AttackMiss}));
     assert(totals.attack({2,77,0,AttackBlock|AttackCritical})); // outcomes can overlap
     assert(totals.attack({2,77,10,0,true,false})); // unclassified finishing hit
@@ -455,6 +509,25 @@ void mobDamage() {
     assert(totals.attack(npc(1000,4)) && sample.mobDamage==4); // bounded cache eviction cannot resurrect stale damage
     totals.reset(77); assert(!sample.mobDamageKnown && !sample.mobId && !sample.mobDamage);
 }
+void lastHitDamage() {
+    EventTotals totals;totals.reset(77);const auto& sample=totals.sample();
+    assert(!sample.lastHitKnown);
+    assert(totals.attack({501,77,100,0}));
+    assert(totals.attack({501,77,200,AttackCritical}));
+    assert(totals.attack({501,77,25,AttackPartialBlock}));
+    assert(sample.lastHitKnown && sample.lastHitDamage==25 && sample.damage==325 && sample.peakHit==200);
+    assert(totals.attack({77,501,31,0}) && sample.lastHitDamage==25); // Incoming damage cannot replace it.
+    assert(totals.attack({501,99,999,0}) && sample.lastHitDamage==25);
+    assert(totals.attack({501,77,-1,0}) && sample.lastHitDamage==25);
+    assert(!totals.attack({501,77,10,AttackMiss}) && sample.lastHitDamage==25);
+    assert(totals.attack({502,77,0,AttackMiss}) && sample.lastHitKnown && sample.lastHitDamage==0);
+    assert(totals.attack({502,77,0,AttackParry}) && sample.lastHitKnown && sample.lastHitDamage==0);
+    assert(totals.attack({502,77,50,0,true,false}) && sample.lastHitDamage==50); // Native finishing event.
+    totals.clearPeak();assert(sample.lastHitKnown && sample.lastHitDamage==50);
+    totals.switchObjectId(88);assert(!sample.lastHitKnown && sample.lastHitDamage==0);
+    assert(totals.attack({503,88,7,0}) && sample.lastHitKnown && sample.lastHitDamage==7);
+    totals.reset(77);assert(!sample.lastHitKnown && sample.lastHitDamage==0);
+}
 void inventoryUpdates() {
     Fixture f;
     constexpr auto container=Fixture::Player+0x664,storage=0x500000u,slot=7u,record=storage+slot*0xc8;
@@ -502,7 +575,20 @@ void inventoryUpdates() {
     f.memory.put(record+0x70,std::uint16_t{0xffff}); assert(!readMainInventorySlot(f.memory,TestLayout,slot,after));
 }
 }
+void serverChannels() {
+    MemoryImage memory;ClientLayout layout=TestLayout;layout.channel={0x10000,0x10004,0x10008};
+    memory.put(0x10000,1u);memory.put(0x10004,0u);memory.put(0x10008,0);
+    auto c=readServerChannel(memory,layout);assert(c.known() && c.server==1 && c.instance==1 && c.number==1);
+    memory.put(0x10004,40u);memory.put(0x10008,1);c=readServerChannel(memory,layout);
+    assert(c.instance==41 && c.number==2); // native channel IDs need not equal displayed list positions
+    memory.put(0x10000,2u);assert(readServerChannel(memory,layout).server==2);
+    memory.put(0x10004,UINT32_MAX);assert(!readServerChannel(memory,layout).known());
+    memory.put(0x10004,1u);memory.put(0x10008,-1);assert(!readServerChannel(memory,layout).known());
+    memory.put(0x10008,1);memory.unstableAt=0x10004;memory.unstableReads=0;assert(!readServerChannel(memory,layout).known());
+    memory.unstableAt=0;layout.channel={};assert(!readServerChannel(memory,layout).known());
+}
 int main() {
-    rawReads(); movedGlobals(); onlineGift(); viewedShops(); progression(); nativeEvents(); outgoingOutcomes(); metadata(); experienceEvents(); hudLayout(); inventoryUpdates(); mobDamage();
+    serverChannels();expandedRawReads();onlineGift(true);viewedShops(true);
+    rawReads(); movedGlobals(); onlineGift(); viewedShops(); progression(); nativeEvents(); outgoingOutcomes(); metadata(); experienceEvents(); hudLayout(); inventoryUpdates(); mobDamage(); lastHitDamage();
     std::cout << "Source decoding, raw counters, XP transitions, incoming outcomes, receipts and bounds passed\n";
 }

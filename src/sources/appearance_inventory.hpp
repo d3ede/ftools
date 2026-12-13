@@ -29,6 +29,9 @@ struct AppearanceInventory {
         // Verified native part-to-look mapping: cape=4, mask=5, wings=10, fashion=0..3.
         constexpr std::array<unsigned,7> lookSlots={4,5,10,0,1,2,3};
         for(std::size_t slot=0;slot<options.items.size();++slot) if(options.items[slot]) {
+            // Weapon IDs and native look IDs remain real, even inside the
+            // builder. Weapon selection changes only a mesh loader argument.
+            if(slot==AppearanceWeaponSlot)continue;
             const auto part=AppearanceParts[slot];
             std::memcpy(records[part].data()+8,&options.items[slot],4);
             records[part][0x72]&=std::byte{0xfe};

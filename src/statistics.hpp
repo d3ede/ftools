@@ -4,8 +4,53 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <optional>
 
 namespace ftools {
+// A bounded recent XP/kill average, independent of pace and session storage.
+// XP packets carry no reward reason, so this remains an estimate.
+class MobLevelEstimate {
+public:
+    bool observe(double now,double experience,uint64_t kills,double remaining,bool countersKnown) {
+        if(!std::isfinite(now) || now<0 || now>=static_cast<double>(UINT64_MAX) ||
+           !std::isfinite(experience) || experience<0 || !std::isfinite(remaining) ||
+           (remaining<0 && remaining!=-1) || (initialized_ && now<time_)) return false;
+        if(!countersKnown) { *this={}; return true; }
+        if(!initialized_ || experience<experience_ || kills<kills_) {
+            *this={}; initialized_=true; time_=now; experience_=experience; kills_=kills;
+            remaining_=remaining; return true;
+        }
+        const long double xp=static_cast<long double>(experience)-experience_;
+        const long double killed=kills-kills_;
+        if(xp>0 || killed>0) {
+            const auto stamp=static_cast<uint64_t>(std::floor(now));
+            auto& bucket=buckets_[stamp%buckets_.size()];
+            if(!bucket.used || bucket.stamp!=stamp) bucket={true,stamp,now,0,0};
+            bucket.time=now; bucket.experience+=xp; bucket.kills+=killed;
+        }
+        time_=now; experience_=experience; kills_=kills; remaining_=remaining;
+        return true;
+    }
+    std::optional<uint64_t> remainingMobs() const {
+        if(!initialized_ || remaining_<0) return std::nullopt;
+        if(remaining_==0) return 0;
+        long double xp=0,kills=0;
+        for(const auto& bucket:buckets_) {
+            if(!bucket.used || time_-bucket.time>=300) continue;
+            xp+=bucket.experience; kills+=bucket.kills;
+        }
+        if(xp<=0 || kills<=0) return std::nullopt;
+        const long double count=std::ceil(static_cast<long double>(remaining_)/xp*kills);
+        if(!std::isfinite(count) || count<0 || count>static_cast<long double>(UINT64_MAX)) return std::nullopt;
+        return static_cast<uint64_t>(count);
+    }
+private:
+    struct Bucket { bool used=false; uint64_t stamp=0; double time=0; long double experience=0,kills=0; };
+    std::array<Bucket,301> buckets_{};
+    bool initialized_=false;
+    double time_=0,experience_=0,remaining_=-1;
+    uint64_t kills_=0;
+};
 // Source-independent cumulative totals. Unknown remaining XP is deliberately
 // distinct from zero; legacy adapters cannot invent an ETA or a miss rate.
 struct StatisticsSample {

@@ -1,5 +1,6 @@
 #include "appearance_model.hpp"
 #include "appearance_inventory.hpp"
+#include "appearance_weapon.hpp"
 #include "d3d_device_identity.hpp"
 #include <windows.h>
 #include <d3d9.h>
@@ -71,7 +72,7 @@ struct AppearanceModel::Impl {
     std::array<std::uint32_t,64> equipment{};
     std::array<std::byte,0x24> face{};
     bool built=false;
-    std::array<std::uint32_t,7> selection{};
+    std::array<std::uint32_t,AppearanceParts.size()> selection{};
     float angle=0;ULONGLONG nextFrame=0,nextPoll=0;
     void models() noexcept {
         auto wings=field<std::uint32_t>(actor.data(),0x12ac),cape=field<std::uint32_t>(actor.data(),0x12b4);
@@ -87,6 +88,7 @@ IDirect3DTexture9* AppearanceModel::render(const Memory& memory,const ClientLayo
     unsigned width,unsigned height,float rotation,AppearancePreviewStatus& status) {
     status=AppearancePreviewStatus::Unsupported;const auto& api=layout.appearancePreview;
     if(!device || !api.create || !api.motion || !api.render || !api.initialize || !api.models || !api.manager || !api.matrices || !api.camera || !layout.appearanceBuild) {clear();return nullptr;}
+    if(options.items[AppearanceWeaponSlot] && (!layout.appearanceWeapon.load || !layout.appearanceWeapon.name || !layout.appearanceWeapon.models)) {clear();return nullptr;}
     std::uint32_t nativeDevice=0,self=0,flags=0,type=0,id=0,world=0;
     if(!read(memory,api.device,nativeDevice) || nativeDevice<0x10000) {clear();return nullptr;}
     auto* gameDevice=reinterpret_cast<IDirect3DDevice9*>(nativeDevice);
@@ -121,7 +123,7 @@ IDirect3DTexture9* AppearanceModel::render(const Memory& memory,const ClientLayo
             equipment[part*2]=inventory.indices[part+1]==UINT32_MAX ? UINT32_MAX:field<std::uint32_t>(inventory.records[part].data(),8);
             equipment[part*2+1]=field<std::uint32_t>(inventory.records[part].data(),0x72)&1u;
         }
-        changed|=s.equipment!=equipment || s.previous.looks!=inventory.looks || s.face!=face;
+        changed|=s.equipment!=equipment || s.previous.looks!=inventory.looks || s.face!=face || s.selection[AppearanceWeaponSlot]!=options.items[AppearanceWeaponSlot];
         if(changed) {
             s.models();s.actor=copy;
             // Keep every writable preview object independent of the real actor.
@@ -153,7 +155,13 @@ IDirect3DTexture9* AppearanceModel::render(const Memory& memory,const ClientLayo
         using Motion=void (__thiscall*)(void*,void*,unsigned,unsigned,unsigned);
         reinterpret_cast<Motion>(api.motion)(reinterpret_cast<void*>(api.models),reinterpret_cast<void*>(s.model),5,modelId,0);
         using Build=void (__thiscall*)(void*,int,int,int,void*,bool);
+        WeaponAppearanceScope weapon(memory,layout,s.model,options.items[AppearanceWeaponSlot]);
+        if(!weapon.ready)return nullptr;
         reinterpret_cast<Build>(layout.appearanceBuild)(s.actor.data(),field<std::uint8_t>(s.actor.data(),0x69c),field<int>(s.actor.data(),0x6a8),field<int>(s.actor.data(),0x6b0),reinterpret_cast<void*>(s.model),false);
+        if(weapon.failed)return nullptr;
+        if(!prepareWeaponAppearanceGrip(memory,layout,s.model,options.items[AppearanceWeaponSlot]))return nullptr;
+        if(options.items[AppearanceWeaponSlot]==AppearanceCrossbowItem && inventory.indices[11]!=UINT32_MAX)
+            reinterpret_cast<Motion>(api.motion)(reinterpret_cast<void*>(api.models),reinterpret_cast<void*>(s.model),5,modelId,AppearanceCrossbowStand);
         auto* table=*reinterpret_cast<std::uint32_t**>(s.model);
         using Restore=void (__thiscall*)(void*,IDirect3DDevice9*);
         reinterpret_cast<Restore>(table[0x58/4])(reinterpret_cast<void*>(s.model),s.gameDevice);s.built=true;

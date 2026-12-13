@@ -1,4 +1,5 @@
 #include "sources/appearance_model.hpp"
+#include "sources/appearance_weapon.hpp"
 #include "d3d_device_identity.hpp"
 #include <windows.h>
 #include <d3d9.h>
@@ -40,16 +41,32 @@ struct DeviceProxy {
  }
 };
 std::array<std::uint32_t,32> methods{};
-struct Model {std::uint32_t table=addr(methods.data()),reserved=0,type=2;};
+std::array<std::byte,0x154> skeleton{};
+struct Model {std::uint32_t table=addr(methods.data()),reserved=0,type=2;std::array<std::byte,0xf4> padding{};std::uint32_t bone=addr(skeleton.data());};
+static_assert(offsetof(Model,bone)==0x100);
+unsigned grips=0;
+void __thiscall parent(void*,int part,int index){assert(part==10&&index==2);++grips;}
 unsigned created=0,destroyed=0,built=0,frames=0,draws=0;std::uint32_t lastHat=0;bool initialized=false;
+unsigned lastAnimation=UINT_MAX;
+std::string lastWeapon;
+#ifdef _MSC_VER
+__declspec(noinline)
+#else
+__attribute__((noinline))
+#endif
+int __thiscall loadWeapon(void*,const char* file,int part){assert(part==10);lastWeapon=file;return 1;}
+using LoadWeapon=int (__thiscall*)(void*,const char*,int);
+LoadWeapon volatile weaponMesh=&loadWeapon;
+void __thiscall weaponName(void*,char* file,unsigned kind,unsigned id){assert(kind==4 && (id==2 || id==AppearanceCrossbowItem));std::strcpy(file,"Model/preview-weapon.o3d");}
 std::byte* realPlayer=nullptr;std::array<std::byte,128> globals{};
 void __thiscall destroy(void* p,unsigned flag){assert(flag==1);++destroyed;delete static_cast<Model*>(p);}
 void* __thiscall create(void*,IDirect3DDevice9*,unsigned type,unsigned id,bool own){assert(type==5&&(id==11||id==12)&&own);++created;return new Model;}
-void __thiscall motion(void*,void* model,unsigned type,unsigned id,unsigned animation){assert(model&&type==5&&(id==11||id==12)&&animation==0);}
+void __thiscall motion(void*,void* model,unsigned type,unsigned id,unsigned animation){assert(model&&type==5&&(id==11||id==12)&&(animation==0 || animation==AppearanceCrossbowStand));lastAnimation=animation;}
 void __thiscall build(void* actor,int,int,int,void* model,bool force){
  assert(actor!=realPlayer && get<std::uint32_t>(actor,0x178)==addr(model) && !force);
  assert(get<std::uint32_t>(actor,0x1378)==0 && get<std::uint32_t>(actor,0xa20)==0);
  ++built;lastHat=get<std::uint32_t>(actor,0xa30+26*12);
+ if(get<std::uint32_t>(actor,0xa30+10*12)!=UINT32_MAX)weaponMesh(model,"Model/real-weapon.o3d",10);
  // Preview-only attached models must be released along with the preview.
  put(static_cast<std::byte*>(actor),0x12ac,addr(new Model));++created;
  put(static_cast<std::byte*>(actor),0x12b4,addr(new Model));++created;
@@ -73,6 +90,7 @@ int main(){
  IDirect3DDevice9* device=nullptr;assert(SUCCEEDED(d3d->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,window,D3DCREATE_SOFTWARE_VERTEXPROCESSING,&pp,&device)));
  methods[0]=addr(&destroy);methods[0x54/4]=addr(&frame);methods[0x58/4]=addr(&restore);
  LocalMemory memory;ClientLayout layout;std::array<std::byte,0x1400> player{};realPlayer=player.data();std::uint32_t self=addr(player.data()),nativeDevice=addr(device);
+ put(skeleton.data(),0x44,unsigned{3});put(skeleton.data(),0x150,unsigned{2});layout.appearancePose.parent=addr(&parent);
  layout.player=addr(&self);put(player.data(),0x170,std::uint32_t{5});put(player.data(),0x320,std::uint32_t{11});put(player.data(),0x16c,std::uint32_t{1});
  std::array<std::uint32_t,33> indices;indices.fill(UINT32_MAX);indices[27]=0;
  std::array<std::byte,200> record{};put(record.data(),8,std::uint32_t{1});
@@ -105,6 +123,31 @@ int main(){
  options.items[3]=2;put(property.data(),0x88,int{1});assert(!preview.render(memory,layout,device,options,220,210,0,status)&&status==AppearancePreviewStatus::Error);
  put(property.data(),0x88,int{0});options.items[3]=0;
  preview.clear();assert(created==destroyed&&player==original&&globals==originalGlobals);
+ // The independent preview uses the same mesh-only substitution. Its cached
+ // equipment remains real, and the world model/inventory never participates.
+ indices[11]=0;put(property.data(),0xa8,std::uint32_t{10});
+ std::array<std::byte,0xb4> modelManager{};std::array<std::byte,0x44> modelEntry{};
+ std::memcpy(modelEntry.data()+8,"PreviewWeapon",14);std::array<std::uint32_t,3> modelTable={0,0,addr(modelEntry.data())};
+ put(modelManager.data(),0xa0,addr(modelTable.data()));put(modelManager.data(),0xb0,std::uint32_t{3});
+ layout.appearanceWeapon={addr(&loadWeapon),addr(&weaponName),addr(modelManager.data())};
+ options.items[AppearanceWeaponSlot]=2;
+ assert(preview.render(memory,layout,device,options,220,210,0,status)&&status==AppearancePreviewStatus::Ready&&lastWeapon=="Model/preview-weapon.o3d");
+ assert(player==original && get<std::uint32_t>(record.data(),8)==1);
+ // The crossbow preview owns its pose and never changes the real model.
+ auto crossbowProperty=property;put(crossbowProperty.data(),0,std::uint32_t{AppearanceCrossbowItem});
+ std::vector<std::uint32_t> crossbowItems(AppearanceCrossbowItem+1);crossbowItems[AppearanceCrossbowItem]=addr(crossbowProperty.data());
+ std::uint32_t crossbowItemsPointer=addr(crossbowItems.data()),crossbowCount=crossbowItems.size();
+ layout.items=addr(&crossbowItemsPointer);layout.itemCount=addr(&crossbowCount);
+ std::vector<std::uint32_t> crossbowModels(AppearanceCrossbowItem+1);crossbowModels[AppearanceCrossbowItem]=addr(modelEntry.data());
+ put(modelManager.data(),0xa0,addr(crossbowModels.data()));put(modelManager.data(),0xb0,crossbowCount);
+ options.items[AppearanceWeaponSlot]=AppearanceCrossbowItem;
+ assert(preview.render(memory,layout,device,options,220,210,0,status) && lastAnimation==AppearanceCrossbowStand);
+ assert(grips==1);
+ assert(player==original && get<std::uint32_t>(record.data(),8)==1);
+ layout.items=addr(&tablePointer);layout.itemCount=addr(&count);
+ options.items[AppearanceWeaponSlot]=0;
+ assert(preview.render(memory,layout,device,options,220,210,0,status)&&lastWeapon=="Model/real-weapon.o3d");
+ preview.clear();indices[11]=UINT32_MAX;put(property.data(),0xa8,std::uint32_t{26});
  // The game may hold a proxy while Present exposes the real device. Native
  // model calls use the proxy; the UI texture must still belong to the real one.
  DeviceProxy wrapped(device);assert(sharedD3dBackBuffer(device,wrapped.get()));

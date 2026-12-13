@@ -10,10 +10,22 @@ lose weight linearly over 300 seconds, with matching weighted time exposure for
 rates. Combat counts use unweighted integer totals within that same window.
 Hit percentage is hits/(hits+misses); critical percentage is critical/landed hits;
 outgoing block percentage is blocked hits/(hits+misses). Blocks are included in
-landed hits and may overlap criticals. Idle lowers the pace but does not invent
+landed hits and may overlap criticals. The native decoder includes both full
+parry (`0x200`) and partial block (`0x1000`). Partial block is independent of
+critical flags and remains counted with positive damage. Only full parry
+overrides the native miss branch; a partial-block effect on a miss does not
+invent a landed hit. Idle lowers the pace but does not invent
 worsening accuracy. Ratios become unavailable when
 the last combat samples expire. A new farming segment after 300 idle seconds
 starts a fresh recent window.
+
+The damage HUD separates the latest individual outgoing attack from cumulative
+damage to the most recently attacked confirmed mob and session total damage.
+The source retains the last attack's exact damage, including zero-damage misses
+and finishing events; it never derives this value from a poll delta or peak.
+Incoming/unrelated events and clearing the poll peak leave it unchanged. Actor,
+world and source resets invalidate it. Sources without individual events show
+an unavailable value rather than treating a batch of attacks as one hit.
 
 The native source supplies confirmed criticals, outgoing blocks and unclassified
 finishing hits separately. Missing final-hit flags do not erase prior data or
@@ -32,6 +44,17 @@ with a 30-second time constant. ETA uses current remaining XP, requires at least
 30 seconds and three observed positive XP samples, and rounds up to 30 seconds.
 Counter resets and source capability changes establish a new baseline. The
 caller controls whether its injected clock includes deliberate pauses.
+
+`MobLevelEstimate` uses a separate bounded five-minute window of positive XP
+and confirmed kill deltas. Remaining mobs is `ceil(remaining XP * kills / XP)`;
+no estimate is shown until both deltas and a known level target exist. It uses
+the active session clock, so deliberate pauses freeze the estimate. Expired
+samples, missing counter capabilities, counter/source resets and a new session
+require fresh observations. Level changes use the new remaining XP target.
+The estimate is not saved or inferred from offline gains on restore. Native XP
+packets do not identify their reward reason, so other XP rewards and changes to
+mobs or bonuses can affect the average. The HUD shows an approximation marker
+and the localized label directly below the confirmed kill count.
 
 Incoming combat displayed beside outgoing statistics uses the manual session's
 totals, not the recent combat window. Dodge and block rates divide confirmed

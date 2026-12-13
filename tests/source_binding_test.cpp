@@ -18,7 +18,7 @@ struct Context { unsigned calls=0, value=0; void* archive=nullptr; };
 #endif
 unsigned screenCalls=0,floatingCalls=0,chatCalls=0;
 unsigned routes=5; // Native routing bits: floating text (1), center notice (4).
-bool captureReceipt=false;
+bool captureReceipt=false,expandedNotifications=false;
 std::array<std::byte,0x80> receivedItem{};
 std::uintptr_t notificationCaller=0;
 volatile unsigned walletEmissions=0;
@@ -36,12 +36,7 @@ NOINLINE void __stdcall floating(const char* text,unsigned color,unsigned extra)
     assert(std::strcmp(text,"loot")==0 && color==123 && extra==456);
     ++floatingCalls;
 }
-NOINLINE void __thiscall notification(void*,const char* text,unsigned object,unsigned color,unsigned type,unsigned extra) {
-#ifdef _MSC_VER
-    notificationCaller=reinterpret_cast<std::uintptr_t>(_ReturnAddress());
-#else
-    notificationCaller=reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
-#endif
+void notificationBody(const char* text,unsigned object,unsigned color,unsigned type,unsigned extra) {
     assert(object==0 && type==0x600 && extra==456);
     ++chatCalls;
     using Sink=void (__stdcall*)(const char*,unsigned,unsigned,unsigned);
@@ -52,15 +47,39 @@ NOINLINE void __thiscall notification(void*,const char* text,unsigned object,uns
     if(routes&4) sink(text,color,1,extra);
     assert(GetLastError()==4321);
 }
+NOINLINE void __thiscall notification(void*,const char* text,unsigned object,unsigned color,unsigned type,unsigned extra) {
+#ifdef _MSC_VER
+    notificationCaller=reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+#else
+    notificationCaller=reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
+#endif
+    notificationBody(text,object,color,type,extra);
+}
+NOINLINE void __thiscall notificationExpanded(void*,const char* text,unsigned object,unsigned color,unsigned type,unsigned extra,unsigned context) {
+#ifdef _MSC_VER
+    notificationCaller=reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+#else
+    notificationCaller=reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
+#endif
+    assert(context==789);
+    notificationBody(text,object,color,type,extra);
+}
+
 NOINLINE void emit() {
     using Message=void (__thiscall*)(void*,const char*,unsigned,unsigned,unsigned,unsigned);
-    Message volatile message=&notification;message(nullptr,"loot",0,123,0x600,456);
+    if(expandedNotifications) {
+        using Expanded=void (__thiscall*)(void*,const char*,unsigned,unsigned,unsigned,unsigned,unsigned);
+        Expanded volatile message=&notificationExpanded;message(nullptr,"loot",0,123,0x600,456,789);
+    } else {Message volatile message=&notification;message(nullptr,"loot",0,123,0x600,456);}
     assert(GetLastError()==4321);
 }
 NOINLINE void emitMoney() {
     walletEmissions=walletEmissions+1;
     using Message=void (__thiscall*)(void*,const char*,unsigned,unsigned,unsigned,unsigned);
-    Message volatile message=&notification;message(nullptr,"loot",0,123,0x600,456);
+    if(expandedNotifications) {
+        using Expanded=void (__thiscall*)(void*,const char*,unsigned,unsigned,unsigned,unsigned,unsigned);
+        Expanded volatile message=&notificationExpanded;message(nullptr,"loot",0,123,0x600,456,789);
+    } else {Message volatile message=&notification;message(nullptr,"loot",0,123,0x600,456);}
     assert(GetLastError()==4321);
 }
 void record(void* pointer,unsigned value,void* archive,unsigned role) {
@@ -109,7 +128,8 @@ NOINLINE void __thiscall closeShop(void* p,unsigned actor,void* archive) {
 }
 int main(int argc, char** argv) {
     using namespace ftools::source;
-    assert(argc==2);
+    assert(argc==2 || (argc==3 && std::strcmp(argv[2],"--expanded")==0));
+    expandedNotifications=argc==3;
     const auto directory=std::filesystem::path(argv[1])/
         (std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()));
     assert(std::filesystem::create_directories(directory));
@@ -127,7 +147,8 @@ int main(int argc, char** argv) {
         reinterpret_cast<std::uintptr_t>(&experience),reinterpret_cast<std::uintptr_t>(&itemUpdate)};
     SetLastError(4321);emit();layout.receiptNotificationReturn=notificationCaller;
     emitMoney();layout.moneyNotificationReturn=notificationCaller;
-    layout.notification=reinterpret_cast<std::uintptr_t>(&notification);
+    layout.notification=expandedNotifications ? reinterpret_cast<std::uintptr_t>(&notificationExpanded):reinterpret_cast<std::uintptr_t>(&notification);
+    layout.expandedWindows=expandedNotifications;
     layout.centerText=reinterpret_cast<std::uintptr_t>(&center);
     layout.floatingText=reinterpret_cast<std::uintptr_t>(&floating);
     layout.randomOptionUpdate=reinterpret_cast<std::uintptr_t>(&randomOption);
@@ -207,12 +228,32 @@ int main(int argc, char** argv) {
     const auto attackSpeed=static_cast<std::size_t>(TouchProperty::AttackSpeed);
     ftools::TouchStatistics touches;
     bool storageError=false;
-    const auto readTouches=[&] { return readEventTouches(touches,storageError) && !storageError; };
+    using namespace std::chrono_literals;
+    const auto flushOptions=[] {
+        const auto error=GetLastError();
+        assert(flushOptionStatistics(3s));
+        SetLastError(error);
+    };
+    const auto readTouches=[&] {
+        if(!readEventTouches(touches,storageError)) flushOptions();
+        return readEventTouches(touches,storageError) && !storageError;
+    };
     assert(readTouches() && !touches.total);
     constexpr std::uint64_t pve2=((79<<10)|2)<<8;
     rollTouch(pve2);rollTouch(pve2);
     assert(readTouches() && touches.total==2 && touches.itemCount==1);
     assert(touches.items[0].id==costumeId && touches.items[0].count==2 && touches.rolls[pve][1]==2);
+    ftools::TouchNotices notices;
+    drainEventTouchNotices(notices);
+    assert(notices.character()==7 && notices.entries().size()==2);
+    for(const auto& notice:notices.entries()) assert(notice.roll.property==TouchProperty::MonsterDamage && notice.roll.tier==1);
+    drainEventTouchNotices(notices);
+    assert(notices.entries().size()==2);
+    const auto expiration=notices.entries().back().atMs+ftools::TouchNotices::LifetimeMs;
+    notices.advance(expiration-100);
+    assert(notices.alpha(notices.entries().back(),true)<1 && notices.alpha(notices.entries().back(),false)==1);
+    notices.advance(expiration);
+    assert(notices.entries().empty());
     rollTouch(pve2,20);
     rollTouch(0); // removal
     rollTouch(pve2|(pve2<<18)); // multiple options
@@ -221,6 +262,9 @@ int main(int argc, char** argv) {
     rollTouch(((79<<10)|4)<<8); // unavailable tier
     rollTouch(((24<<10)|60)<<8);
     assert(readTouches() && touches.total==3 && touches.rolls[attackSpeed][1]==1);
+    drainEventTouchNotices(notices);
+    assert(notices.entries().size()==1 && notices.entries().front().roll.property==TouchProperty::AttackSpeed);
+    notices={};
     const unsigned armorPart=10;
     std::memcpy(property.data()+0xa8,&armorPart,4);
     rollTouch(pve2);
@@ -231,23 +275,46 @@ int main(int argc, char** argv) {
     const auto lock=CreateFileW(lockPath.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
     assert(lock!=INVALID_HANDLE_VALUE);
     rollTouch(pve2); // count the first event even before a poll for the new character
+    assert(readEventTouches(touches,storageError) && touches.total==1);
+    flushOptions();
     assert(readEventTouches(touches,storageError) && storageError && touches.total==1);
+    for(unsigned i=0;i<64;++i) rollTouch(pve2);
+    assert(readEventTouches(touches,storageError) && storageError && touches.total==65);
+    assert(!std::filesystem::exists(directory/L"touches-8.tsv"));
+    drainEventTouchNotices(notices);
+    assert(notices.character()==8 && notices.entries().size()==3);
+    rollTouch(((1<<10)|20)<<8);
     put(0x320,7);
+    notices.keepCharacter(7);
+    drainEventTouchNotices(notices);
+    assert(notices.entries().empty());
     assert(readTouches() && touches.total==3 && touches.rolls[pve][1]==2);
     assert(CloseHandle(lock));
-    assert(readTouches() && touches.total==3); // retry the pending roll after switching back
-    ftools::TouchStore disk;
+    const auto retryDeadline=GetTickCount64()+3000;
+    // The worker retries without a render poll or a new event for character 8.
+    while(!std::filesystem::exists(directory/L"touches-8.tsv") && GetTickCount64()<retryDeadline) Sleep(10);
+    assert(std::filesystem::exists(directory/L"touches-8.tsv"));
+    flushOptions();
+    assert(readTouches() && touches.total==3);
+    ftools::OptionStorage disk;
     disk.setDirectory(directory);
-    assert(disk.read(8,touches) && touches.total==1 && touches.rolls[pve][1]==1);
-    assert(disk.read(7,touches) && touches.total==3 && touches.items[0].count==3);
+    disk.read(8,touches);
+    disk.read(7,touches);
+    assert(disk.flush(3s));
+    assert(disk.read(8,touches)==ftools::OptionRead::Ready && touches.total==66 && touches.rolls[pve][1]==65);
+    assert(disk.read(7,touches)==ftools::OptionRead::Ready && touches.total==3 && touches.items[0].count==3);
     disk.record(7,costumeId,{TouchProperty::MonsterDamage,1}); // independent writer, same character
+    assert(disk.flush(3s));
 
     using ftools::AwakeningProperty;
     const auto strength=static_cast<std::size_t>(AwakeningProperty::Strength);
     const auto defense=static_cast<std::size_t>(AwakeningProperty::Defense);
     const auto awakeningSpeed=static_cast<std::size_t>(AwakeningProperty::AttackSpeed);
     ftools::AwakeningStatistics awakenings;
-    const auto readAwakenings=[&] { return readEventAwakenings(awakenings,storageError) && !storageError; };
+    const auto readAwakenings=[&] {
+        if(!readEventAwakenings(awakenings,storageError)) flushOptions();
+        return readEventAwakenings(awakenings,storageError) && !storageError;
+    };
     assert(readAwakenings() && !awakenings.total);
     constexpr std::uint64_t str10=((1<<10)|10)<<8, def5=((26<<10)|5)<<8, speed19=((24<<10)|380)<<8;
     constexpr auto triple=str10|(str10<<18)|(def5<<36);
@@ -267,6 +334,8 @@ int main(int argc, char** argv) {
     assert(readAwakenings() && awakenings.total==4 && awakenings.bonusTotal==9);
     assert(awakenings.itemCount==1 && awakenings.items[0].id==costumeId && awakenings.items[0].count==4);
     assert(awakenings.rolls[strength][3]==5 && awakenings.rolls[defense][0]==3 && awakenings.rolls[awakeningSpeed][9]==1);
+    drainEventTouchNotices(notices);
+    assert(notices.entries().empty());
     assert(readTouches() && touches.total==3); // awakenings do not modify the cached Touch totals
     put(0x320,8);
     assert(readAwakenings() && !awakenings.total);
@@ -274,6 +343,7 @@ int main(int argc, char** argv) {
     const auto awakeningLock=CreateFileW(awakeningLockPath.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
     assert(awakeningLock!=INVALID_HANDLE_VALUE);
     rollTouch(triple);
+    flushOptions();
     assert(readEventAwakenings(awakenings,storageError) && storageError && awakenings.total==1 && awakenings.bonusTotal==3);
     assert(CloseHandle(awakeningLock));
     put(0x320,7);
@@ -320,21 +390,35 @@ int main(int argc, char** argv) {
     hitPacket[1]=0;hitMethod(&context,20,archive.data());
     hitPacket[2]=AttackMiss;hitMethod(&context,20,archive.data());
     assert(drainLeashContacts(contacts,contactCount) && contactCount==2 && !contacts[0].damaging && !contacts[1].damaging);
-    hitPacket[1]=25;hitPacket[2]=AttackBlock|AttackMiss;hitMethod(&context,20,archive.data());
+    hitPacket[1]=25;hitPacket[2]=AttackParry|AttackMiss;hitMethod(&context,20,archive.data());
     assert(drainLeashContacts(contacts,contactCount) && contactCount==1);
     hitPacket[2]=0x400|AttackMiss;hitMethod(&context,20,archive.data());
     assert(drainLeashContacts(contacts,contactCount) && contactCount==1);hitPacket[2]=0;
+    hitPacket[1]=250;hitPacket[2]=0x50c1;hitMethod(&context,20,archive.data());
+    assert(drainLeashContacts(contacts,contactCount) && contactCount==1 && contacts[0].damaging);
+    hitPacket[1]=0;hitPacket[2]=0x1002;hitMethod(&context,20,archive.data());
+    assert(drainLeashContacts(contacts,contactCount) && contactCount==1 && !contacts[0].damaging);
+    hitPacket[1]=25;hitPacket[2]=0;
     for(unsigned i=0;i<257;++i) hitMethod(&context,20,archive.data());
     assert(!drainLeashContacts(contacts,contactCount) && contactCount==256);
     assert(drainEventTap(19,7,totals)==Status::Ok);
-    assert((totals.sample().known&OutgoingOutcomes) && totals.sample().blockedHits==1 && totals.sample().unknownOutcomeHits==0);
+    assert((totals.sample().known&OutgoingOutcomes) && totals.sample().blockedHits==2 && totals.sample().criticalHits>=1 && totals.sample().unknownOutcomeHits==0);
+    assert(totals.sample().lastHitKnown && totals.sample().lastHitDamage==25); // Latest event, not the 250 peak or queued sum.
+    std::array<unsigned,6> bossWorld{1,1,1,0,0,4};
+    mobPut(0x16c,static_cast<unsigned>(reinterpret_cast<std::uintptr_t>(bossWorld.data())));mobPut(0x174,23u);
     Method volatile deathMethod=&death;archive[3]=archive[2]+sizeof(unsigned);deathMethod(&context,20,archive.data());
     assert(drainLeashContacts(contacts,contactCount) && contactCount==1 && contacts[0].dead);
     assert(drainEventTap(19,7,totals)==Status::Ok && totals.sample().unknownOutcomeHits==1);
+    assert(totals.sample().monsterDeathCount==1);
+    const auto& bossDeath=totals.sample().monsterDeaths[0];
+    assert(bossDeath.actor==20 && bossDeath.monster==23 && bossDeath.world==1 && bossDeath.x==44 && bossDeath.z==55 && bossDeath.atMs);
+    totals.clearMonsterDeaths();assert(totals.sample().monsterDeathCount==0);
+    mobPut(0x16c,123u);
     assert(!(totals.sample().known&Criticals) && (totals.sample().known&OutgoingOutcomes));
     hitMethod(&context,20,nullptr);
     assert(drainEventTap(19,7,totals)==Status::InvalidData);
     rollTouch(pve2);
+    flushOptions();
     assert(readTouches() && touches.total==5 && touches.rolls[pve][1]==4);
     setLeashCapture(false);noPlayer=0;
     setLootNotificationsHidden(false);before=screenCalls;emit();assert(screenCalls==before+1 && floatingCalls==before+1);
@@ -344,6 +428,7 @@ int main(int argc, char** argv) {
     assert(!readEventTouches(touches,storageError));
     auto changed=layout;changed.handlers[0]=layout.handlers[1];assert(!startEventTap(changed,directory));
     changed=layout;changed.centerText=layout.notification;assert(!startEventTap(changed,directory));
+    changed=layout;changed.expandedWindows=!layout.expandedWindows;assert(!startEventTap(changed,directory));
     changed=layout;changed.floatingText=layout.centerText;assert(!startEventTap(changed,directory));
     before=screenCalls;
     assert(startEventTap(layout,directory));invoke();
@@ -352,12 +437,13 @@ int main(int argc, char** argv) {
     assert(readTouches() && touches.total==5 && touches.items[0].count==5);
     assert(readAwakenings() && awakenings.total==4 && awakenings.bonusTotal==9 && awakenings.rolls[strength][3]==5);
     put(0x320,8);
-    assert(readTouches() && touches.total==1);
+    assert(readTouches() && touches.total==66);
     assert(readAwakenings() && awakenings.total==1 && awakenings.bonusTotal==3 && awakenings.rolls[strength][3]==2);
     put(0x320,9);
     const auto unreadable=directory/L"touches-9.tsv";
     std::ofstream(unreadable)<<"unsupported version\n";
     rollTouch(pve2);
+    flushOptions();
     assert(readEventTouches(touches,storageError) && storageError && touches.total==1);
     std::string header;
     assert(std::getline(std::ifstream(unreadable),header) && header=="unsupported version");
@@ -389,6 +475,13 @@ int main(int argc, char** argv) {
     assert(!shops.contains(sign));
     shops.update(101,1,false,{9,shopWorld,1,20,sign});
     assert(shops.contains(sign));
+    mobPut(0x31c,0u);mobPut(0x320,UINT32_MAX);
+    mobPut(0xc38,std::array<char,16>{"Shop"});mobPut(0xc48,std::array{4u,15u});
+    const ftools::ShopSign offline{ftools::ShopActorSellerTag|20,shopWorld,{"Shop"}};
+    shops.update(102,1,false,{9,shopWorld,2,20,offline});
+    assert(shops.contains(offline));
+    closeVendor();
+    assert(!shops.contains(offline) && shops.contains(sign)); // Offline close cannot erase an online identity.
     stopEventTap();
     std::cout<<"Event forwarding, separate persistent Touch and awakening rolls, storage retry, pulling capture, notification filtering, last-error preservation and changed-binding rejection passed\n";
 }

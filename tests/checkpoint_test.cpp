@@ -2,8 +2,19 @@
 #include <cassert>
 #include <fstream>
 #include <iostream>
+#include <windows.h>
+#include <memory>
+#include <vector>
 using namespace ftools;
 int main(int argc,char** argv) {
+    if(argc==3 && std::string_view(argv[2])=="--second-client") {
+        CheckpointSlot slot;
+        const auto settings=std::filesystem::path(argv[1])/"settings.ini";
+        assert(slot.acquire(settings,42));
+        assert(slot.path()==settings.parent_path()/"characters/42/active-2.tsv");
+        assert(!loadCheckpoint(slot.path()).value);
+        return 0;
+    }
     assert(argc==2); auto root=std::filesystem::path(argv[1]); std::filesystem::create_directories(root);
     FarmSession active; FarmSample sample; sample.knownFields=FarmKnownFields;
     sample.stats.knowsMisses=true; sample.stats.knowsCriticals=true; sample.stats.remainingExperience=10000;
@@ -79,5 +90,45 @@ int main(int argc,char** argv) {
     const auto old=loadCheckpoint(legacy);
     assert(old.ok && old.value && !(old.value->record.capabilities&FarmMoneySpent));
     assert(saveCheckpoint(legacy,*old.value) && loadCheckpoint(legacy).value->record==old.value->record);
+    const auto clients=root/("clients-"+std::to_string(GetCurrentProcessId()));
+    const auto settings=clients/"settings.ini";
+    CheckpointSlot first,second,otherCharacter;
+    assert(!first.acquire(settings,0));
+    assert(first.acquire(settings,42));
+    assert(saveCheckpoint(first.path(),{42,CheckpointPhase::Paused,*paused}));
+    // A real second process cannot restore or overwrite the first one's farm.
+    wchar_t executable[32768]{};assert(GetModuleFileNameW(nullptr,executable,32768));
+    auto command=L"\""+std::wstring(executable)+L"\" \""+clients.wstring()+L"\" --second-client";
+    STARTUPINFOW startup{};startup.cb=sizeof startup;PROCESS_INFORMATION child{};
+    assert(CreateProcessW(nullptr,command.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&startup,&child));
+    assert(WaitForSingleObject(child.hProcess,10000)==WAIT_OBJECT_0);
+    DWORD exitCode=1;assert(GetExitCodeProcess(child.hProcess,&exitCode) && exitCode==0);
+    CloseHandle(child.hThread);CloseHandle(child.hProcess);
+    assert(loadCheckpoint(first.path()).value->record==*paused);
+    assert(second.acquire(settings,42) && second.path()!=first.path());
+    assert(otherCharacter.acquire(settings,43) && otherCharacter.path()!=first.path());
+    const auto original=first.path();first.release();second.release();otherCharacter.release();
+    assert(first.acquire(settings,42) && first.path()==original);
+    assert(loadCheckpoint(first.path()).value->phase==CheckpointPhase::Paused);
+    first.release();
+    // Reproduce a zero-filled journal without altering or discarding it.
+    const std::string damaged(2627,'\0');
+    {std::ofstream file(original,std::ios::binary|std::ios::trunc);file.write(damaged.data(),damaged.size());}
+    assert(first.acquire(settings,42) && first.path()!=original);
+    assert(saveCheckpoint(first.path(),{42,CheckpointPhase::Running,*record}));
+    const auto recovered=first.path();first.release();
+    assert(first.acquire(settings,42) && first.path()==recovered);
+    assert(loadCheckpoint(first.path()).value->record==*record);
+    std::ifstream preserved(original,std::ios::binary);
+    assert(std::string(std::istreambuf_iterator<char>(preserved),{})==damaged);
+    // Exhaustion fails safely and becomes retryable when another client exits.
+    std::vector<std::unique_ptr<CheckpointSlot>> occupied;
+    for(unsigned i=0;i<32;++i) {
+        auto slot=std::make_unique<CheckpointSlot>();assert(slot->acquire(settings,44));
+        occupied.push_back(std::move(slot));
+    }
+    CheckpointSlot full;assert(!full.acquire(settings,44) && full.path().empty());
+    occupied.pop_back();assert(full.acquire(settings,44));
     std::cout<<"Active checkpoint persistence, offline clocks, fresh baselines, paused restore, character isolation and finish journal passed\n";
+    std::cout<<"Cross-process journal ownership, corrupt journal preservation, recovery and slot exhaustion passed\n";
 }

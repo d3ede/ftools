@@ -1,49 +1,89 @@
-FTools — ENGLISH
+FTools t3 — ENGLISH
 
-1. Close the game.
-2. Extract FTools.dll, version.dll, INSTALL.txt, LICENSE and the licenses folder
-   beside Neuz.exe. Both DLLs must come from the same release.
-3. Launch normally and enter the world.
-4. Press F10 to open or close FTools. Choose Start farming to begin a session.
+Windows x86 / DirectX 9 Homesickness client. Install flyff-modloader f2
+separately: https://github.com/d3ede/flyff-modloader/releases
+The loader alone owns d3d9.dll beside Neuz.exe. It is not bundled here.
 
-Do not overwrite another tool's version.dll. Keep FENB files unchanged.
-Language: Settings > Language. Positions: Overlays > Arrange overlays.
-Alt-drag moves widgets. Their arrows collapse/expand them.
-The clock's pause/play button pauses or resumes the active session.
-Settings save automatically under %LOCALAPPDATA%/FTools/.
+1. Close all game clients.
+2. Extract the complete ZIP directly into the game’s mods folder.
+   Check the resulting paths relative to the game directory:
+   mods/FTools.dll
+   mods/FTools-notices/LICENSE and licenses/
+   mods/FTools-INSTALL.txt
+3. Launch normally, enter the world and press F10.
 
-UPDATING
-Settings > Updates, or click the version at the lower-left of the panel.
-Check for updates > Download update. When verified, close the game and wait for
-the completion message before launching again. Windows PowerShell and Internet
-access are required. Restore previous version schedules rollback after exit.
-Check automatically is optional and off by default.
-For manual updates, close the game and replace both DLLs and notices together.
-Keep settings, history and checkpoints. For interrupted updates, see recovery.
+Do not install FTools' legacy version.dll. For migration from t1/t2, remove
+only old root FTools.dll and version.dll confirmed to belong to FTools.
+Preserve other tools, the loader, FENB.ini and existing FTools data.
+Adapted FENB is a separate mods/FENB.dll; do not rename a legacy proxy.
 
-README: https://github.com/d3ede/ftools#installation
-Recovery: https://github.com/d3ede/ftools/blob/main/docs/UPDATES.md#recovery
+OPTIONAL AUTOMATIC UPDATES
+Create an empty flyff-modloader.updates beside Neuz.exe to opt in.
+This enables updates for all participating mods. Do not add a .txt extension.
+The loader checks and downloads once per launch, then applies the verified
+FTools DLL on the next launch, before loading mods. No forced restart.
+To exclude FTools, create mods/FTools.dll.updates-disabled. Removing the
+global marker also blocks pending installation. No marker is bundled.
+Only one DLL is updated. Changed resources or licenses need a manual full ZIP.
+The root d3d9.dll, FENB and user settings are outside this update.
 
-FTools — РУССКИЙ
+Settings > Updates checks versions and shows notes; its Check automatically
+option controls only the panel check, not modloader downloads.
+Old builds without update enrollment require one manual upgrade to t3.
+The legacy FTools-update.ini channel does not distribute mod packages.
 
-1. Закройте игру.
-2. Распакуйте FTools.dll, version.dll, INSTALL.txt, LICENSE и папку licenses
-   рядом с Neuz.exe. Обе DLL должны быть из одного выпуска.
-3. Запустите игру обычным способом и войдите в мир.
-4. Нажмите F10 для панели FTools. Выберите «Начать фарм» для начала сессии.
+RECOVERY
+The loader keeps mods/.updates/FTools.dll/previous.dll. If a replacement fails
+to load, it restores the prior DLL. Crashes in a loadable mod are not detected.
+For manual rollback, close every client, disable updates for FTools, then copy
+that previous.dll over mods/FTools.dll. Preserve configuration and user data.
+See https://github.com/d3ede/ftools/blob/main/docs/UPDATES.md#recovery
 
-Не заменяйте version.dll другого инструмента. Файлы FENB не трогайте.
-Язык: Настройки > Язык. Позиции: Оверлеи > Разместить оверлеи.
-Alt и перетаскивание двигают виджеты; стрелки сворачивают и раскрывают их.
-Кнопка паузы у часов приостанавливает и продолжает активную сессию.
-Настройки сохраняются автоматически в %LOCALAPPDATA%/FTools/.
+Language: Settings > Language. F10 opens/closes the panel. Alt-drag moves
+overlays; the clock's pause/play button controls the active farm session.
+Settings, language and farm data remain under %LOCALAPPDATA%/FTools/.
 
-ОБНОВЛЕНИЕ
-Настройки > Обновления или нажмите версию слева внизу панели.
-«Проверить обновления» > «Скачать обновление». После проверки закройте игру
-и дождитесь сообщения о завершении перед новым запуском. Нужны Windows
-PowerShell и Интернет. «Вернуть предыдущую версию» назначает откат после выхода.
-«Проверять автоматически» — по желанию, изначально выключено.
-Для ручного обновления закройте игру и замените обе DLL и лицензии вместе.
-Сохраняйте настройки, историю и снимки фарма. При прерывании смотрите инструкцию
-по восстановлению по ссылке выше.
+FTools t3 — РУССКИЙ
+
+32-битный клиент Homesickness под Windows с DirectX 9. Установите отдельно
+flyff-modloader f2: https://github.com/d3ede/flyff-modloader/releases
+Только загрузчик занимает d3d9.dll рядом с Neuz.exe. В этом архиве его нет.
+
+1. Закройте все игровые клиенты.
+2. Распакуйте полный ZIP прямо в папку mods игры.
+   Проверьте пути относительно каталога игры:
+   mods/FTools.dll
+   mods/FTools-notices/LICENSE и licenses/
+   mods/FTools-INSTALL.txt
+3. Запустите игру, войдите в мир и нажмите F10.
+
+Не устанавливайте старый version.dll от FTools. При переходе с t1/t2 удалите
+только старый корневой FTools.dll и подтверждённый version.dll от FTools.
+Сохраните чужие инструменты, загрузчик, FENB.ini и данные FTools.
+Адаптированный FENB — отдельный mods/FENB.dll; старый прокси не переименовывайте.
+
+НЕОБЯЗАТЕЛЬНЫЕ АВТООБНОВЛЕНИЯ
+Для включения создайте пустой flyff-modloader.updates рядом с Neuz.exe.
+Это включает обновления всех подключённых модов. Не добавляйте расширение .txt.
+Загрузчик один раз за запуск проверяет и скачивает обновление, а при следующем
+запуске до загрузки модов устанавливает проверенную DLL. Перезапуск не навязывается.
+Для исключения FTools создайте mods/FTools.dll.updates-disabled. Удаление общего
+маркера также блокирует установку скачанного обновления. В архиве маркера нет.
+Обновляется одна DLL. Изменённые ресурсы или лицензии требуют полного ZIP вручную.
+Корневой d3d9.dll, FENB и пользовательские настройки не обновляются этим механизмом.
+
+Настройки > Обновления проверяет версии и показывает описание. Переключатель
+«Проверять автоматически» управляет только проверкой из панели, не скачиванием.
+Старые сборки без подключения к обновлениям требуют одного ручного перехода на t3.
+Старый канал FTools-update.ini не распространяет пакеты модов.
+
+ВОССТАНОВЛЕНИЕ
+Загрузчик сохраняет mods/.updates/FTools.dll/previous.dll и восстанавливает его
+при ошибке загрузки новой DLL. Падение успешно загруженного мода так не обнаружить.
+Для ручного отката закройте все клиенты, отключите обновления FTools и скопируйте
+previous.dll поверх mods/FTools.dll. Сохраните настройки и пользовательские данные.
+Подробности: https://github.com/d3ede/ftools/blob/main/docs/UPDATES.md#recovery
+
+Язык: Настройки > Язык. F10 открывает и закрывает панель. Alt и перетаскивание
+двигают оверлеи; пауза у часов управляет фарм-сессией. Настройки, язык и данные
+фарм-сессий остаются в %LOCALAPPDATA%/FTools/.

@@ -46,11 +46,28 @@ int main(int argc,char** argv){
     auto* api=Direct3DCreate9(D3D_SDK_VERSION);assert(api);IDirect3DDevice9* device=nullptr;D3DPRESENT_PARAMETERS pp{};pp.Windowed=TRUE;pp.SwapEffect=D3DSWAPEFFECT_DISCARD;pp.hDeviceWindow=window;
     assert(SUCCEEDED(api->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,window,D3DCREATE_SOFTWARE_VERTEXPROCESSING,&pp,&device)));
     {
+        // Two atlas pixels: magenta key and an opaque portrait pixel. Crop the latter.
+        std::string bitmap(62,'\0');bitmap[0]='B';bitmap[1]='M';
+        const auto put=[&](unsigned at,std::uint32_t value){std::memcpy(bitmap.data()+at,&value,4);};
+        put(2,62);put(10,54);put(14,40);put(18,2);put(22,1);bitmap[26]=1;bitmap[28]=24;put(34,8);
+        bitmap[54]=static_cast<char>(255);bitmap[56]=static_cast<char>(255);
+        bitmap[57]=0x56;bitmap[58]=0x34;bitmap[59]=0x12;
+        std::ofstream atlas(root/"Theme/Default/TexMapMonster_Test.bmp",std::ios::binary);atlas<<bitmap;atlas.close();
+        ftools::Icons portraits;portraits.load(device,root);
+        auto* portrait=portraits.monster({"TexMapMonster_Test.bmp",1,0,1,1});verify(portrait);
+        assert(portraits.monster({"TexMapMonster_Test.bmp",1,0,1,1})==portrait);
+        auto* keyed=portraits.monster({"TexMapMonster_Test.bmp",0,0,1,1});assert(keyed);
+        D3DLOCKED_RECT key{};assert(SUCCEEDED(keyed->LockRect(0,&key,nullptr,D3DLOCK_READONLY)));
+        assert(*static_cast<const std::uint32_t*>(key.pBits)==0);keyed->UnlockRect(0);
+        assert(!portraits.monster({"../TexMapMonster_Test.bmp",0,0,1,1}));
+        assert(!portraits.monster({"TexMapMonster_Test.bmp",2,0,1,1}));
+    }
+    {
         writeIcon(root/"Item"/"itm_GolGolSeed.dds");
         ftools::Icons icons;icons.load(device,root);
         verify(icons.lootPenya);
-        for(unsigned slot=0;slot<7;++slot){auto* image=icons.appearanceSlot(slot);verifySlot(image,slot==2);assert(icons.appearanceSlot(slot)==image);}
-        assert(!icons.appearanceSlot(7));
+        for(unsigned slot=0;slot<8;++slot){auto* image=icons.appearanceSlot(slot);verifySlot(image,slot==2);assert(icons.appearanceSlot(slot)==image);}
+        assert(!icons.appearanceSlot(8));
         assert(!icons.item("retry.dds"));writeIcon(retry);assert(!icons.item("retry.dds"));
         Sleep(1100);auto* retried=icons.item("retry.dds");verify(retried);assert(icons.item("RETRY.DDS")==retried);
         for(std::size_t i=1;i<ftools::ItemCacheCapacity;i++){

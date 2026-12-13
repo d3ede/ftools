@@ -1,38 +1,29 @@
 #pragma once
 #include "touch_statistics.hpp"
+#include <chrono>
 #include <filesystem>
-#include <map>
-#include <vector>
+#include <memory>
 
 namespace ftools {
-template<class Statistics> class OptionStore {
+enum class OptionRead { Loading, Ready, Error };
+
+class OptionStorage {
 public:
-    using Roll=typename Statistics::Roll;
+    OptionStorage();
+    ~OptionStorage();
+    OptionStorage(const OptionStorage&)=delete;
+    OptionStorage& operator=(const OptionStorage&)=delete;
+
     void setDirectory(const std::filesystem::path& directory);
-    void record(std::uint32_t character,std::uint32_t item,std::span<const Roll> rolls);
-    void record(std::uint32_t character,std::uint32_t item,Roll roll) requires (Statistics::maxBonuses==1) {
-        record(character,item,std::span(&roll,1));
-    }
-    bool read(std::uint32_t character, Statistics& statistics);
-    void flush();
+    void record(std::uint32_t character,std::uint32_t item,TouchRoll roll);
+    void record(std::uint32_t character,std::uint32_t item,std::span<const AwakeningRoll> rolls);
+    OptionRead read(std::uint32_t character,TouchStatistics& statistics);
+    OptionRead read(std::uint32_t character,AwakeningStatistics& statistics);
+    // Wait for a background save pass. A failed write stays queued for retry.
+    bool flush(std::chrono::milliseconds timeout);
 
 private:
-    struct Entry {
-        std::uint32_t item;
-        std::array<Roll,Statistics::maxBonuses> rolls;
-        std::size_t count;
-        auto bonuses() const { return std::span(rolls).first(count); }
-    };
-    using Pending = std::map<std::filesystem::path, std::vector<Entry>>;
-
-    std::filesystem::path pathFor(std::uint32_t character) const;
-    bool save(Pending::iterator entry);
-
-    std::filesystem::path directory_, cachedPath_;
-    Statistics cached_;
-    bool loaded_ = false;
-    Pending pending_;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 };
-using TouchStore=OptionStore<TouchStatistics>;
-using AwakeningStore=OptionStore<AwakeningStatistics>;
 }

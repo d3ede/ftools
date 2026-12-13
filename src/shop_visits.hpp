@@ -11,8 +11,12 @@ inline constexpr int shopResetMinutes(int minutes) {
     return std::clamp(minutes,1,MaxShopResetMinutes);
 }
 using ShopTitle=std::array<char,128>;
+// Offline traders have no character ID. Keep their actor IDs in a separate
+// namespace so they cannot inherit an online seller's visit mark.
+inline constexpr std::uint64_t ShopActorSellerTag=1ull<<32;
 struct ShopSign {
-    std::uint32_t seller=0,world=0;
+    std::uint64_t seller=0;
+    std::uint32_t world=0;
     ShopTitle title{};
     explicit operator bool() const { return seller && world && title.front(); }
     bool operator==(const ShopSign&) const = default;
@@ -53,16 +57,16 @@ public:
         const auto entry=shops_.find(sign.seller);
         return entry!=shops_.end() && entry->second==sign.title;
     }
-    bool hasSeller(std::uint32_t seller) const noexcept { return visible_ && shops_.contains(seller); }
+    bool hasSeller(std::uint64_t seller) const noexcept { return visible_ && shops_.contains(seller); }
     bool tintWanted() const noexcept { return visible_ && !shops_.empty(); }
-    void close(std::uint32_t character,std::uint32_t world,std::uint32_t seller,std::uint32_t actor) noexcept {
+    void close(std::uint32_t character,std::uint32_t world,std::uint64_t seller,std::uint32_t actor) noexcept {
         if(character!=character_ || world!=world_) return;
         shops_.erase(seller);
         if(actor==openActor_) openWindow_=openActor_=0;
     }
     bool empty() const noexcept { return shops_.empty(); }
 private:
-    std::unordered_map<std::uint32_t,ShopTitle> shops_;
+    std::unordered_map<std::uint64_t,ShopTitle> shops_;
     std::uint32_t character_=0,world_=0,openWindow_=0,openActor_=0;
     std::uint64_t interval_=0,nextReset_=0;
     bool visible_=false;

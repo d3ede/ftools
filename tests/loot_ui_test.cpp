@@ -196,8 +196,7 @@ int main() {
     for(auto* window:context->Windows)
         if(window->ParentWindow==menu && std::string_view(window->Name).find("content")!=std::string_view::npos) content=window;
     assert(content);
-    io.AddMousePosEvent(content->Pos.x+65,content->Pos.y+72); frame();
-    io.AddMouseButtonEvent(0,true); frame(); io.AddMouseButtonEvent(0,false); frame(); frame();
+    ImGui::ActivateItemByID(content->GetID("###language")); frame(); frame();
     assert(!context->OpenPopupStack.empty());
     auto* popup=context->OpenPopupStack.back().Window;
     assert(popup && ImGui::FindWindowDisplayIndex(popup)>ImGui::FindWindowDisplayIndex(menu));

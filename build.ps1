@@ -1,9 +1,11 @@
 param(
     [switch]$Tests,
+    [string]$ClientExecutable,
     [string]$Compiler,
     [string]$OutputDirectory='dist'
 )
 $ErrorActionPreference='Stop'
+if($ClientExecutable -and -not $Tests){throw '-ClientExecutable requires -Tests'}
 Set-Location -LiteralPath $PSScriptRoot
 if(-not $Compiler) {
     $toolchain=Get-ChildItem -LiteralPath '.tools' -Directory -Filter 'llvm-mingw-20261104-ucrt-x86_64' -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -18,10 +20,10 @@ node tools/embed-updater.mjs build/generated/update_worker.hpp
 if($LASTEXITCODE){throw 'Update worker embedding failed'}
 $imgui='vendor/imgui-1.92.9b'
 $minhook='vendor/minhook-1.3.4'
-$source=@('src/sources/client_layout.cpp','src/sources/client_source.cpp','src/sources/appearance_native.cpp','src/sources/appearance_model.cpp','src/sources/camera_native.cpp','src/sources/chat_timestamps_native.cpp','src/sources/source_core.cpp','src/sources/event_tap.cpp','src/touch_store.cpp')
+$source=@('src/sources/client_layout.cpp','src/sources/client_source.cpp','src/sources/appearance_native.cpp','src/sources/appearance_model.cpp','src/sources/appearance_weapon.cpp','src/sources/camera_native.cpp','src/sources/quick_cast_native.cpp','src/sources/chat_timestamps_native.cpp','src/sources/game_skin_layout_native.cpp','src/sources/personal_item_frame_native.cpp','src/sources/source_core.cpp','src/sources/event_tap.cpp','src/touch_store.cpp')
 $hooks=@('-x','c++',"$minhook/src/buffer.c","$minhook/src/hook.c","$minhook/src/trampoline.c","$minhook/src/hde/hde32.c",'-x','none')
 $options=@('-std=c++20','-O2','-static','-Wall','-Wextra','-Wno-unused-parameter','-DIMGUI_DISABLE_DEMO_WINDOWS','-DIMGUI_DISABLE_DEBUG_TOOLS','-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD','-Isrc','-Iinclude','-Ibuild',"-I$imgui")
-$sources=@('src/runtime.cpp','src/ui.cpp','src/world_boundary.cpp','src/settings.cpp','src/icons.cpp','src/history.cpp','src/checkpoint.cpp','src/updater.cpp',"$imgui/imgui.cpp","$imgui/imgui_draw.cpp","$imgui/imgui_tables.cpp","$imgui/imgui_widgets.cpp","$imgui/backends/imgui_impl_dx9.cpp","$imgui/backends/imgui_impl_win32.cpp")
+$sources=@('src/runtime.cpp','src/mod_startup.cpp','src/mod_updates.cpp','src/ui.cpp','src/world_boundary.cpp','src/settings.cpp','src/icons.cpp','src/history.cpp','src/checkpoint.cpp','src/updater.cpp',"$imgui/imgui.cpp","$imgui/imgui_draw.cpp","$imgui/imgui_tables.cpp","$imgui/imgui_widgets.cpp","$imgui/backends/imgui_impl_dx9.cpp","$imgui/backends/imgui_impl_win32.cpp")
 $options+="-I$minhook/include"
 & $Compiler @options '-DFTOOLS_BUILD_DLL' '-shared' @sources @source 'src/native_host.cpp' @hooks 'src/ftools.def' '-Wl,--kill-at,--exclude-all-symbols' '-ld3d9' '-lcomctl32' '-limm32' '-ldwmapi' '-lgdi32' '-lgdiplus' '-lshell32' '-lshlwapi' '-lwinhttp' '-o' "$OutputDirectory/FTools.dll"
 if($LASTEXITCODE){throw 'FTools DLL build failed'}
@@ -43,6 +45,32 @@ Copy-Item -LiteralPath "$minhook/LICENSE.txt" -Destination "$OutputDirectory/lic
 Copy-Item -LiteralPath assets/fonts/OFL.txt -Destination "$OutputDirectory/licenses/Manrope-OFL.txt" -Force
 Copy-Item -LiteralPath LICENSE,INSTALL.txt -Destination $OutputDirectory -Force
 if($Tests) {
+    & $Compiler @options '-UNDEBUG' 'tests/mod_updates_test.cpp' '-o' 'build/FTools-mod-contract-tests.exe'
+    if($LASTEXITCODE){throw 'Mod update export test build failed'}
+    & './build/FTools-mod-contract-tests.exe' "$OutputDirectory/FTools.dll"
+    if($LASTEXITCODE){throw 'Mod update export tests failed'}
+    node tests/prepare_update_test.mjs
+    if($LASTEXITCODE){throw 'Release metadata tests failed'}
+    & $Compiler @options '-UNDEBUG' @hooks 'tests/game_skin_layout_test.cpp' '-o' 'build/FTools-game-skin-layout-tests.exe'
+    if($LASTEXITCODE){throw 'Native game layout test build failed'}
+    & './build/FTools-game-skin-layout-tests.exe'
+    if($LASTEXITCODE){throw 'Native game layout tests failed'}
+    & $Compiler @options '-UNDEBUG' 'tests/settings_ui_test.cpp' 'src/ui.cpp' "$imgui/imgui.cpp" "$imgui/imgui_draw.cpp" "$imgui/imgui_tables.cpp" "$imgui/imgui_widgets.cpp" '-o' 'build/FTools-settings-ui-tests.exe'
+    if($LASTEXITCODE){throw 'Settings UI test build failed'}
+    & './build/FTools-settings-ui-tests.exe' 'assets/fonts/FTools-Manrope.ttf'
+    if($LASTEXITCODE){throw 'Settings UI tests failed'}
+    & $Compiler @options '-UNDEBUG' @hooks 'tests/appearance_pose_test.cpp' 'src/sources/appearance_weapon.cpp' '-o' 'build/FTools-appearance-pose-tests.exe'
+    if($LASTEXITCODE){throw 'Appearance pose test build failed'}
+    & './build/FTools-appearance-pose-tests.exe'
+    if($LASTEXITCODE){throw 'Appearance pose tests failed'}
+    & $Compiler @options '-UNDEBUG' 'tests/respawn_ui_test.cpp' 'src/ui.cpp' "$imgui/imgui.cpp" "$imgui/imgui_draw.cpp" "$imgui/imgui_tables.cpp" "$imgui/imgui_widgets.cpp" '-o' 'build/FTools-respawn-ui-tests.exe'
+    if($LASTEXITCODE){throw 'Respawn UI test build failed'}
+    & './build/FTools-respawn-ui-tests.exe'
+    if($LASTEXITCODE){throw 'Respawn UI tests failed'}
+    & $Compiler @options '-UNDEBUG' 'tests/respawn_test.cpp' 'src/sources/source_core.cpp' 'src/settings.cpp' '-o' 'build/FTools-respawn-tests.exe'
+    if($LASTEXITCODE){throw 'Respawn test build failed'}
+    & './build/FTools-respawn-tests.exe' 'build/respawn-test-data'
+    if($LASTEXITCODE){throw 'Respawn tests failed'}
     & $Compiler @options '-UNDEBUG' @hooks 'tests/camera_test.cpp' 'src/sources/camera_native.cpp' 'src/settings.cpp' '-o' 'build/FTools-camera-tests.exe'
     if($LASTEXITCODE){throw 'Camera test build failed'}
     & './build/FTools-camera-tests.exe' 'build/camera-test-data'
@@ -55,11 +83,17 @@ if($Tests) {
     if($LASTEXITCODE){throw 'Chat timestamp test build failed'}
     & './build/FTools-chat-timestamps-tests.exe' 'build/chat-timestamp-test-data'
     if($LASTEXITCODE){throw 'Chat timestamp tests failed'}
-    & $Compiler @options '-UNDEBUG' 'tests/appearance_model_test.cpp' 'src/sources/appearance_model.cpp' 'src/sources/source_core.cpp' '-ld3d9' '-o' 'build/FTools-appearance-model-tests.exe'
+    & './build/FTools-chat-timestamps-tests.exe' 'build/chat-timestamp-expanded-test-data' '--expanded'
+    if($LASTEXITCODE){throw 'Expanded chat timestamp tests failed'}
+    & $Compiler @options '-UNDEBUG' @hooks 'tests/personal_item_frame_test.cpp' 'src/sources/personal_item_frame_native.cpp' '-o' 'build/FTools-personal-item-frame-tests.exe'
+    if($LASTEXITCODE){throw 'Personal item frame test build failed'}
+    & './build/FTools-personal-item-frame-tests.exe'
+    if($LASTEXITCODE){throw 'Personal item frame tests failed'}
+    & $Compiler @options '-UNDEBUG' @hooks 'tests/appearance_model_test.cpp' 'src/sources/appearance_weapon.cpp' 'src/sources/appearance_model.cpp' 'src/sources/source_core.cpp' '-ld3d9' '-o' 'build/FTools-appearance-model-tests.exe'
     if($LASTEXITCODE){throw 'Appearance model test build failed'}
     & './build/FTools-appearance-model-tests.exe'
     if($LASTEXITCODE){throw 'Appearance model tests failed'}
-    & $Compiler @options '-UNDEBUG' @hooks 'tests/appearance_test.cpp' 'src/sources/appearance_native.cpp' 'src/sources/source_core.cpp' 'src/settings.cpp' '-o' 'build/FTools-appearance-tests.exe'
+    & $Compiler @options '-UNDEBUG' @hooks 'tests/appearance_test.cpp' 'src/sources/appearance_weapon.cpp' 'src/sources/appearance_native.cpp' 'src/sources/source_core.cpp' 'src/settings.cpp' '-o' 'build/FTools-appearance-tests.exe'
     if($LASTEXITCODE){throw 'Appearance test build failed'}
     & './build/FTools-appearance-tests.exe' 'build/appearance-test-data'
     if($LASTEXITCODE){throw 'Appearance tests failed'}
@@ -140,6 +174,15 @@ if($Tests) {
     $retryProcess=Start-Process -FilePath (Resolve-Path "$retryFixture/Neuz.exe") -WindowStyle Hidden -PassThru
     if(-not $retryProcess.WaitForExit(15000)) { $retryProcess.Kill(); throw 'Startup retry fixture timed out' }
     if($retryProcess.ExitCode){throw 'Startup retry fixture failed'}
+    $modFixture='build/mod-startup-fixture'
+    New-Item -ItemType Directory -Force -Path "$modFixture/mods" | Out-Null
+    & $Compiler @options '-DFTOOLS_BUILD_DLL' '-shared' 'tests/mod_startup_stub.cpp' 'tests/startup_retry_stub.cpp' 'src/mod_startup.cpp' '-Wl,--kill-at' '-o' "$modFixture/mods/FTools.dll"
+    if($LASTEXITCODE){throw 'Mod startup stub build failed'}
+    & $Compiler @options 'tests/mod_startup_test.cpp' '-o' "$modFixture/Neuz.exe"
+    if($LASTEXITCODE){throw 'Mod startup fixture build failed'}
+    $modProcess=Start-Process -FilePath (Resolve-Path "$modFixture/Neuz.exe") -WindowStyle Hidden -PassThru
+    if(-not $modProcess.WaitForExit(15000)) { $modProcess.Kill(); throw 'Mod startup fixture timed out' }
+    if($modProcess.ExitCode){throw 'Mod startup fixture failed'}
     & $Compiler @options '-UNDEBUG' 'tests/loot_feed_test.cpp' '-o' 'build/FTools-loot-tests.exe'
     if($LASTEXITCODE){throw 'Loot feed test build failed'}
     & './build/FTools-loot-tests.exe'
@@ -178,7 +221,8 @@ if($Tests) {
     if($LASTEXITCODE){throw 'Event collector tests failed'}
     & $Compiler @options '-UNDEBUG' 'tests/client_layout_test.cpp' 'src/sources/client_layout.cpp' '-o' 'build/FTools-client-layout-tests.exe'
     if($LASTEXITCODE){throw 'Client layout test build failed'}
-    & './build/FTools-client-layout-tests.exe'
+    if($ClientExecutable){& './build/FTools-client-layout-tests.exe' ([IO.Path]::GetFullPath($ClientExecutable))}
+    else {& './build/FTools-client-layout-tests.exe'}
     if($LASTEXITCODE){throw 'Client layout tests failed'}
     & $Compiler @options '-UNDEBUG' 'tests/source_test.cpp' 'src/sources/source_core.cpp' '-o' 'build/FTools-source-tests.exe'
     if($LASTEXITCODE){throw 'Source test build failed'}
@@ -192,6 +236,8 @@ if($Tests) {
     if($LASTEXITCODE){throw 'Source binding test build failed'}
     & './build/FTools-source-binding-tests.exe' 'build/source-binding-test-data'
     if($LASTEXITCODE){throw 'Source binding tests failed'}
+    & './build/FTools-source-binding-tests.exe' 'build/source-binding-test-data' '--expanded'
+    if($LASTEXITCODE){throw 'Expanded source binding tests failed'}
     & $Compiler @options '-UNDEBUG' 'tests/presentation_hook_test.cpp' '-ld3d9' '-o' 'build/FTools-presentation-tests.exe'
     if($LASTEXITCODE){throw 'Presentation test build failed'}
     & './build/FTools-presentation-tests.exe'
@@ -211,3 +257,18 @@ if($Tests) {
     }
 }
 Get-Item -LiteralPath "$OutputDirectory/FTools.dll","$OutputDirectory/FTools-preview.exe","$OutputDirectory/version.dll" | Select-Object Name,Length
+
+if($Tests) {
+    node tests/game_skin_import_test.mjs
+    if($LASTEXITCODE){throw 'Game skin import tests failed'}
+    node tests/chat_atlas_import_test.mjs
+    if($LASTEXITCODE){throw 'Game appearance import tests failed'}
+    & $Compiler @options '-UNDEBUG' 'tests/game_skin_test.cpp' 'src/settings.cpp' '-ld3d9' '-lgdiplus' '-o' 'build/FTools-game-skin-tests.exe'
+    if($LASTEXITCODE){throw 'Game appearance test build failed'}
+    & './build/FTools-game-skin-tests.exe' 'build/game-skin-test-data'
+    if($LASTEXITCODE){throw 'Game appearance tests failed'}
+    & $Compiler @options '-UNDEBUG' 'tests/game_skin_ui_test.cpp' 'src/ui.cpp' "$imgui/imgui.cpp" "$imgui/imgui_draw.cpp" "$imgui/imgui_tables.cpp" "$imgui/imgui_widgets.cpp" '-o' 'build/FTools-game-skin-ui-tests.exe'
+    if($LASTEXITCODE){throw 'Game appearance UI test build failed'}
+    & './build/FTools-game-skin-ui-tests.exe'
+    if($LASTEXITCODE){throw 'Game appearance UI tests failed'}
+}

@@ -2,11 +2,25 @@
 #include "trade.hpp"
 #include <memory>
 namespace ftools {
-inline constexpr std::array<std::uint32_t,7> AppearanceParts={8,12,31,26,27,28,29};
+inline constexpr std::array<std::uint32_t,8> AppearanceParts={8,12,31,26,27,28,29,10};
+inline constexpr std::size_t AppearanceWeaponSlot=7;
 inline constexpr std::size_t AppearanceLimit=32768;
+struct AppearanceGlow {
+    int element=0; // 0: native; 1..5: fire, water, wind, lightning, earth
+    int level=1;
+    bool active() const {return element>=1 && element<=5;}
+    int nativeLevel() const {return std::clamp(level,3,20);}
+    std::uint32_t flag() const {
+        // Native arcane order is fire, lightning, water, wind, earth.
+        constexpr std::array<std::uint32_t,6> flags={0,0x8000,0x20000,0x40000,0x10000,0x80000};
+        return active() ? flags[element]:0;
+    }
+    bool operator==(const AppearanceGlow&) const = default;
+};
 struct AppearanceOptions {
     bool enabled=false;
-    std::array<std::uint32_t,7> items{}; // zero preserves the game's appearance
+    std::array<std::uint32_t,AppearanceParts.size()> items{}; // zero preserves the game's appearance
+    AppearanceGlow weaponGlow;
     bool operator==(const AppearanceOptions&) const = default;
 };
 struct AppearanceItem {

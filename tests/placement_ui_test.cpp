@@ -82,7 +82,7 @@ int main() {
     settings.damage.expanded=true; frame(); frame();
     const float expandedFarmTop=state.overlays[1].min.y;
     settings.damage.expanded=false; frame(); frame();
-    assert(std::abs(expandedFarmTop-state.overlays[1].min.y-161)<.01f);
+    assert(std::abs(expandedFarmTop-state.overlays[1].min.y-209)<.01f);
     const float collapsedFarmTop=state.overlays[1].min.y;
     assert(state.placement.begin(settings));
     state.placement.move(0,state.effectiveLeft[0]);state.placement.move(1,state.effectiveLeft[1]);frame();frame();
@@ -115,7 +115,7 @@ int main() {
     assert(state.menuPosition.x==220 && state.menuPosition.y==140);
     assert(settings.language==Language::Russian && settings.bodyOpacity==.37f && settings.damage.opacity==.63f);
     for(auto language:{Language::English,Language::Russian}) {
-        settings.language=language;state.page=4;state.menuSize={1100,650};frame();frame();
+        settings.language=language;state.settingsTab=1;state.page=4;state.menuSize={1100,650};frame();frame();
         content=nullptr;
         for(auto* window:ImGui::GetCurrentContext()->Windows)
             if(window->ParentWindow==menu && std::string_view(window->Name).find("content")!=std::string_view::npos) content=window;
@@ -127,6 +127,7 @@ int main() {
         ImGui::ActivateItemByID(id);frame();
         assert(!settings.hideLootNotifications && state.changed && settings.language==language);
         state.changed=false;
+        state.settingsTab=2;frame();frame();
         const auto timestamp=ImHashStr("###toggle",0,content->GetID("chat-timestamps"));
         ImGui::ActivateItemByID(timestamp);frame();
         assert(settings.chatTimestamps && state.changed && settings.language==language);
@@ -135,12 +136,40 @@ int main() {
         ImGui::ActivateItemByID(timestamp);frame();
         assert(!settings.chatTimestamps && state.changed && settings.language==language);
         state.changed=false;
+        const auto guild=ImHashStr("###toggle",0,content->GetID("contrast-guild-chat"));
+        ImGui::ActivateItemByID(guild);frame();
+        assert(settings.contrastGuildChat && state.changed && state.saveSettingsNow && settings.language==language);
+        for(auto status:{ChatTimestampStatus::Active,ChatTimestampStatus::Waiting,ChatTimestampStatus::Error,ChatTimestampStatus::Unsupported}) {
+            state.guildChatStatus=status;frame();
+        }
+        for(int preset=0;preset<3;++preset) {
+            ImGui::ActivateItemByID(content->GetID("###guild-chat-color"));frame();frame();
+            auto* choices=ImGui::FindWindowByName("##Combo_00");assert(choices && choices->Active);
+            state.changed=false;state.saveSettingsNow=false;
+            ImGui::ActivateItemByID(ImHashStr("###preset",0,choices->GetID(preset)));frame();
+            assert(settings.guildChatColor==preset && state.changed && state.saveSettingsNow && settings.language==language);
+        }
+        settings.guildChatColor=2;state.changed=false;
+        ImGui::ActivateItemByID(guild);frame();
+        assert(!settings.contrastGuildChat && state.changed && settings.guildChatColor==2 && settings.language==language);
+        state.changed=false;
+        state.settingsTab=1;frame();frame();
         const auto gift=ImHashStr("###toggle",0,content->GetID("online-gift-notifications"));
         ImGui::ActivateItemByID(gift);frame();
         assert(settings.onlineGiftNotifications && state.changed && settings.language==language);
         state.changed=false;
         ImGui::ActivateItemByID(gift);frame();
         assert(!settings.onlineGiftNotifications && state.changed && settings.language==language);
+        state.changed=false;
+        const auto personalItems=ImHashStr("###toggle",0,content->GetID("personal-item-frame"));
+        ImGui::ActivateItemByID(personalItems);frame();
+        assert(settings.personalItemFrame && state.changed && settings.language==language);
+        for(auto status:{PersonalItemFrameStatus::Error,PersonalItemFrameStatus::Unsupported,PersonalItemFrameStatus::Active}) {
+            state.personalItemFrameStatus=status;frame();
+        }
+        state.changed=false;
+        ImGui::ActivateItemByID(personalItems);frame();
+        assert(!settings.personalItemFrame && state.changed && settings.language==language);
         state.changed=false;
         const auto shops=ImHashStr("###toggle",0,content->GetID("mark-viewed-shops"));
         const auto clear=ImHashStr("###control",0,content->GetID("reset-viewed-shops"));
@@ -155,6 +184,15 @@ int main() {
         state.resetViewedShops=false;
         state.changed=false;
     }
+    // The new farm row and expanded details fit without colliding with the timer.
+    state.menu=false;settings.autoLeft=true;settings.experience.visible=true;
+    settings.experience.expanded=true;settings.timer.visible=true;
+    assert(state.farm.start(0,0));
+    state.farmDetails=false;frame();frame();
+    assert(std::abs(state.overlays[1].max.y-state.overlays[1].min.y-214)<.01f);
+    state.farmDetails=true;frame();frame();
+    assert(std::abs(state.overlays[1].max.y-state.overlays[1].min.y-262)<.01f);
+    assert(state.overlays[3].max.y<=state.overlays[1].min.y || state.overlays[3].min.y>=state.overlays[1].max.y);
     ImGui::DestroyContext();
     std::cout<<"Full-body placement drag, held-drag cancellation and normal Alt drag passed\n";
 }

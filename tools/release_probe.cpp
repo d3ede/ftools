@@ -11,7 +11,7 @@ int main(int argc,char** argv) {
         body.assign(std::istreambuf_iterator<char>(file),{});
     } else if(argc==1) {
         std::atomic_bool cancel=false;
-        auto response=ftools::fetchUpdateManifest(ftools::UpdateManifestUrl,cancel);
+        auto response=ftools::fetchUpdateManifest(ftools::ModUpdateManifestUrl,cancel);
         if(response.error!=ftools::UpdateError::None) { std::cerr<<"Release channel request failed: "<<int(response.error)<<'\n'; return 2; }
         body=std::move(response.body);
     } else return 3;

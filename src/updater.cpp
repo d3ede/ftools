@@ -141,7 +141,8 @@ void Updater::check() {
 }
 void Updater::poll(bool visible) {
     if(worker_.joinable() && finished_.load(std::memory_order_acquire)) {
-        worker_.join(); result_.canInstall=status_.canInstall; result_.rollback=status_.rollback; status_=std::move(result_);
+        worker_.join(); result_.canInstall=status_.canInstall; result_.rollback=status_.rollback;
+        result_.modLayout=status_.modLayout; status_=std::move(result_);
     }
     if(visible || process_) pollWorker();
 }
@@ -158,6 +159,10 @@ void Updater::enableInstallation(std::filesystem::path root,bool quiet) {
         root=std::filesystem::path(file).parent_path();
     }
     root_=std::filesystem::absolute(root); status_.canInstall=true;
+    // The modloader owns mod updates. Never start the legacy pair installer here.
+    status_.modLayout=_wcsicmp(root_.filename().c_str(),L"mods")==0;
+    if(status_.modLayout) { status_.canInstall=false; status_.rollback=false; root_.clear(); }
+    if(status_.modLayout && url_==UpdateManifestUrl) url_=ModUpdateManifestUrl;
 }
 void Updater::pollWorker() {
     if(root_.empty() || GetTickCount64()-lastWorkerPoll_<500) return;

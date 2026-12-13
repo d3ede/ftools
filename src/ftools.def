@@ -1,5 +1,6 @@
 LIBRARY FTools
 EXPORTS
+    FlyffMod_GetUpdateInfo
     FTools_Initialize
     FTools_Render
     FTools_BeforeReset

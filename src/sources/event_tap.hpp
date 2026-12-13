@@ -1,12 +1,15 @@
 #pragma once
 #include "source_core.hpp"
+#include <chrono>
 #include <filesystem>
 namespace ftools::source {
 bool startEventTap(const ClientLayout& layout, const std::filesystem::path& touchDirectory);
 void stopEventTap() noexcept;
+bool flushOptionStatistics(std::chrono::milliseconds timeout) noexcept;
 void setLootNotificationsHidden(bool hidden) noexcept;
 std::uint64_t tradeGeneration() noexcept;
 bool readEventTouches(TouchStatistics& output, bool& storageError) noexcept;
+void drainEventTouchNotices(TouchNotices& output) noexcept;
 bool readEventAwakenings(AwakeningStatistics& output, bool& storageError) noexcept;
 void setShopClosureCapture(bool active) noexcept;
 void drainShopClosures(ShopVisits& visits) noexcept;

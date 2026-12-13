@@ -1,6 +1,8 @@
 #pragma once
+#include "personal_item_frame.hpp"
 #include "chat_timestamps.hpp"
 #include "camera.hpp"
+#include "respawn.hpp"
 #include "../shop_visits.hpp"
 #include "../trade.hpp"
 #include "../appearance.hpp"
@@ -8,10 +10,11 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <windef.h>
 #include "leash.hpp"
 #include "leash_world.hpp"
 #include "online_gift.hpp"
-#include "touch_statistics.hpp"
+#include "touch_notices.hpp"
 
 struct IDirect3DDevice9;
 struct IDirect3DTexture9;
@@ -72,6 +75,11 @@ struct Sample {
     std::uint32_t changeCount=0;
     bool changesComplete=false;
     HudLayout hud{};
+    std::uint64_t lastHitDamage=0; // latest outgoing event, never a sum or a poll maximum
+    bool lastHitKnown=false;
+    std::array<MonsterDeath,64> monsterDeaths{};
+    std::uint32_t monsterDeathCount=0;
+    ServerChannel channel{};
 };
 struct ShopDrawOrigin {
     std::uintptr_t returnAddress=0,fontFrame=0;
@@ -87,11 +95,15 @@ public:
     Status poll(Sample& output);
     bool describe(std::uint64_t itemId,ItemMetadata& output) const;
     bool readTouches(TouchStatistics& output, bool& storageError) const noexcept;
+    void drainTouchNotices(TouchNotices& output) const noexcept;
     bool readAwakenings(AwakeningStatistics& output, bool& storageError) const noexcept;
     void disconnect();
     void hideLootNotifications(bool hidden) noexcept;
-    ChatTimestampStatus chatTimestamps(bool enabled) noexcept;
+    ChatDisplayStatus chatDisplay(bool timestamps,bool guildColor,int preset,std::uint32_t notice=0) noexcept;
+    bool gameLayout(bool gold,IDirect3DDevice9*,const std::filesystem::path&,bool original=false) noexcept;
+    PersonalItemFrameStatus personalItemFrame(bool enabled,bool preserveCounters) noexcept;
     CameraStatus alternativeCamera(bool enabled) noexcept;
+    bool quickCast(bool enabled, HWND window) noexcept;
     OnlineGift onlineGift() const noexcept;
     bool shopTrackingAvailable() const noexcept;
     TradeSnapshot tradeSnapshot() const;

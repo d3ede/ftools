@@ -25,8 +25,11 @@ struct Record {
 };
 SRWLOCK queueLock = SRWLOCK_INIT;
 SRWLOCK touchLock = SRWLOCK_INIT;
-TouchStore touchStore;
-AwakeningStore awakeningStore;
+// The event module is pinned. Keep the worker alive until process exit so DLL
+// teardown never joins a thread under the Windows loader lock.
+OptionStorage* optionStorage=nullptr;
+TouchNotices touchNotices;
+std::atomic<bool> touchNoticesPending{false};
 struct TouchLock {
     TouchLock() { AcquireSRWLockExclusive(&touchLock); }
     ~TouchLock() { ReleaseSRWLockExclusive(&touchLock); }
@@ -37,7 +40,7 @@ Status queueStatus = Status::Ok;
 std::atomic<bool> enabled{false}, hideLootNotifications{false};
 std::atomic<bool> leashCapture{false};
 std::atomic<bool> shopClosureCapture{false};
-struct ShopClosure { std::uint32_t character,world,seller,actor; };
+struct ShopClosure { std::uint32_t character,world; std::uint64_t seller; std::uint32_t actor; };
 std::array<ShopClosure,256> shopClosures{};
 std::size_t shopClosureCount=0;
 std::array<LeashContact,256> leashContacts{};
@@ -64,9 +67,11 @@ void __fastcall tradeHook(void* self,void*,void* archive) {
     SetLastError(error);
 }
 using Notification = void (__thiscall*)(void*,const char*,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t);
+using ExpandedNotification = void (__thiscall*)(void*,const char*,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t);
 using FloatingText = void (__stdcall*)(const char*,std::uint32_t,std::uint32_t);
 using CenterText = void (__stdcall*)(const char*,std::uint32_t,std::uint32_t,std::uint32_t);
 Notification originalNotification=nullptr;
+ExpandedNotification originalExpandedNotification=nullptr;
 CenterText originalCenterText=nullptr;
 FloatingText originalFloatingText=nullptr;
 constexpr std::size_t RequiredTargets=ClientHandlerCount+3;
@@ -77,7 +82,7 @@ struct ScopedFlag {
     ~ScopedFlag() {flag=previous;}
 };
 void __fastcall notificationHook(void* self,void*,const char* text,std::uint32_t object,std::uint32_t color,std::uint32_t type,std::uint32_t extra) {
-    ChatTimestampNotification timestamp(self);
+    ChatTimestampNotification timestamp(self,type);
 #ifdef _MSC_VER
     const auto caller=reinterpret_cast<std::uintptr_t>(_ReturnAddress());
 #else
@@ -86,6 +91,18 @@ void __fastcall notificationHook(void* self,void*,const char* text,std::uint32_t
     ScopedFlag scope(lootNotification,caller==clientLayout.receiptNotificationReturn ||
         (caller==clientLayout.moneyNotificationReturn && moneyGain));
     originalNotification(self,text,object,color,type,extra);
+}
+void __fastcall expandedNotificationHook(void* self,void*,const char* text,std::uint32_t object,
+    std::uint32_t color,std::uint32_t type,std::uint32_t extra,std::uint32_t context) {
+    ChatTimestampNotification timestamp(self,type);
+#ifdef _MSC_VER
+    const auto caller=reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+#else
+    const auto caller=reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
+#endif
+    ScopedFlag scope(lootNotification,caller==clientLayout.receiptNotificationReturn ||
+        (caller==clientLayout.moneyNotificationReturn && moneyGain));
+    originalExpandedNotification(self,text,object,color,type,extra,context);
 }
 bool hideLootPopup() noexcept {
     return enabled.load(std::memory_order_acquire) && hideLootNotifications.load(std::memory_order_relaxed) && lootNotification;
@@ -176,7 +193,7 @@ void captureHit(std::uint32_t victim, void* archive) noexcept {
     std::uint32_t playerMarker=0;
     event.attack.victimKindKnown=read(target+0x31c,playerMarker);
     event.attack.victimIsNpc=playerMarker==0;
-    const bool damaging=hit.damage>0 && ((hit.flags&AttackBlock) || (hit.flags&0x400) || !(hit.flags&AttackMiss));
+    const bool damaging=hit.damage>0 && ((hit.flags&AttackParry) || (hit.flags&0x400) || !(hit.flags&AttackMiss));
     if(hit.attacker==id) captureLeash(target,victim,character,false,false,damaging);
     if(victim==id && hit.attacker!=id) captureLeash(object(hit.attacker),hit.attacker,character,false,true);
     push(event);
@@ -199,6 +216,17 @@ void captureDeath(std::uint32_t victim, void* archive) noexcept {
     if(amount < 0 || amount > INT32_MAX) { fault(Status::InvalidData); return; }
     Record event; event.owner = id; event.character = character;
     event.attack = {victim, attacker, static_cast<std::int32_t>(amount), 0, characterId == 0, false,true,characterId==0};
+    if(attacker==id && characterId==0) {
+        std::uint32_t monster=0,worldPointer=0,worldId=0;std::array<float,3> position{};
+        // Native GetProp indexes the mover catalog with CObj + 0x174.
+        if(read(target+0x174,monster) && monster && monster<1000000 && read(target+0x16c,worldPointer) &&
+           read(worldPointer,worldId) && worldId && worldId<1000000 && read(target+0x160,position) &&
+           std::isfinite(position[0]) && std::isfinite(position[2]))
+        {
+            event.attack.death={victim,monster,worldId,position[0],position[2],GetTickCount64()};
+            event.attack.death.channel=readServerChannel(LocalMemory{},clientLayout);
+        }
+    }
     if(attacker==id) captureLeash(target,victim,character,true);
     push(event);
 }
@@ -325,9 +353,13 @@ void __fastcall randomOptionHook(void* self,void*,std::uint32_t receiver,void* a
             const TouchLock lock;
             if(enabled.load(std::memory_order_relaxed) && player(pointer,id,character) && id==receiver &&
                pointer==after.player && character==after.character) {
+                if(touch) {
+                    touchNotices.push(character,{roll,GetTickCount64()});
+                    touchNoticesPending.store(true,std::memory_order_release);
+                }
                 try {
-                    if(touch) touchStore.record(character,after.itemId,roll);
-                    else awakeningStore.record(character,after.itemId,awakening.bonuses());
+                    if(touch) optionStorage->record(character,after.itemId,roll);
+                    else optionStorage->record(character,after.itemId,awakening.bonuses());
                 } catch(...) {}
             }
         }
@@ -366,12 +398,12 @@ void __fastcall shopCloseHook(void* self,void*,std::uint32_t actor,void* archive
     SetLastError(beforeError);
     originalShopClose(self,actor,archive);
     const auto afterError=GetLastError();
-    std::uint32_t titleLength=0,seller=0;
-    if(sign && sign.world==world && read(sellerPointer+0x320,seller) && seller==sign.seller &&
+    std::uint32_t titleLength=0;
+    if(sign && sign.world==world && shopSellerIdentity(memory,sellerPointer)==sign.seller &&
        read(sellerPointer+0xc48,titleLength) && !titleLength) {
         AcquireSRWLockExclusive(&queueLock);
         if(shopClosureCapture.load(std::memory_order_relaxed) && shopClosureCount<shopClosures.size())
-            shopClosures[shopClosureCount++]={character,world,seller,actor};
+            shopClosures[shopClosureCount++]={character,world,sign.seller,actor};
         ReleaseSRWLockExclusive(&queueLock);
     }
     SetLastError(afterError);
@@ -397,11 +429,6 @@ std::uint64_t tradeGeneration() noexcept {return tradeRevision.load(std::memory_
 bool startEventTap(const ClientLayout& layout, const std::filesystem::path& touchDirectory) {
     const auto targetCount=RequiredTargets+(layout.randomOptionUpdate!=0)+(layout.shops.closeHandler!=0)+(layout.trade.receive!=0);
     if(enabled.load() || parked || (initialized && (clientLayout != layout || created != targetCount))) return false;
-    if(layout.randomOptionUpdate) {
-        const TouchLock lock;
-        touchStore.setDirectory(touchDirectory);
-        awakeningStore.setDirectory(touchDirectory);
-    }
     if(!initialized) {
         clientLayout = layout; // Immutable once native callbacks can read the binding.
         if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
@@ -421,6 +448,10 @@ bool startEventTap(const ClientLayout& layout, const std::filesystem::path& touc
             reinterpret_cast<void**>(&originalReceipt), reinterpret_cast<void**>(&originalDeserialize), reinterpret_cast<void**>(&originalStat),
             reinterpret_cast<void**>(&originalQuantity),reinterpret_cast<void**>(&originalExperience),reinterpret_cast<void**>(&originalItemUpdate),
             reinterpret_cast<void**>(&originalNotification),reinterpret_cast<void**>(&originalCenterText),reinterpret_cast<void**>(&originalFloatingText)};
+        if(layout.expandedWindows) {
+            detours[ClientHandlerCount]=reinterpret_cast<void*>(&expandedNotificationHook);
+            originals[ClientHandlerCount]=reinterpret_cast<void**>(&originalExpandedNotification);
+        }
         auto optionalTarget=RequiredTargets;
         if(layout.randomOptionUpdate) {
             targets[optionalTarget]=reinterpret_cast<void*>(layout.randomOptionUpdate);
@@ -442,6 +473,13 @@ bool startEventTap(const ClientLayout& layout, const std::filesystem::path& touc
             ++created;
         }
     }
+    if(layout.randomOptionUpdate) {
+        const TouchLock lock;
+        if(!optionStorage) optionStorage=new OptionStorage;
+        optionStorage->setDirectory(touchDirectory);
+        touchNotices={};
+        touchNoticesPending.store(false,std::memory_order_relaxed);
+    }
     for(std::size_t i=0;i<created;++i) if(MH_QueueEnableHook(targets[i]) != MH_OK) { cleanup(); return false; }
     AcquireSRWLockExclusive(&queueLock); queued = 0; queueStatus = Status::Ok; totalsOwner = 0; ReleaseSRWLockExclusive(&queueLock);
     enabled.store(true, std::memory_order_release);
@@ -449,27 +487,37 @@ bool startEventTap(const ClientLayout& layout, const std::filesystem::path& touc
     return true;
 }
 namespace {
-template<class Statistics> bool readOptions(OptionStore<Statistics>& store,Statistics& output,bool& storageError) noexcept {
+template<class Statistics> bool readOptions(Statistics& output,bool& storageError) noexcept {
     output={};
     storageError=false;
     if(!enabled.load(std::memory_order_acquire) || !clientLayout.randomOptionUpdate) return false;
     const TouchLock lock;
     std::uint32_t pointer=0,id=0,character=0;
-    const bool ready=player(pointer,id,character);
+    if(!player(pointer,id,character)) return false;
     try {
-        store.flush();
-        if(ready) storageError=!store.read(character,output);
+        const auto state=optionStorage->read(character,output);
+        storageError=state==OptionRead::Error;
+        return state!=OptionRead::Loading;
     } catch(...) {
         storageError=true;
+        return true;
     }
-    return ready;
 }
 }
 bool readEventTouches(TouchStatistics& output, bool& storageError) noexcept {
-    return readOptions(touchStore,output,storageError);
+    return readOptions(output,storageError);
+}
+void drainEventTouchNotices(TouchNotices& output) noexcept {
+    if(!touchNoticesPending.load(std::memory_order_acquire)) return;
+    const TouchLock lock;
+    std::uint32_t pointer=0,id=0,character=0;
+    if(enabled.load(std::memory_order_relaxed) && player(pointer,id,character) && character==touchNotices.character())
+        for(const auto& notice:touchNotices.entries()) output.push(character,notice);
+    touchNotices={};
+    touchNoticesPending.store(false,std::memory_order_relaxed);
 }
 bool readEventAwakenings(AwakeningStatistics& output, bool& storageError) noexcept {
-    return readOptions(awakeningStore,output,storageError);
+    return readOptions(output,storageError);
 }
 void setLootNotificationsHidden(bool hidden) noexcept {hideLootNotifications.store(hidden,std::memory_order_relaxed);}
 void setShopClosureCapture(bool active) noexcept {
@@ -504,11 +552,15 @@ bool drainLeashContacts(std::span<LeashContact> output,std::size_t& count) noexc
 }
 void stopEventTap() noexcept {
     if(initialized && !parked) cleanup();
-    if(clientLayout.randomOptionUpdate) {
+}
+bool flushOptionStatistics(std::chrono::milliseconds timeout) noexcept {
+    OptionStorage* storage=nullptr;
+    {
         const TouchLock lock;
-        try { touchStore.flush(); } catch(...) {}
-        try { awakeningStore.flush(); } catch(...) {}
+        storage=optionStorage;
     }
+    try { return !storage || storage->flush(timeout); }
+    catch(...) { return false; }
 }
 Status drainEventTap(std::uint32_t playerId, std::uint32_t characterId, EventTotals& totals) noexcept {
     AcquireSRWLockExclusive(&queueLock);

@@ -1,5 +1,6 @@
 #include "client_source.hpp"
 #include "camera_native.hpp"
+#include "quick_cast_native.hpp"
 #include "source_core.hpp"
 #include "event_tap.hpp"
 #include "trade_native.hpp"
@@ -7,6 +8,8 @@
 #include "appearance_inventory.hpp"
 #include "appearance_model.hpp"
 #include "chat_timestamps_native.hpp"
+#include "game_skin_layout_native.hpp"
+#include "personal_item_frame_native.hpp"
 #include <chrono>
 #include <windows.h>
 #include <tlhelp32.h>
@@ -46,7 +49,18 @@ struct Reader::Impl final : Memory {
         SIZE_T count = 0;
         return ReadProcessMemory(process.value, reinterpret_cast<void*>(address), output.data(), output.size(), &count) && count == output.size();
     }
-    ~Impl() override { appearanceModel.clear();if(tapping) {stopNativeCamera();stopNativeChatTimestamps();stopNativeAppearance();stopEventTap();} }
+    ~Impl() override {
+        appearanceModel.clear();
+        if(tapping) {
+            stopNativeCamera();
+            stopNativeQuickCast();
+            stopNativeChatTimestamps();
+            stopNativeGameLayout();
+            stopNativePersonalItemFrame();
+            stopNativeAppearance();
+            stopEventTap();
+        }
+    }
 };
 Reader::Reader() = default;
 Reader::~Reader() = default;
@@ -54,13 +68,24 @@ void Reader::disconnect() { impl_.reset(); }
 void Reader::hideLootNotifications(bool hidden) noexcept {
     if(impl_ && impl_->tapping) setLootNotificationsHidden(hidden);
 }
-ChatTimestampStatus Reader::chatTimestamps(bool enabled) noexcept {
-    if(!impl_ || !impl_->tapping)return enabled ? ChatTimestampStatus::Waiting:ChatTimestampStatus::Off;
-    return updateNativeChatTimestamps(impl_->layout,enabled);
+ChatDisplayStatus Reader::chatDisplay(bool timestamps,bool guildColor,int preset,std::uint32_t notice) noexcept {
+    if(!impl_ || !impl_->tapping)return {timestamps ? ChatTimestampStatus::Waiting:ChatTimestampStatus::Off,
+        guildColor ? ChatTimestampStatus::Waiting:ChatTimestampStatus::Off};
+    return updateNativeChatDisplay(impl_->layout,timestamps,guildColor,preset,notice);
+}
+bool Reader::gameLayout(bool gold,IDirect3DDevice9* device,const std::filesystem::path& resources,bool original) noexcept {
+    return impl_ && impl_->tapping && updateNativeGameLayout(impl_->layout,gold,device,resources,original);
+}
+PersonalItemFrameStatus Reader::personalItemFrame(bool enabled,bool preserveCounters) noexcept {
+    if(!impl_ || !impl_->tapping)return enabled ? PersonalItemFrameStatus::Waiting:PersonalItemFrameStatus::Off;
+    return updateNativePersonalItemFrame(impl_->layout,enabled,preserveCounters);
 }
 CameraStatus Reader::alternativeCamera(bool enabled) noexcept {
     if(!impl_ || !impl_->tapping)return enabled ? CameraStatus::Waiting:CameraStatus::Off;
     return updateNativeCamera(impl_->layout,enabled);
+}
+bool Reader::quickCast(bool enabled,HWND window) noexcept {
+    return !impl_ || !impl_->tapping || updateNativeQuickCast(impl_->layout,enabled,window);
 }
 OnlineGift Reader::onlineGift() const noexcept {
     return impl_ && impl_->tapping ? readOnlineGift(*impl_,impl_->layout) : OnlineGift{};
@@ -148,7 +173,8 @@ bool Reader::openTrade(bool refresh) {
     auto window=tradeWindow(state,state.layout);
     const bool existed=window!=0;
     using Open=void* (__thiscall*)(void*,std::uint32_t);
-    auto* created=reinterpret_cast<Open>(binding.open)(reinterpret_cast<void*>(binding.manager),0x3bd);
+    auto* created=existed && refresh ? reinterpret_cast<void*>(window):
+        reinterpret_cast<Open>(binding.open)(reinterpret_cast<void*>(binding.manager),0x3bd);
     window=tradeWindow(state,state.layout);
     if(!window || created!=reinterpret_cast<void*>(window)) return false;
     if(refresh && existed) {
@@ -169,7 +195,7 @@ bool Reader::whisperTrade(const TradeOffer& offer) {
     auto& state=*impl_;const auto& binding=state.layout.trade;
     const auto window=tradeWindow(state,state.layout);if(!window) return false;
     std::array<std::uint32_t,2> list{};
-    if(!state.read(window+0x1098,std::as_writable_bytes(std::span(&list,1))) || list[1]<list[0] ||
+    if(!state.read(window+binding.offers,std::as_writable_bytes(std::span(&list,1))) || list[1]<list[0] ||
        (list[1]-list[0])%16 || (list[1]-list[0])/16>TradeLimit) return false;
     for(std::size_t i=0;i<snapshot.offers.size();++i) if(snapshot.offers[i]==offer) {
         std::array<std::uint32_t,4> row{};
@@ -352,6 +378,9 @@ bool Reader::readTouches(TouchStatistics& output, bool& storageError) const noex
     output={}; storageError=false;
     return false;
 }
+void Reader::drainTouchNotices(TouchNotices& output) const noexcept {
+    if(impl_ && impl_->tapping) drainEventTouchNotices(output);
+}
 bool Reader::readAwakenings(AwakeningStatistics& output, bool& storageError) const noexcept {
     if(impl_ && impl_->tapping) return readEventAwakenings(output,storageError);
     output={}; storageError=false;
@@ -365,6 +394,7 @@ Status Reader::poll(Sample& output) {
     auto status = readRaw(*impl_, impl_->layout, raw);
     if(status != Status::Ok) return status;
     Sample result;
+    const auto channel=readServerChannel(*impl_,impl_->layout);
     status = impl_->progress.observe(*impl_, impl_->layout, raw, result);
     if(status != Status::Ok) return status;
     readHudLayout(*impl_,impl_->layout,result.hud);
@@ -375,6 +405,8 @@ Status Reader::poll(Sample& output) {
         result.known = (result.known & ~(Damage | Money | Kills | Experience | XpPercent)) | captured.known;
         result.damage = captured.damage; result.incomingDamage = captured.incomingDamage;
         result.mobDamage=captured.mobDamage; result.mobId=captured.mobId; result.mobDamageKnown=captured.mobDamageKnown;
+        result.lastHitDamage=captured.lastHitDamage; result.lastHitKnown=captured.lastHitKnown;
+        result.monsterDeaths=captured.monsterDeaths;result.monsterDeathCount=captured.monsterDeathCount;
         result.penya = captured.penya;
         result.penyaSpent = captured.penyaSpent;
         result.experience=captured.experience;result.experienceLost=captured.experienceLost;result.experiencePercent=captured.experiencePercent;
@@ -395,7 +427,10 @@ Status Reader::poll(Sample& output) {
         }
         impl_->events.clearPeak();
         impl_->events.clearChanges();
+        impl_->events.clearMonsterDeaths();
     }
+    const auto afterChannel=readServerChannel(*impl_,impl_->layout);
+    if(channel==afterChannel)result.channel=afterChannel;
     output = result; return Status::Ok;
 }
 }

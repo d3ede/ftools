@@ -18,7 +18,7 @@ int main(int argc,char** argv) {
     assert(!draft.active() && !draft.move(0,{.1f,.2f}) && !draft.apply(settings));
     assert(draft.begin(settings) && !draft.begin(Settings{}));
     assert(draft.move(0,{.1f,.2f}) && draft.move(1,{.8f,.3f}));
-    assert(!draft.move(4,{.1f,.2f}));
+    assert(draft.move(4,{.9f,.2f}) && !draft.move(5,{.1f,.2f}));
     assert(!draft.move(0,{std::numeric_limits<float>::quiet_NaN(),.2f}));
     // Other preferences may save while placement is open. They never write the draft.
     settings.language=Language::Russian; settings.scale=1.2f; settings.opacity=.32f;
@@ -45,6 +45,7 @@ int main(int argc,char** argv) {
     assert(disk.language==Language::Russian && disk.scale==1.2f && disk.opacity==.32f);
     assert(!disk.damage.visible && disk.experience.expanded && !disk.cursor && !disk.convertCurrency);
     assert(disk.damage.opacity==.37f && disk.loot.opacity==0 && !disk.autoLeft);
+    assert(!disk.bossesFollowDamage);
     // An uncommitted draft can go out of scope on shutdown without touching saved coordinates.
     { OverlayPlacement abandoned; abandoned.begin(settings); abandoned.move(0,{.9f,.9f}); }
     assert(loadSettings(path).damage.x==.2f);
@@ -75,6 +76,9 @@ int main(int argc,char** argv) {
     const auto anchor=draft.position(2,settings.loot);
     assert(anchor.x*384<=376.001f && anchor.y*320<=312.001f);
     assert(anchor.x*384>=286 && anchor.y*320>=221);
+    draft.move(4,{1,1});draft.constrain(4,384,320,360,200,OverlayAnchor::TopRight);
+    const auto boss=draft.position(4,settings.bosses);
+    assert(boss.x*384>=360 && boss.x*384<=376.001f && boss.y*320+200<=312.001f);
     draft.apply(settings); assert(saveSettings(path,settings));
     assert(loadSettings(path).loot.x==settings.loot.x && loadSettings(path).loot.y==settings.loot.y);
     std::cout<<"Placement drafts, cancellation, reset, preference isolation, persistence, failures and viewport bounds passed\n";

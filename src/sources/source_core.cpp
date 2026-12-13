@@ -33,6 +33,14 @@ bool readItemProperty(const Memory& memory,const ClientLayout& layout,std::uint3
         read(memory,property,actualId) && actualId==id;
 }
 }
+ServerChannel readServerChannel(const Memory& memory,const ClientLayout& layout) noexcept {
+    const auto& c=layout.channel;std::uint32_t server=0,instance=0,againServer=0,againInstance=0;std::int32_t selection=-1,againSelection=-1;
+    if(!c.server || !c.instance || !c.selection || !read(memory,c.server,server) || !server || server>1000000 ||
+       !read(memory,c.instance,instance) || instance>65534 || !read(memory,c.selection,selection) || selection<0 || selection>=1024 ||
+       !read(memory,c.server,againServer) || !read(memory,c.instance,againInstance) || !read(memory,c.selection,againSelection) ||
+       server!=againServer || instance!=againInstance || selection!=againSelection)return {};
+    return {server,instance+1,static_cast<std::uint32_t>(selection+1)};
+}
 Status readRaw(const Memory& memory, const ClientLayout& layout, RawSample& output) noexcept {
     RawSample result;
     if(layout.base < 0x10000 || !layout.size || std::uint64_t(layout.base) + layout.size > UINT32_MAX) return Status::Unsupported;
@@ -62,7 +70,7 @@ Status readRaw(const Memory& memory, const ClientLayout& layout, RawSample& outp
         if(!read(memory, pointers[i], vtable)) return Status::ReadError;
         if(vtable != layout.farmVtable) return Status::Unsupported;
         std::array<std::byte, 40> bytes{};
-        if(!read(memory, pointers[i] + 0x1080, bytes)) return Status::ReadError;
+        if(!read(memory, pointers[i] + (layout.expandedWindows ? 0x10a0:0x1080), bytes)) return Status::ReadError;
         result.farm = pointers[i]; result.farmState = field<std::uint32_t>(bytes, 0);
         const auto kills = field<std::int32_t>(bytes, 4);
         const auto damage = field<std::int64_t>(bytes, 16), penya = field<std::int64_t>(bytes, 32);
@@ -81,7 +89,7 @@ Status readRaw(const Memory& memory, const ClientLayout& layout, RawSample& outp
         std::array<std::byte, 40> again{};
         std::uint32_t id = 0, vtable = 0;
         if(!read(memory, result.farm, vtable) || !read(memory, result.farm + 0x30, id) ||
-           !read(memory, result.farm + 0x1080, again)) return Status::ReadError;
+           !read(memory, result.farm + (layout.expandedWindows ? 0x10a0:0x1080), again)) return Status::ReadError;
         if(vtable != layout.farmVtable || id != 0x3de || field<std::uint32_t>(again, 0) != result.farmState ||
            field<std::int32_t>(again, 4) != static_cast<std::int64_t>(result.kills) ||
            field<std::int64_t>(again, 16) != static_cast<std::int64_t>(result.damage) ||
@@ -135,11 +143,12 @@ std::uint32_t tradeWindow(const Memory& memory,const ClientLayout& layout) noexc
     if(!layout.trade.vtable) return 0;
     std::array<std::uint32_t,2> list{};
     std::array<std::uint32_t,256> windows{};
+    if(!layout.trade.validOffers())return 0;
     if(!read(memory,layout.windows,list) || list[1]>windows.size() ||
        (list[1] && !memory.read(list[0],std::as_writable_bytes(std::span(windows).first(list[1]))))) return 0;
     for(const auto window:std::span(windows).first(list[1])) {
         std::uint32_t vtable=0,id=0;
-        if(window>=0x10000 && window<=UINT32_MAX-0x10b0 && read(memory,window,vtable) &&
+        if(window>=0x10000 && window<=UINT32_MAX-layout.trade.offers-12 && read(memory,window,vtable) &&
            vtable==layout.trade.vtable && read(memory,window+0x30,id) && id==0x3bd) return window;
     }
     return 0;
@@ -155,7 +164,7 @@ TradeSnapshot readTrade(const Memory& memory,const ClientLayout& layout) {
     const auto window=tradeWindow(memory,layout);
     if(!window) {result.status=TradeStatus::Closed;return result;}
     std::array<std::uint32_t,3> vector{};
-    if(!read(memory,window+0x1098,vector) || vector[1]<vector[0] || vector[2]<vector[1] ||
+    if(!layout.trade.validOffers() || !read(memory,window+layout.trade.offers,vector) || vector[1]<vector[0] || vector[2]<vector[1] ||
        (vector[1]-vector[0])%16 || (vector[2]-vector[0])%16 ||
        (vector[1]-vector[0])/16>TradeLimit || (vector[0] && vector[0]<0x10000)) return error();
     using Row=std::array<std::uint32_t,4>;
@@ -217,7 +226,7 @@ TradeSnapshot readTrade(const Memory& memory,const ClientLayout& layout) {
     std::array<std::uint32_t,3> after{};
     std::uint32_t playerAfter=0,character=0,world=0;
     std::vector<Row> rowsAfter(rows.size());
-    if(!read(memory,window+0x1098,after) || after!=vector || !readRows(rowsAfter) || rowsAfter!=rows ||
+    if(!read(memory,window+layout.trade.offers,after) || after!=vector || !readRows(rowsAfter) || rowsAfter!=rows ||
        tradeWindow(memory,layout)!=window || !read(memory,layout.player,playerAfter) || playerAfter!=player ||
        !read(memory,player+0x320,character) || character!=result.character ||
        !read(memory,player+0x16c,world) || world!=result.world) return error();
@@ -227,7 +236,7 @@ bool tradeItem(const Memory& memory,const ClientLayout& layout,const TradeOffer&
     item=property=0;const auto window=tradeWindow(memory,layout);
     std::array<std::uint32_t,2> list{},prices{};std::array<std::uint32_t,4> row{};
     std::uint32_t id=0;std::int16_t quantity=0;
-    if(!window || !read(memory,window+0x1098,list) || list[1]<list[0] || (list[1]-list[0])%16 ||
+    if(!window || !layout.trade.validOffers() || !read(memory,window+layout.trade.offers,list) || list[1]<list[0] || (list[1]-list[0])%16 ||
        (list[1]-list[0])/16>TradeLimit || index>=(list[1]-list[0])/16 ||
        !read(memory,list[0]+static_cast<std::uint32_t>(index)*16,row) || row[1]!=offer.sellerId ||
        row[0]<0x10000 || row[0]>UINT32_MAX-0xc8 || !read(memory,row[0]+8,id) || id!=offer.item ||
@@ -302,7 +311,7 @@ OnlineGift readOnlineGift(const Memory& memory,const ClientLayout& layout) noexc
        !read(memory,layout.player,player) || player<0x10000 || player>UINT32_MAX-0x324 ||
        !read(memory,player+4,deleted) || (deleted&1) || !read(memory,player+0x170,type) || type!=5 ||
        !read(memory,player+0x320,character) || !character ||
-       !read(memory,layout.onlineGiftWorld,world) || world<0x10000 || world>UINT32_MAX-0x10b8 ||
+       !read(memory,layout.onlineGiftWorld,world) || world<0x10000 || world>UINT32_MAX-0x10d8 ||
        !read(memory,world,vtable) || vtable!=layout.onlineGiftWorldVtable ||
        !read(memory,world+0x30,id) || id!=worldAppletId) return {};
 
@@ -311,14 +320,14 @@ OnlineGift readOnlineGift(const Memory& memory,const ClientLayout& layout) noexc
     constexpr std::uint32_t giftKey=0x7fff0001;
     std::array<std::uint32_t,2> range{};
     std::array<Shortcut,10> shortcuts{};
-    if(!read(memory,world+0x109c,range) || range[0]<0x10000 || range[1]<range[0] ||
+    if(!read(memory,world+(layout.expandedWindows ? 0x10bc:0x109c),range) || range[0]<0x10000 || range[1]<range[0] ||
        (range[1]-range[0])%sizeof(Shortcut) || range[1]-range[0]>sizeof(shortcuts)) return {};
     const auto count=(range[1]-range[0])/sizeof(Shortcut);
     if(count && !memory.read(range[0],std::as_writable_bytes(std::span(shortcuts).first(count)))) return {};
     const auto end=shortcuts.begin()+count;
     const auto button=std::find_if(shortcuts.begin(),end,[](const Shortcut& entry){return entry.key==giftKey;});
     std::array<std::uint32_t,4> gift{}; // availability, native deadline, item ID, quantity
-    if(!read(memory,world+0x10a8,gift)) return {};
+    if(!read(memory,world+(layout.expandedWindows ? 0x10c8:0x10a8),gift)) return {};
     if(!gift[0] || !gift[2] || gift[2]==UINT32_MAX || !gift[3] || gift[3]>INT32_MAX)
         return {OnlineGift::State::Waiting,character};
     if(button==end) return {};
@@ -348,13 +357,22 @@ OnlineGift readOnlineGift(const Memory& memory,const ClientLayout& layout) noexc
     }
     return result;
 }
+std::uint64_t shopSellerIdentity(const Memory& memory,std::uint32_t owner) noexcept {
+    std::uint32_t character=0,marker=0,actor=0;
+    if(owner<0x10000 || owner>UINT32_MAX-0x324 || !read(memory,owner+0x320,character)) return 0;
+    if(character && character!=UINT32_MAX) return character;
+    // The native offline trader is a non-player mover with the character
+    // sentinel, while its confirmed shop response still identifies its actor.
+    if(!read(memory,owner+0x31c,marker) || marker || !read(memory,owner+0x2d4,actor) || !actor || actor==UINT32_MAX) return 0;
+    return ShopActorSellerTag|actor;
+}
 ShopSign readShopSign(const Memory& memory,std::uint32_t owner,const ShopVisits* visited) noexcept {
     ShopSign shop;
     std::uint32_t flags=0,type=0;
     // The actor's native shop name uses a 16-byte inline buffer or a heap pointer.
     struct Title { std::array<char,16> storage; std::uint32_t length,capacity; } name{};
     if(owner<0x10000 || owner>UINT32_MAX-0xc50 ||
-       !read(memory,owner+0x320,shop.seller) || !shop.seller || shop.seller==UINT32_MAX ||
+       !(shop.seller=shopSellerIdentity(memory,owner)) ||
        (visited && !visited->hasSeller(shop.seller)) || !read(memory,owner+4,flags) || (flags&1) ||
        !read(memory,owner+0x170,type) || type!=5 || !read(memory,owner+0x16c,shop.world) || !shop.world ||
        !read(memory,owner+0xc38,name) || !name.length || name.length>=shop.title.size() || name.length>name.capacity) return {};
@@ -392,9 +410,9 @@ ShopBrowse readShopBrowse(const Memory& memory,const ClientLayout& layout) noexc
     for(const auto window:std::span(handles).first(windows[1])) {
         std::uint32_t vtable=0,id=0;
         std::uint8_t visible=0;
-        if(window<0x10000 || window>UINT32_MAX-0x11a8 || !read(memory,window,vtable) || vtable!=layout.shops.vendorVtable ||
+        if(window<0x10000 || window>UINT32_MAX-0x11c8 || !read(memory,window,vtable) || vtable!=layout.shops.vendorVtable ||
            !read(memory,window+0x30,id) || id!=0x24f || !read(memory,window+0x34,visible) || !visible ||
-           !read(memory,window+0x11a4,owner) || owner<0x10000 || owner==player || owner>UINT32_MAX-0x324) continue;
+           !read(memory,window+(layout.expandedWindows ? 0x11c4:0x11a4),owner) || owner<0x10000 || owner==player || owner>UINT32_MAX-0x324) continue;
         std::uint32_t actor=0,world=0;
         if(!read(memory,owner+4,flags) || (flags&1) || !read(memory,owner+0x170,type) || type!=5 ||
            !read(memory,owner+0x2d4,actor) || actor!=seller || !read(memory,owner+0x16c,world) || world!=browse.world) continue;
@@ -643,21 +661,25 @@ void EventTotals::switchObjectId(std::uint32_t id) noexcept {
     if(id!=playerId_) {
         mobs_={}; mobCount_=mobCursor_=0;
         sample_.mobDamage=0; sample_.mobId=0; sample_.mobDamageKnown=false;
+        sample_.lastHitDamage=0; sample_.lastHitKnown=false;
     }
     playerId_=id;
 }
 bool EventTotals::attack(const Attack& event) noexcept {
     if(!playerId_ || !event.victim || !event.attacker) return false;
     if(event.damage < 0 || (event.victim != playerId_ && event.attacker != playerId_)) return true;
-    const bool blocked = (event.flags & AttackBlock) != 0;
-    // Match branch priority in the native handler: block precedes miss; the
-    // conditional outcome (0x400) displays a miss only when final damage is zero.
+    const bool parried = (event.flags & AttackParry) != 0;
+    // Native PARRY precedes miss. Partial BLOCK is a separate effect, emitted
+    // before the miss/critical branches, and can coexist with a damaging crit.
+    // The conditional outcome (0x400) displays a miss only for zero damage.
     const bool conditional = (event.flags & 0x400) != 0;
-    const bool missed = !blocked && (conditional ? event.damage == 0 : (event.flags & AttackMiss) != 0);
+    const bool missed = !parried && (conditional ? event.damage == 0 : (event.flags & AttackMiss) != 0);
+    const bool blocked = !missed && (event.flags & AttackBlock) != 0;
     if(missed && event.damage) return false;
     auto next = sample_;
     if(event.attacker == playerId_ && event.victim != playerId_) {
         if(!add(next.damage, event.damage)) return false;
+        next.lastHitDamage=static_cast<std::uint64_t>(event.damage); next.lastHitKnown=true;
         if(missed) { if(!add(next.missedHits, 1)) return false; }
         else {
             if(!add(next.hits, 1)) return false;
@@ -670,6 +692,8 @@ bool EventTotals::attack(const Attack& event) noexcept {
             next.peakHit = std::max(next.peakHit, std::uint64_t(event.damage));
         }
         if(event.killedMonster && !add(next.killedMobs, 1)) return false;
+        if(event.killedMonster && event.death.actor==event.victim && event.death.monster &&
+           next.monsterDeathCount<next.monsterDeaths.size())next.monsterDeaths[next.monsterDeathCount++]=event.death;
         if(!event.criticalKnown) next.known &= ~Criticals;
     }
     if(event.victim == playerId_ && event.attacker != playerId_) {

@@ -55,4 +55,33 @@ bool saveCheckpoint(const std::filesystem::path& path,const FarmCheckpoint& chec
     return replace(path,std::string(Header)+"\n"+std::to_string(checkpoint.characterId)+"\t"+std::to_string(phase)+"\n"+*record+"\n");
 }
 bool clearCheckpoint(const std::filesystem::path& path) { return replace(path,std::string(Header)+"\nnone\n"); }
+CheckpointSlot::~CheckpointSlot() { release(); }
+void CheckpointSlot::release() {
+    if(owner_) CloseHandle(owner_);
+    owner_=nullptr;path_.clear();
+}
+bool CheckpointSlot::acquire(const std::filesystem::path& settings,uint32_t character) {
+    if(!path_.empty()) return true;
+    if(settings.empty() || !character) return false;
+    for(unsigned slot=1;slot<=32;++slot) {
+        const auto candidate=slot==1 ? settings.parent_path()/(L"active-"+std::to_wstring(character)+L".tsv")
+            : settings.parent_path()/L"characters"/std::to_wstring(character)/(L"active-"+std::to_wstring(slot)+L".tsv");
+        std::error_code error;
+        if(!candidate.parent_path().empty()) std::filesystem::create_directories(candidate.parent_path(),error);
+        if(error) return false;
+        auto ownerPath=candidate;ownerPath+=L".owner";
+        const auto owner=CreateFileW(ownerPath.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if(owner==INVALID_HANDLE_VALUE) {
+            const auto code=GetLastError();
+            if(code==ERROR_SHARING_VIOLATION || code==ERROR_LOCK_VIOLATION) continue;
+            return false;
+        }
+        const auto loaded=loadCheckpoint(candidate);
+        if(loaded.ok && (!loaded.value || loaded.value->characterId==character)) {
+            owner_=owner;path_=candidate;return true;
+        }
+        CloseHandle(owner);
+    }
+    return false;
+}
 }

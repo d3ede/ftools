@@ -29,14 +29,15 @@ struct MemoryImage : Memory {
 };
 struct Fixture {
     MemoryImage memory;ClientLayout layout;
-    Fixture() {
+    explicit Fixture(std::uint32_t offers=0x1098) {
         layout.player=0x10000;layout.windows=0x10004;layout.items=0x10010;layout.itemCount=0x10014;
         layout.trade.vtable=0x20000;layout.trade.jobs=0x21000;
+        layout.trade.offers=offers;
         memory.put(layout.player,0x30000u);memory.put(0x30004,0u);memory.put(0x30170,5u);
         memory.put(0x30320,7u);memory.put(0x3016c,9u);
         memory.put(layout.windows,std::array{0x40000u,1u});memory.put(0x40000,0x50000u);
         memory.put(0x50000,layout.trade.vtable);memory.put(0x50030,0x3bdu);
-        memory.put(0x51098,std::array{0x60000u,0x60010u,0x60010u});
+        memory.put(0x50000+offers,std::array{0x60000u,0x60010u,0x60010u});
         memory.put(0x60000,std::array{0x70000u,10u,0x80000u,0x81000u});
         memory.put(0x70008,1u);memory.put(0x7000c,32767u);memory.put(0x70030,std::array{2000000000u,0u});memory.put(0x70070,std::uint16_t{1});
         memory.put(layout.items,0x90000u);memory.put(layout.itemCount,2u);memory.put(0x90004,0xa0000u);
@@ -48,6 +49,12 @@ struct Fixture {
     }
 };
 void snapshots() {
+    for(auto offset:{0x1098u,0x1094u,0x10c0u,0x1200u}) {
+        Fixture shifted(offset);const auto list=readTrade(shifted.memory,shifted.layout);
+        assert(list.status==TradeStatus::Ready && list.offers.size()==1 && list.offers[0].price==2000000000u && list.offers[0].quantity==32767);
+        std::uint32_t item=0,property=0;
+        assert(tradeItem(shifted.memory,shifted.layout,list.offers[0],0,item,property) && item==0x70000 && property==0xa0000);
+    }
     Fixture f;
     auto s=readTrade(f.memory,f.layout);assert(s.status==TradeStatus::Ready && s.character==7 && s.world==9);
     assert(s.offers.size()==1 && s.offers[0].name=="Scroll" && s.offers[0].seller=="Seller");
@@ -161,8 +168,8 @@ void responses() {
     s.status=TradeStatus::Ready;t.observe(s,5);assert(!t.loading && t.updatedAt==5);
     t.requestedAt=6;t.requestedGeneration=2;t.loading=false; // timed out
     t.observe(s,17);assert(t.updatedAt==5);
-    s.generation=3;t.observe(s,18);assert(t.updatedAt==18);
+    s.generation=3;t.observe(s,18);assert(t.updatedAt==18 && t.clock==18);
     ++s.character;t.observe(s,19);assert(t.requestedAt==0 && !t.loading);
 }
 }
-int main(){snapshots();filtering();currencies();richTooltips();responses();std::cout<<"Trade native prices, mixed currencies, sorting, filters, rich item tooltips, ownership, bounds and response recovery passed\n";}
+int main(){snapshots();filtering();currencies();richTooltips();responses();std::cout<<"Trade prices, filters, tooltips, response recovery passed\n";}

@@ -11,13 +11,13 @@ int main() {
     io.BackendFlags|=ImGuiBackendFlags_RendererHasTextures;io.Fonts->AddFontDefault();
     Settings settings;settings.animations=false;UiState state;state.menu=true;state.page=13;
     auto catalog=std::make_shared<AppearanceCatalog>();catalog->status=AppearanceStatus::Ready;catalog->revision=1;
-    for(int slot=0;slot<7;++slot) for(int i=0;i<300;++i) {
+    for(int slot=0;slot<8;++slot) for(int i=0;i<300;++i) {
         const auto name=std::string("Costume ")+std::to_string(slot)+" "+std::to_string(i);
         catalog->items.push_back({static_cast<std::uint32_t>(1000+slot*300+i),slot,-1,name,"",tradeFold(name)});
     }
     state.appearance.catalog=catalog;state.appearance.gender=0;
-    state.appearanceSlotIcon=[](unsigned slot){assert(slot<7);return ImTextureID{0x8888};};
-    std::map<std::uint64_t,ImVec2> tiles;std::array<ImVec2,7> slots{};
+    state.appearanceSlotIcon=[](unsigned slot){assert(slot<8);return ImTextureID{0x8888};};
+    std::map<std::uint64_t,ImVec2> tiles;std::array<ImVec2,8> slots{};
     unsigned icons=0;state.resolveItem=[&](std::uint64_t id,std::string_view){
         ++icons;
         if(std::strstr(ImGui::GetCurrentWindow()->Name,"appearance-grid")) tiles[id]=ImGui::GetCursorScreenPos();
@@ -47,7 +47,7 @@ int main() {
         auto click=[&](ImVec2 p,int mouse=0) {
             io.AddMousePosEvent(p.x+23,p.y+23);frame();io.AddMouseButtonEvent(mouse,true);frame();io.AddMouseButtonEvent(mouse,false);frame();
         };
-        for(int slot=0;slot<7;++slot) settings.appearance.items[slot]=1000+slot*300;
+        for(int slot=0;slot<8;++slot) settings.appearance.items[slot]=1000+slot*300;
         frame();frame();
         settings.animations=true;state.menu=false;frame();
         bool fadingSlot=false;
@@ -59,13 +59,33 @@ int main() {
             }
         }
         assert(fadingSlot);settings.animations=false;state.menu=true;frame();frame();
-        for(int slot=0;slot<7;++slot) {
+        for(int slot=0;slot<8;++slot) {
             assert(slots[slot].x>0);click(slots[slot]);assert(state.appearance.slot==slot);assert(state.appearance.visible.size()==300);
             state.changed=false;activate("appearance-reset-part");assert(!settings.appearance.items[slot] && state.changed);
             settings.appearance.items[slot]=1000+slot*300;frame();frame();
         }
         click(slots[0],1);assert(!settings.appearance.items[0]);
+        state.appearance.slot=AppearanceWeaponSlot;state.appearance.dirty=true;frame();frame();
+        for(int element=1;element<=5;++element) {
+            ImGui::ActivateItemByID(ImHashStr("###appearance-glow-element",0,seed()));frame();frame();
+            ImGuiWindow* popup=nullptr;
+            for(auto* window:ImGui::GetCurrentContext()->Windows)if(window->Active && (window->Flags&ImGuiWindowFlags_Popup))popup=window;
+            assert(popup);
+            const auto start=popup->DC.CursorStartPos;
+            const float row=(popup->DC.CursorPosPrevLine.y-start.y)/5;
+            io.AddMousePosEvent(start.x+20,start.y+element*row+popup->DC.PrevLineSize.y*.5f);
+            frame();io.AddMouseButtonEvent(0,true);frame();io.AddMouseButtonEvent(0,false);frame();
+            assert(settings.appearance.weaponGlow.element==element && state.saveSettingsNow);
+        }
+        const auto slider=ImHashStr("###appearance-glow-level",0,seed());
+        ImGui::ActivateItemByID(slider);ImGui::GetCurrentContext()->NavNextActivateFlags=ImGuiActivateFlags_PreferInput;
+        frame();frame();assert(ImGui::GetCurrentContext()->TempInputId==slider);
+        io.AddKeyEvent(ImGuiMod_Ctrl,true);io.AddKeyEvent(ImGuiKey_A,true);frame();
+        io.AddKeyEvent(ImGuiKey_A,false);io.AddKeyEvent(ImGuiMod_Ctrl,false);io.AddInputCharactersUTF8("20");frame();
+        io.AddKeyEvent(ImGuiKey_Enter,true);frame();io.AddKeyEvent(ImGuiKey_Enter,false);frame();
+        assert(settings.appearance.weaponGlow.level==20);
         activate("appearance-reset-all");assert(std::ranges::all_of(settings.appearance.items,[](auto id){return id==0;}));
+        assert(settings.appearance.weaponGlow==AppearanceGlow{});
         bool hasGameSlot=false;for(auto* list:ImGui::GetDrawData()->CmdLists)for(const auto& command:list->CmdBuffer)
             if(command.GetTexID()==0x8888)hasGameSlot=true;
         assert(hasGameSlot);
@@ -81,7 +101,7 @@ int main() {
             if(command.GetTexID()==0x1234)hasModelImage=true;
         assert(hasModelImage);state.appearance.previewTexture=0;
         auto* w=content();auto* table=ImGui::TableFindByID(w->GetID("appearance-layout"));assert(table);
-        // The center owns rotation input while all seven equipment cells keep theirs.
+        // The center owns rotation input while all eight equipment cells keep theirs.
         const ImVec2 center{(slots[0].x+slots[3].x+46)*.5f,slots[0].y+90};
         io.AddMousePosEvent(center.x,center.y);frame();io.AddMouseButtonEvent(0,true);frame();
         io.AddMousePosEvent(center.x+20,center.y);frame();io.AddMouseButtonEvent(0,false);frame();assert(state.appearance.previewRotation<0);
